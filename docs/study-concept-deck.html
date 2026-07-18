@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Study — concept deck</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e0e10;
+      --panel: #171719;
+      --raised: #202023;
+      --ink: #f0eee7;
+      --soft: #bbb8ae;
+      --muted: #85827a;
+      --line: rgba(255, 255, 255, .14);
+      --accent: #e2b04a;
+      --green: #63cf91;
+      --blue: #80aee8;
+      --red: #e8867f;
+      --radius: 8px;
+      --serif: Georgia, "Times New Roman", serif;
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
+    body { font-family: var(--serif); overflow: hidden; }
+    button, input, textarea { font: inherit; }
+    button { color: inherit; }
+
+    .deck { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
+    .slides { position: relative; min-height: 0; }
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      padding: clamp(28px, 5vw, 76px);
+      overflow: auto;
+    }
+    .slide.active { display: grid; align-content: center; }
+    .slide-inner { width: min(1120px, 100%); margin: auto; }
+
+    .eyebrow, .meta, .chip, .label, .nav, .kicker, .legend, .step-no {
+      font-family: var(--sans);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .eyebrow { margin: 0 0 20px; color: var(--accent); font-size: 12px; font-weight: 700; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 900px; font-size: clamp(50px, 8vw, 105px); line-height: .92; font-weight: 400; letter-spacing: -.05em; }
+    h2 { max-width: 970px; font-size: clamp(36px, 5.3vw, 72px); line-height: 1; font-weight: 400; letter-spacing: -.04em; }
+    h3 { font-size: clamp(20px, 2.2vw, 29px); line-height: 1.15; font-weight: 400; }
+    p, li { color: var(--soft); font-size: clamp(17px, 1.7vw, 22px); line-height: 1.45; }
+    .lede { max-width: 790px; font-size: clamp(22px, 2.6vw, 34px); line-height: 1.3; }
+    .small { font-size: 15px; color: var(--muted); }
+    .accent { color: var(--accent); }
+    .green { color: var(--green); }
+    .muted { color: var(--muted); }
+    .strike { text-decoration: line-through; color: var(--muted); }
+    a { color: var(--accent); }
+
+    .quote {
+      max-width: 950px;
+      padding-left: clamp(20px, 3vw, 42px);
+      border-left: 2px solid var(--accent);
+      font-size: clamp(29px, 4vw, 57px);
+      line-height: 1.15;
+    }
+
+    .grid { display: grid; gap: 16px; }
+    .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .card, .wireframe, .callout {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+    .card { padding: clamp(18px, 2.4vw, 30px); }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+    .card h3 { margin-bottom: 12px; }
+    .card .kicker { margin-bottom: 18px; color: var(--muted); font-size: 11px; }
+    .callout { padding: 18px 22px; border-color: rgba(226, 176, 74, .45); }
+    .callout p { margin: 0; }
+
+    ul.clean { list-style: none; margin: 0; padding: 0; }
+    ul.clean li { padding: 10px 0; border-top: 1px solid var(--line); }
+    ul.clean li:first-child { border-top: 0; }
+    ul.checks { list-style: none; padding: 0; }
+    ul.checks li::before { content: "□"; display: inline-block; width: 1.5em; color: var(--accent); }
+
+    .flow { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+    .flow-item {
+      flex: 1 1 130px;
+      min-width: 120px;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+    .flow-item strong { display: block; margin-bottom: 8px; font: 700 12px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+    .flow-item span { color: var(--soft); font-size: 17px; }
+    .arrow { align-self: center; color: var(--muted); font: 20px var(--sans); }
+
+    .wireframe { padding: 16px; background: transparent; }
+    .wire-header { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    .wire-title { font: 700 12px var(--sans); letter-spacing: .07em; text-transform: uppercase; }
+    .wire-body { padding: clamp(18px, 2.5vw, 32px); }
+    .wire-row { display: grid; grid-template-columns: 1fr auto; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); align-items: center; }
+    .wire-row:first-child { border-top: 0; }
+    .wire-row p { margin: 3px 0 0; font-size: 15px; }
+    .fake-button, .chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 32px;
+      padding: 7px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--soft);
+      background: var(--raised);
+      font: 600 11px var(--sans);
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .fake-button.primary { border-color: var(--accent); color: var(--accent); background: transparent; }
+    .chip.good { border-color: rgba(99, 207, 145, .45); color: var(--green); }
+    .chip.warn { border-color: rgba(226, 176, 74, .45); color: var(--accent); }
+    .chip.new { border-color: rgba(128, 174, 232, .45); color: var(--blue); }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .textarea { min-height: 110px; margin: 20px 0; padding: 16px; border: 1px solid var(--line); color: var(--muted); }
+
+    .levels { display: grid; gap: 8px; }
+    .level { display: grid; grid-template-columns: 125px 1fr; gap: 14px; align-items: center; }
+    .level-name { color: var(--muted); font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+    .level-bar { min-height: 40px; padding: 10px 14px; border-left: 3px solid var(--line); background: var(--panel); color: var(--soft); }
+    .level:nth-child(3) .level-bar { border-color: var(--accent); }
+    .level:nth-child(n+4) .level-bar { border-color: var(--green); }
+
+    .architecture { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 12px; align-items: center; }
+    .architecture .card { min-height: 190px; }
+    .architecture .arrow { font-size: 28px; }
+
+    .route-tree, .schema-list {
+      margin: 0;
+      padding: 18px 22px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      color: var(--soft);
+      font: 15px/1.7 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      white-space: pre-wrap;
+    }
+    .route-tree strong, .schema-list strong { color: var(--ink); }
+    .route-tree .route { color: var(--accent); }
+    .model-name { color: var(--accent); font: 700 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+    .field-list { margin: 10px 0 0; padding: 0; list-style: none; }
+    .field-list li { padding: 5px 0; border-top: 1px solid var(--line); font-size: 15px; }
+    .field-list li:first-child { border-top: 0; }
+    .logic-tree { display: grid; gap: 9px; }
+    .logic-node { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--soft); }
+    .logic-node strong { color: var(--ink); }
+    .logic-node.depth-1 { margin-left: 7%; }
+    .logic-node.depth-2 { margin-left: 14%; }
+    .logic-node.depth-3 { margin-left: 21%; }
+    .logic-node.yes { border-left: 3px solid var(--green); }
+    .logic-node.no { border-left: 3px solid var(--accent); }
+    .shell { display: grid; grid-template-columns: 190px minmax(0, 1fr) 260px; min-height: 440px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .shell > * { padding: 20px; }
+    .shell-nav { border-right: 1px solid var(--line); background: var(--panel); }
+    .shell-main { background: var(--bg); }
+    .shell-rail { border-left: 1px solid var(--line); background: var(--panel); }
+    .shell-line { height: 10px; margin: 12px 0; border-radius: 2px; background: var(--raised); }
+    .shell-line.short { width: 55%; }
+    .shell-line.accent-line { width: 75%; background: rgba(226, 176, 74, .35); }
+
+    .nav {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 18px;
+      align-items: center;
+      min-height: 58px;
+      padding: 10px clamp(16px, 3vw, 40px);
+      border-top: 1px solid var(--line);
+      background: rgba(14, 14, 16, .94);
+      font-size: 11px;
+    }
+    .nav button { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 8px 12px; cursor: pointer; }
+    .nav button:hover:not(:disabled) { border-color: var(--accent); }
+    .nav button:disabled { opacity: .35; cursor: default; }
+    .nav-center { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; }
+    .progress { width: min(360px, 60%); height: 3px; background: var(--raised); }
+    .progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+    .counter { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .nav-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+
+    @media (max-width: 800px) {
+      .cols-2, .cols-3, .cols-4, .architecture { grid-template-columns: 1fr; }
+      .architecture .arrow { transform: rotate(90deg); justify-self: center; }
+      .shell { grid-template-columns: 1fr; }
+      .shell-nav, .shell-rail { border: 0; border-bottom: 1px solid var(--line); }
+      .slide { padding: 28px 20px 86px; }
+      .slide.active { align-content: start; }
+      .level { grid-template-columns: 90px 1fr; }
+      .nav-title { display: none; }
+      .nav { grid-template-columns: auto 1fr; }
+    }
+
+    @media print {
+      body { overflow: visible; }
+      .deck, .slides { display: block; }
+      .slide, .slide.active { position: relative; display: grid; min-height: 100vh; page-break-after: always; }
+      .nav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <section class="slides" aria-live="polite">
+      <article class="slide active" data-title="The Study">
+        <div class="slide-inner">
+          <p class="eyebrow">YTK · learning environment · concept deck</p>
+          <h1>The Study</h1>
+          <p class="lede">A place where AI prepares the room—and you do the learning.</p>
+          <p class="small">Use ← → or Space to move. This is a thinking artifact, not a product spec.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="The product question">
+        <div class="slide-inner">
+          <p class="eyebrow">01 · the question</p>
+          <h2>What happens after knowledge becomes findable?</h2>
+          <div class="flow">
+            <div class="flow-item"><strong>Encounter</strong><span>watch, read, notice</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Capture</strong><span>YTK keeps the source</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Connect</strong><span>AI organizes the field</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Learn</strong><span>you retrieve, apply, revise</span></div>
+          </div>
+          <p class="lede" style="margin-top: 28px">The Study owns the final transition: from access to understanding.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Pairing with skills">
+        <div class="slide-inner">
+          <p class="eyebrow">02 · Matt Pocock’s skills</p>
+          <h2>Skills provide the teaching protocols. The Study provides the home and memory.</h2>
+          <div class="architecture">
+            <div class="card">
+              <p class="kicker">YTK</p>
+              <h3>The material</h3>
+              <p>Sources, annotations, transcripts, interests, semantic connections.</p>
+            </div>
+            <span class="arrow">→</span>
+            <div class="card">
+              <p class="kicker">Composable skills</p>
+              <h3>The teaching moves</h3>
+              <p>Clarify a mission, research, probe, teach, practice, reflect.</p>
+            </div>
+            <span class="arrow">→</span>
+            <div class="card">
+              <p class="kicker">The Study</p>
+              <h3>The durable state</h3>
+              <p>Paths, lessons, attempts, learning records, schedules, and a model of you.</p>
+            </div>
+          </div>
+          <p class="small">Conceptual source: <a href="https://github.com/mattpocock/skills/tree/main/skills/productivity/teach">mattpocock/skills · teach</a></p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="What we borrow">
+        <div class="slide-inner">
+          <p class="eyebrow">03 · what the teach skill gets right</p>
+          <div class="grid cols-3">
+            <div class="card"><p class="kicker">Mission</p><h3>Learning has a reason</h3><p>Every teaching decision traces back to a concrete change you want in life or work.</p></div>
+            <div class="card"><p class="kicker">Evidence</p><h3>Coverage is not learning</h3><p>Learning records are created after demonstrated understanding, not after material was shown.</p></div>
+            <div class="card"><p class="kicker">ZPD</p><h3>Challenge just enough</h3><p>The next lesson sits inside the learner’s current zone of proximal development.</p></div>
+            <div class="card"><p class="kicker">Durability</p><h3>Recall across time</h3><p>Retrieval, spacing, and interleaving build storage strength beyond momentary fluency.</p></div>
+            <div class="card"><p class="kicker">Trust</p><h3>Grounded knowledge</h3><p>High-quality sources precede instruction; references keep claims inspectable.</p></div>
+            <div class="card"><p class="kicker">Small units</p><h3>One tangible win</h3><p>Lessons stay narrow enough for working memory and end in usable progress.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Skills as learning moves">
+        <div class="slide-inner">
+          <p class="eyebrow">04 · the adaptation</p>
+          <h2>The Study is a router over small learning moves—not one giant tutor prompt.</h2>
+          <div class="grid cols-4">
+            <div class="card"><h3>Orient me</h3><p>Clarify why this matters and what success looks like.</p></div>
+            <div class="card"><h3>Probe me</h3><p>Find the real edge of my current understanding.</p></div>
+            <div class="card"><h3>Teach me</h3><p>Give me only the knowledge required for the next capability.</p></div>
+            <div class="card"><h3>Drill me</h3><p>Build durable retrieval with varied attempts and feedback.</p></div>
+            <div class="card"><h3>Connect it</h3><p>Relate the idea to my sources, projects, and other interests.</p></div>
+            <div class="card"><h3>Challenge me</h3><p>Test transfer in a new situation without scaffolding.</p></div>
+            <div class="card"><h3>Reflect me</h3><p>Show how my understanding, questions, and taste are changing.</p></div>
+            <div class="card"><h3>Unpack this</h3><p>Stop at any word or assumption and descend one level.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="The assumption problem">
+        <div class="slide-inner">
+          <p class="eyebrow">05 · the failure mode</p>
+          <h2>Interest is not knowledge. Exposure is not understanding. Fluency is not durability.</h2>
+          <div class="grid cols-3">
+            <div class="card"><p class="kicker">Bad inference</p><h3>“You saved it”</h3><p>The system assumes a captured source was read or understood.</p></div>
+            <div class="card"><p class="kicker">Bad inference</p><h3>“We discussed it”</h3><p>A smooth AI conversation creates an illusion that the user owns the vocabulary.</p></div>
+            <div class="card"><p class="kicker">Bad inference</p><h3>“You got it once”</h3><p>Recognition immediately after a lesson is mistaken for lasting recall.</p></div>
+          </div>
+          <div class="callout" style="margin-top: 24px"><p><strong>The rule:</strong> AI may infer what might interest you. It may not infer what you know.</p></div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="The readiness gate">
+        <div class="slide-inner">
+          <p class="eyebrow">06 · the gate</p>
+          <h2>Every lesson carries a readiness contract.</h2>
+          <div class="wireframe">
+            <div class="wire-header"><span class="wire-title">Before we begin</span><span class="small">2 minute check</span></div>
+            <div class="wire-body">
+              <h3>This lesson assumes you can:</h3>
+              <div class="wire-row"><div><strong>Explain what an embedding represents</strong><p>Required for the main idea.</p></div><span class="chip good">evidenced</span></div>
+              <div class="wire-row"><div><strong>Distinguish retrieval from generation</strong><p>You declared this previously; not yet tested.</p></div><span class="chip warn">check me</span></div>
+              <div class="wire-row"><div><strong>Read a ranked-results table</strong><p>No evidence yet.</p></div><span class="chip new">new?</span></div>
+              <div class="chips" style="margin-top: 18px"><span class="fake-button primary">run quick probe</span><span class="fake-button">I know these</span><span class="fake-button">show the foundations</span></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="How gating works">
+        <div class="slide-inner">
+          <p class="eyebrow">07 · the routing loop</p>
+          <h2>Gating changes the route, not the destination.</h2>
+          <div class="flow">
+            <div class="flow-item"><strong>1 · Declare</strong><span>lesson goal, assumptions, and new terms</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>2 · Compare</strong><span>check assumptions against the knowledge ledger</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>3 · Probe</strong><span>one small task at the uncertain edge</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>4 · Route</strong><span>begin, simplify, or insert a bridge lesson</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>5 · Retry</strong><span>return to the original mission with evidence</span></div>
+          </div>
+          <div class="grid cols-2" style="margin-top: 24px">
+            <div class="card"><h3>Soft gate</h3><p>You can override it. The system explains the likely cost instead of locking you out.</p></div>
+            <div class="card"><h3>Always available</h3><p>“I don’t know this word” and “unpack that” descend without losing your place.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Knowledge ledger">
+        <div class="slide-inner">
+          <p class="eyebrow">08 · learner state</p>
+          <h2>A knowledge ledger stores claims with evidence—not a single mastery score.</h2>
+          <div class="levels">
+            <div class="level"><span class="level-name">Unknown</span><div class="level-bar">No claim. No evidence.</div></div>
+            <div class="level"><span class="level-name">Encountered</span><div class="level-bar">Seen in a source or lesson. Never treated as known.</div></div>
+            <div class="level"><span class="level-name">Declared</span><div class="level-bar">“I know this.” Useful, but explicitly self-reported.</div></div>
+            <div class="level"><span class="level-name">Recalled</span><div class="level-bar">Produced correctly without the answer visible.</div></div>
+            <div class="level"><span class="level-name">Applied</span><div class="level-bar">Used in a task or unfamiliar example.</div></div>
+            <div class="level"><span class="level-name">Connected</span><div class="level-bar">Explained in relation to other ideas, projects, or decisions.</div></div>
+          </div>
+          <p class="small" style="margin-top: 18px">Evidence has context, date, confidence, and decay. A contradiction supersedes a record; history is preserved.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="The whole place">
+        <div class="slide-inner">
+          <p class="eyebrow">09 · information architecture</p>
+          <h2>Four rooms, one learner model.</h2>
+          <div class="grid cols-4">
+            <div class="card"><p class="kicker">Today</p><h3>Return</h3><p>Continue a path, practice what is due, or follow one useful surprise.</p></div>
+            <div class="card"><p class="kicker">Paths</p><h3>Pursue</h3><p>Mission-led bodies of learning with milestones, questions, and prerequisites.</p></div>
+            <div class="card"><p class="kicker">Workshop</p><h3>Make</h3><p>Investigations, comparisons, explanations, experiments, and artifacts.</p></div>
+            <div class="card"><p class="kicker">Mirror</p><h3>Notice</h3><p>Evidence-backed patterns in curiosity, understanding, taste, and change.</p></div>
+          </div>
+          <p class="lede" style="margin-top: 26px">The Grove shows what exists. The Study shows what is becoming yours.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Rooms and surfaces">
+        <div class="slide-inner">
+          <p class="eyebrow">10 · navigation model</p>
+          <h2>Rooms are destinations. Surfaces are where a specific act happens.</h2>
+          <div class="grid cols-3">
+            <div class="card">
+              <p class="kicker">Primary rooms</p>
+              <h3>Always in navigation</h3>
+              <ul class="clean"><li>Today</li><li>Paths</li><li>Workshop</li><li>Mirror</li></ul>
+            </div>
+            <div class="card">
+              <p class="kicker">Focused surfaces</p>
+              <h3>Entered from a room</h3>
+              <ul class="clean"><li>Lesson</li><li>Practice session</li><li>Concept / knowledge ledger</li><li>Source / reference viewer</li></ul>
+            </div>
+            <div class="card">
+              <p class="kicker">Adjacent YTK places</p>
+              <h3>Connected, not duplicated</h3>
+              <ul class="clean"><li>Library and Inbox</li><li>Grove and Map</li><li>Source notes</li><li>Profile → eventually Mirror</li></ul>
+            </div>
+          </div>
+          <div class="callout" style="margin-top: 22px"><p><strong>Topics became Paths.</strong> A topic is a reusable concept. A Path is a mission-led pursuit through several concepts.</p></div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Architecture stance">
+        <div class="slide-inner">
+          <p class="eyebrow">11 · system architecture</p>
+          <h2>Keep the intelligence at the edges and the learning rules in ordinary code.</h2>
+          <div class="flow">
+            <div class="flow-item"><strong>React UI</strong><span>TanStack routes + React Query</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Study API</strong><span>FastAPI request contracts</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Domain services</strong><span>readiness, evidence, scheduling, paths</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Stores</strong><span>SQLite, vault files, Chroma retrieval</span></div>
+          </div>
+          <div class="grid cols-2" style="margin-top: 24px">
+            <div class="card"><h3>AI proposes</h3><p>Lesson plans, prerequisite candidates, feedback, connections, and Mirror claims—with sources and uncertainty.</p></div>
+            <div class="card"><h3>The domain decides</h3><p>Validation, state transitions, evidence levels, schedules, and writes happen through deterministic interfaces.</p></div>
+          </div>
+          <p class="small" style="margin-top: 16px">This fits YTK’s current React + TanStack Router frontend and FastAPI backend without turning the whole app into an agent runtime.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Storage architecture">
+        <div class="slide-inner">
+          <p class="eyebrow">12 · storage</p>
+          <h2>Three stores, each used for what it is good at.</h2>
+          <div class="grid cols-3">
+            <div class="card">
+              <p class="kicker">SQLite · operational truth</p>
+              <h3>Fast-changing state</h3>
+              <p>Paths, concepts, edges, lessons, prompts, attempts, evidence, schedules, events, and claim status.</p>
+            </div>
+            <div class="card">
+              <p class="kicker">Vault · durable human record</p>
+              <h3>Things worth reading</h3>
+              <p>Missions, reference sheets, learning records, workshop artifacts, and periodic Mirror snapshots.</p>
+            </div>
+            <div class="card">
+              <p class="kicker">Chroma · retrieval index</p>
+              <h3>Things worth finding</h3>
+              <p>Sources plus selected learning artifacts, indexed for semantic recall—not used as authoritative state.</p>
+            </div>
+          </div>
+          <div class="callout" style="margin-top: 22px"><p>Recommendation: add versioned <strong>study_*</strong> tables to <strong>~/.ytk/ytk.db</strong>; mirror only meaningful, low-volume records into plain Markdown.</p></div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Events and projections">
+        <div class="slide-inner">
+          <p class="eyebrow">13 · state flow</p>
+          <h2>Record what happened once. Derive the changing views.</h2>
+          <div class="flow">
+            <div class="flow-item"><strong>Learning event</strong><span>attempted, recalled, applied, corrected, deferred, abandoned</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Knowledge ledger</strong><span>current evidence for each concept</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Today queue</strong><span>what is useful to do now</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Mirror</strong><span>patterns with links back to events</span></div>
+          </div>
+          <div class="grid cols-2" style="margin-top: 24px">
+            <div class="card"><h3>Append facts</h3><p>Never rewrite history because the model changed its mind. Corrections and supersessions are new events.</p></div>
+            <div class="card"><h3>Rebuild projections</h3><p>The scheduler, ledger, and Mirror can evolve without losing the original attempts or explanations.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Core data models">
+        <div class="slide-inner">
+          <p class="eyebrow">14 · data model / direction</p>
+          <div class="grid cols-3">
+            <div class="card"><span class="model-name">StudyPath</span><ul class="field-list"><li>id, title, status</li><li>mission, success_criteria[]</li><li>constraints[], preferences[]</li><li>current_milestone_id</li></ul></div>
+            <div class="card"><span class="model-name">Concept</span><ul class="field-list"><li>id, label, definition</li><li>aliases[]</li><li>source_refs[]</li><li>canonical / proposed status</li></ul></div>
+            <div class="card"><span class="model-name">PathConcept</span><ul class="field-list"><li>path_id, concept_id</li><li>role: foundation / target</li><li>sequence, milestone_id</li><li>why_it_matters</li></ul></div>
+            <div class="card"><span class="model-name">PrerequisiteEdge</span><ul class="field-list"><li>concept_id → requires_id</li><li>minimum_evidence_level</li><li>context and rationale</li><li>source: proposed / confirmed</li></ul></div>
+            <div class="card"><span class="model-name">KnowledgeState</span><ul class="field-list"><li>concept_id, current_level</li><li>evidence_ids[]</li><li>last_demonstrated_at</li><li>confidence + uncertainty</li></ul></div>
+            <div class="card"><span class="model-name">LearningRecord</span><ul class="field-list"><li>id, title, body</li><li>evidence_ids[]</li><li>supersedes_id</li><li>vault_path</li></ul></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Activity data models">
+        <div class="slide-inner">
+          <p class="eyebrow">15 · data model / activity</p>
+          <div class="grid cols-3">
+            <div class="card"><span class="model-name">Lesson</span><ul class="field-list"><li>path_id, objective</li><li>target_concept_ids[]</li><li>assumption_snapshot</li><li>protocol, status</li></ul></div>
+            <div class="card"><span class="model-name">Prompt</span><ul class="field-list"><li>concept_id, kind</li><li>body, rubric</li><li>source_refs[]</li><li>required_level</li></ul></div>
+            <div class="card"><span class="model-name">Attempt</span><ul class="field-list"><li>prompt_id, response</li><li>confidence_before</li><li>feedback, outcome</li><li>created_at</li></ul></div>
+            <div class="card"><span class="model-name">Evidence</span><ul class="field-list"><li>concept_id, attempt_id</li><li>level, reliability</li><li>context, observed_at</li><li>evaluator + rationale</li></ul></div>
+            <div class="card"><span class="model-name">Schedule</span><ul class="field-list"><li>prompt_id, due_at</li><li>stability, difficulty</li><li>lapses, last_result</li><li>suspended_reason</li></ul></div>
+            <div class="card"><span class="model-name">Question / Artifact / Claim</span><ul class="field-list"><li>Workshop questions</li><li>created artifacts</li><li>Mirror claims + evidence</li><li>accepted / dismissed status</li></ul></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Route structure">
+        <div class="slide-inner">
+          <p class="eyebrow">16 · frontend routes</p>
+          <h2>Routes follow the place; focused work nests beneath it.</h2>
+          <div class="grid cols-2">
+            <div class="route-tree"><span class="route">/study</span>                         <strong>Today</strong>
+├─ <span class="route">/paths</span>                    all Paths
+│  └─ <span class="route">/:pathId</span>               Path home
+│     └─ <span class="route">/lesson/:lessonId</span>    Lesson surface
+├─ <span class="route">/practice</span>                 create / resume session
+│  └─ <span class="route">/:sessionId</span>            Practice surface
+├─ <span class="route">/workshop</span>                 Workshop index
+│  └─ <span class="route">/:artifactId</span>           Question or artifact
+├─ <span class="route">/mirror</span>                   Mirror
+│  └─ <span class="route">/:claimId</span>              Claim + evidence
+└─ <span class="route">/concepts/:conceptId</span>      Ledger detail</div>
+            <div class="card">
+              <p class="kicker">Navigation rule</p>
+              <h3>Only four top-level Study tabs</h3>
+              <p>Today, Paths, Workshop, and Mirror stay stable. Lesson, Practice, Concept, and Source preserve a breadcrumb back to the room that launched them.</p>
+              <p class="small">Existing Library, Grove, Map, Inbox, and Settings remain global YTK routes.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Backend seams">
+        <div class="slide-inner">
+          <p class="eyebrow">17 · backend modules and API</p>
+          <div class="grid cols-2">
+            <div class="schema-list"><strong>ytk/study/</strong>
+├─ models.py       Pydantic contracts
+├─ store.py        SQLite + migrations
+├─ events.py       append + projections
+├─ readiness.py    prerequisite gate
+├─ evidence.py     evidence policy
+├─ scheduler.py    spaced returns
+├─ planner.py      next learning move
+├─ mirror.py       cited pattern proposals
+└─ api.py          FastAPI APIRouter</div>
+            <div class="schema-list"><strong>API shape</strong>
+GET  /api/study/today
+GET  /api/study/paths
+POST /api/study/paths
+GET  /api/study/paths/{id}
+POST /api/study/readiness/check
+POST /api/study/lessons/plan
+POST /api/study/practice/sessions
+POST /api/study/attempts
+GET  /api/study/concepts/{id}
+GET  /api/study/mirror
+POST /api/study/mirror/{id}/decision</div>
+          </div>
+          <p class="small" style="margin-top: 16px">`planner.py` may call AI. `readiness.py`, `evidence.py`, `scheduler.py`, and `store.py` remain testable without a model.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Page architecture">
+        <div class="slide-inner">
+          <p class="eyebrow">18 · shared page shell</p>
+          <h2>One stable shell; the center changes with the learning act.</h2>
+          <div class="shell">
+            <aside class="shell-nav">
+              <p class="kicker">The Study</p>
+              <p class="green">Today</p><p>Paths</p><p>Workshop</p><p>Mirror</p>
+              <div class="shell-line short"></div>
+              <p class="small">current path</p>
+              <div class="shell-line accent-line"></div>
+            </aside>
+            <section class="shell-main">
+              <p class="kicker">Primary work surface</p>
+              <h3>Question, lesson, attempt, or artifact</h3>
+              <div class="shell-line"></div><div class="shell-line"></div><div class="shell-line short"></div>
+              <div class="textarea">Your thinking happens here…</div>
+              <span class="fake-button primary">primary action</span>
+            </section>
+            <aside class="shell-rail">
+              <p class="kicker">Context rail</p>
+              <p class="small">Mission</p><div class="shell-line accent-line"></div>
+              <p class="small">Assumptions</p><div class="shell-line"></div>
+              <p class="small">Sources</p><div class="shell-line"></div>
+              <p class="small">Always available</p>
+              <span class="fake-button">unpack this</span>
+            </aside>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Lesson logic tree">
+        <div class="slide-inner">
+          <p class="eyebrow">19 · planning logic</p>
+          <h2>The next screen is selected by evidence, not by a guessed level.</h2>
+          <div class="logic-tree">
+            <div class="logic-node"><strong>Enter a Path</strong> → Is its mission concrete?</div>
+            <div class="logic-node depth-1 no"><strong>No</strong> → Orient me: define outcome, constraints, and success.</div>
+            <div class="logic-node depth-1 yes"><strong>Yes</strong> → Choose the next mission-relevant target concept.</div>
+            <div class="logic-node depth-2"><strong>Are all prerequisites evidenced at the required level?</strong></div>
+            <div class="logic-node depth-3 no"><strong>Unknown</strong> → Run one quick probe. Fail → bridge lesson → recheck. Pass → record evidence → continue.</div>
+            <div class="logic-node depth-3 yes"><strong>Yes</strong> → Inspect target state: new → teach; fragile/due → retrieve; recalled → apply; applied → transfer in Workshop.</div>
+            <div class="logic-node depth-2"><strong>After the act</strong> → append event, update ledger, schedule return, offer the next choice.</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Attempt outcomes">
+        <div class="slide-inner">
+          <p class="eyebrow">20 · evidence logic</p>
+          <h2>Correctness and confidence route to different teaching moves.</h2>
+          <div class="grid cols-2">
+            <div class="card"><p class="kicker green">Correct · calibrated</p><h3>Advance</h3><p>Record evidence, increase spacing, and offer application or a harder transfer.</p></div>
+            <div class="card"><p class="kicker accent">Correct · low confidence</p><h3>Stabilize</h3><p>Record weaker evidence, explain why it was right, and return somewhat sooner.</p></div>
+            <div class="card"><p class="kicker">Incorrect · low confidence</p><h3>Scaffold</h3><p>Give direct feedback, reveal the missing link, then retry with a nearby example.</p></div>
+            <div class="card"><p class="kicker" style="color: var(--red)">Incorrect · high confidence</p><h3>Repair</h3><p>Capture a misconception, contrast it with evidence, and create a later discrimination prompt.</p></div>
+          </div>
+          <p class="small" style="margin-top: 16px">“I don’t know” is useful evidence, not failure. AI evaluation creates a proposed judgment with a rubric; the raw attempt and rationale remain inspectable.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Today">
+        <div class="slide-inner">
+          <p class="eyebrow">21 · room one</p>
+          <div class="wireframe">
+            <div class="wire-header"><span class="wire-title">The Study / Today</span><span class="small">Friday, July 17</span></div>
+            <div class="wire-body">
+              <h2 style="font-size: clamp(32px, 4vw, 55px)">What kind of attention do you have?</h2>
+              <div class="grid cols-3">
+                <div class="card"><p class="kicker">Continue · 20 min</p><h3>Why do procedural systems feel alive?</h3><p>Resume the question you left open three days ago.</p><span class="fake-button primary">enter path</span></div>
+                <div class="card"><p class="kicker">Practice · 9 min</p><h3>Seven useful returns</h3><p>Four fragile ideas, two applications, one old connection.</p><span class="fake-button primary">begin recall</span></div>
+                <div class="card"><p class="kicker">Wander · open</p><h3>An unexpected bridge</h3><p>Your notes on emergence and software architecture may share a pattern.</p><span class="fake-button">show me</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Paths">
+        <div class="slide-inner">
+          <p class="eyebrow">22 · room two</p>
+          <div class="wireframe">
+            <div class="wire-header"><span class="wire-title">Path / Procedural systems</span><span class="chip good">active</span></div>
+            <div class="wire-body">
+              <div class="grid cols-2">
+                <div>
+                  <p class="kicker">Mission</p>
+                  <h3>Build procedural visuals whose structure expresses real data without feeling mechanical.</h3>
+                  <p class="small">Success: explain the core techniques, critique examples, and ship one Grove experiment with intention.</p>
+                </div>
+                <div>
+                  <p class="kicker">Current edge</p>
+                  <ul class="clean">
+                    <li><span class="green">Can explain</span><br>structure vs decoration</li>
+                    <li><span class="accent">Still fragile</span><br>noise fields and coherent variation</li>
+                    <li><span class="muted">Open question</span><br>when does a metaphor distort the data?</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Lessons">
+        <div class="slide-inner">
+          <p class="eyebrow">23 · the lesson</p>
+          <h2>Acquisition is gentle. Practice is effortful.</h2>
+          <div class="grid cols-2">
+            <div class="wireframe">
+              <div class="wire-header"><span class="wire-title">Learn</span><span class="small">one new idea</span></div>
+              <div class="wire-body"><h3>Coherent variation</h3><p>Plain language first. One diagram. Terms introduced only when useful. Source passages beside claims.</p><div class="callout"><p>Difficulty here consumes working memory needed for understanding.</p></div></div>
+            </div>
+            <div class="wireframe">
+              <div class="wire-header"><span class="wire-title">Practice</span><span class="small">without the answer</span></div>
+              <div class="wire-body"><h3>Predict the result</h3><p>Change one parameter. Explain what you expect and why. Receive immediate feedback, then try a transfer case.</p><div class="callout"><p>Difficulty here builds durable and flexible knowledge.</p></div></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Active recall">
+        <div class="slide-inner">
+          <p class="eyebrow">24 · the practice surface</p>
+          <div class="wireframe">
+            <div class="wire-header"><span class="wire-title">Procedural systems · due today</span><span class="small">3 of 7</span></div>
+            <div class="wire-body">
+              <h2 style="font-size: clamp(30px, 4.2vw, 56px)">Why does adding randomness alone usually fail to make a system feel organic?</h2>
+              <div class="textarea">Explain from memory…</div>
+              <div class="wire-row"><span>Confidence before feedback</span><span class="muted">low ───●──── high</span></div>
+              <div class="chips"><span class="fake-button primary">submit attempt</span><span class="fake-button">I cannot answer yet</span><span class="fake-button">unpack a term</span></div>
+            </div>
+          </div>
+          <p class="small" style="margin-top: 14px">After submission: compare with source evidence, revise, self-assess usefulness, and schedule the next return.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="More than flashcards">
+        <div class="slide-inner">
+          <p class="eyebrow">25 · forms of recall</p>
+          <h2>Remembering is only one way to know.</h2>
+          <div class="grid cols-4">
+            <div class="card"><h3>Remember</h3><p>What are the stages?</p></div>
+            <div class="card"><h3>Explain</h3><p>Why does this work?</p></div>
+            <div class="card"><h3>Distinguish</h3><p>How are these different?</p></div>
+            <div class="card"><h3>Predict</h3><p>What happens if this changes?</p></div>
+            <div class="card"><h3>Apply</h3><p>Use it in your project.</p></div>
+            <div class="card"><h3>Diagnose</h3><p>What caused this outcome?</p></div>
+            <div class="card"><h3>Connect</h3><p>Where else does it appear?</p></div>
+            <div class="card"><h3>Reflect</h3><p>How did this change your view?</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Workshop">
+        <div class="slide-inner">
+          <p class="eyebrow">26 · room three</p>
+          <h2>The Workshop turns knowledge into evidence.</h2>
+          <div class="grid cols-3">
+            <div class="card"><p class="kicker">Investigate</p><h3>Open question</h3><p>Gather competing explanations from your vault and trusted external sources.</p></div>
+            <div class="card"><p class="kicker">Make</p><h3>Real artifact</h3><p>Write an explanation, tune a simulation, critique an example, or build a prototype.</p></div>
+            <div class="card"><p class="kicker">Defend</p><h3>Reasoning trace</h3><p>State a claim, cite evidence, name uncertainty, and answer a counterexample.</p></div>
+          </div>
+          <div class="callout" style="margin-top: 24px"><p>Wisdom is tested outside the learning environment. The Study should send you toward projects, practitioners, and communities—not pretend to contain the world.</p></div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Mirror">
+        <div class="slide-inner">
+          <p class="eyebrow">27 · room four</p>
+          <div class="wireframe">
+            <div class="wire-header"><span class="wire-title">Mirror / the last 90 days</span><span class="small">every claim is inspectable</span></div>
+            <div class="wire-body">
+              <h3>Your interest in emergence is becoming operational.</h3>
+              <p>You first saved examples for their visual character. More recently, you have used the same ideas to reason about knowledge maps, agent workflows, and software boundaries.</p>
+              <div class="grid cols-3">
+                <div class="card"><p class="kicker">Persistent question</p><p>How can structure stay legible without becoming rigid?</p></div>
+                <div class="card"><p class="kicker">Blind spot</p><p>You recognize “emergence” readily but explain its mechanisms inconsistently.</p></div>
+                <div class="card"><p class="kicker">Change</p><p>Your language moved from “organic look” toward “coherent local rules.”</p></div>
+              </div>
+              <p class="small" style="margin-top: 16px">Evidence: 8 sources · 5 attempts · 2 workshop artifacts · 1 revised belief</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="The objects">
+        <div class="slide-inner">
+          <p class="eyebrow">28 · conceptual lifecycle</p>
+          <h2>The source is not the center. The learner’s evolving relationship to an idea is.</h2>
+          <div class="flow">
+            <div class="flow-item"><strong>Source</strong><span>inspectable material</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Idea</strong><span>a claim or model</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Question</strong><span>what you want to resolve</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Lesson</strong><span>a designed encounter</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Attempt</strong><span>what you produced</span></div><span class="arrow">→</span>
+            <div class="flow-item"><strong>Record</strong><span>evidence that changes the floor</span></div>
+          </div>
+          <div class="grid cols-3" style="margin-top: 24px">
+            <div class="card"><h3>Path</h3><p>A mission-led sequence connecting these objects.</p></div>
+            <div class="card"><h3>Return</h3><p>A scheduled opportunity to retrieve or transfer.</p></div>
+            <div class="card"><h3>Pattern</h3><p>An inspectable claim in the Mirror about how you are changing.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Agency">
+        <div class="slide-inner">
+          <p class="eyebrow">29 · user sovereignty</p>
+          <h2>The scheduler advises. The learner decides.</h2>
+          <div class="grid cols-2">
+            <ul class="checks card">
+              <li>“This matters now—bring it back soon.”</li>
+              <li>“I understand this—stop asking.”</li>
+              <li>“I recognize it but cannot explain it.”</li>
+              <li>“This path no longer matters to me.”</li>
+            </ul>
+            <ul class="checks card">
+              <li>“Ask me in a different way.”</li>
+              <li>“Show why you think I know this.”</li>
+              <li>“Do not use this source for teaching.”</li>
+              <li>“Forget this inference about me.”</li>
+            </ul>
+          </div>
+          <p class="lede" style="margin-top: 26px">No streaks, shame, or infinite due queue. A return is an invitation, not a debt.</p>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Full system map">
+        <div class="slide-inner">
+          <p class="eyebrow">30 · north-star system</p>
+          <h2>Prepare → encounter → attempt → update → return</h2>
+          <div class="grid cols-3">
+            <div class="card"><p class="kicker">Prepare the room</p><ul class="clean"><li>Choose a mission-relevant target</li><li>Retrieve trusted sources</li><li>Declare prerequisites</li><li>Design the next learning move</li></ul></div>
+            <div class="card"><p class="kicker">Learn in the room</p><ul class="clean"><li>Acquire missing knowledge</li><li>Attempt before reveal</li><li>Receive tight feedback</li><li>Make or apply something</li></ul></div>
+            <div class="card"><p class="kicker">Remember the learner</p><ul class="clean"><li>Store evidence and uncertainty</li><li>Update the knowledge ledger</li><li>Schedule useful returns</li><li>Reflect patterns with provenance</li></ul></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Design principles">
+        <div class="slide-inner">
+          <p class="eyebrow">31 · decisions that hold the whole thing together</p>
+          <div class="grid cols-2">
+            <div class="card"><h3>Evidence over assumption</h3><p>Saved and discussed never silently become known.</p></div>
+            <div class="card"><h3>Mission over curriculum</h3><p>Teach toward a life or project, not completion for its own sake.</p></div>
+            <div class="card"><h3>Questions over feeds</h3><p>The interface begins from an active edge, not a pile of content.</p></div>
+            <div class="card"><h3>Production before reveal</h3><p>The learner attempts whenever the prerequisite floor makes that productive.</p></div>
+            <div class="card"><h3>Difficulty with purpose</h3><p>Gentle acquisition; desirable difficulty during practice.</p></div>
+            <div class="card"><h3>Inspectable self-knowledge</h3><p>The Mirror cites the moments behind every interpretation.</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Open design questions">
+        <div class="slide-inner">
+          <p class="eyebrow">32 · where we iterate next</p>
+          <h2>The idea is mapped. These choices will define its character.</h2>
+          <ul class="clean">
+            <li><span class="accent">01</span> Is a Path always mission-led, or can curiosity remain deliberately open-ended?</li>
+            <li><span class="accent">02</span> What evidence is strong enough to move an idea’s knowledge floor?</li>
+            <li><span class="accent">03</span> How often should the system interrupt with a prerequisite probe?</li>
+            <li><span class="accent">04</span> Should the Mirror describe identity, behavior, or only observable changes?</li>
+            <li><span class="accent">05</span> When should the Study create a lesson versus send you back to the source?</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="slide" data-title="Closing">
+        <div class="slide-inner">
+          <p class="eyebrow">The Study</p>
+          <p class="quote">AI prepares the room: the right source, the right question, the missing foundation, the useful return. You supply the attention, effort, judgment, and change.</p>
+          <p class="lede" style="margin-top: 34px">That is the division of labor.</p>
+        </div>
+      </article>
+    </section>
+
+    <nav class="nav" aria-label="Slide navigation">
+      <div>
+        <button id="prev" type="button" aria-label="Previous slide">← back</button>
+        <button id="next" type="button" aria-label="Next slide">next →</button>
+      </div>
+      <div class="nav-center">
+        <span class="counter" id="counter">01 / 23</span>
+        <div class="progress" aria-hidden="true"><span id="progress"></span></div>
+      </div>
+      <div class="nav-title" id="nav-title">The Study</div>
+    </nav>
+  </main>
+
+  <script>
+    const slides = [...document.querySelectorAll('.slide')];
+    const previousButton = document.querySelector('#prev');
+    const nextButton = document.querySelector('#next');
+    const counter = document.querySelector('#counter');
+    const progress = document.querySelector('#progress');
+    const navTitle = document.querySelector('#nav-title');
+    let current = 0;
+
+    function clamp(value) {
+      return Math.max(0, Math.min(slides.length - 1, value));
+    }
+
+    function show(index, updateHash = true) {
+      current = clamp(index);
+      slides.forEach((slide, i) => {
+        slide.classList.toggle('active', i === current);
+        slide.setAttribute('aria-hidden', i === current ? 'false' : 'true');
+      });
+      const shown = String(current + 1).padStart(2, '0');
+      const total = String(slides.length).padStart(2, '0');
+      counter.textContent = `${shown} / ${total}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      navTitle.textContent = slides[current].dataset.title || '';
+      previousButton.disabled = current === 0;
+      nextButton.disabled = current === slides.length - 1;
+      document.title = `${slides[current].dataset.title} — The Study`;
+      if (updateHash) history.replaceState(null, '', `#${current + 1}`);
+      slides[current].scrollTop = 0;
+    }
+
+    previousButton.addEventListener('click', () => show(current - 1));
+    nextButton.addEventListener('click', () => show(current + 1));
+
+    document.addEventListener('keydown', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      if (['ArrowRight', 'PageDown', ' '].includes(event.key)) {
+        event.preventDefault();
+        show(current + 1);
+      }
+      if (['ArrowLeft', 'PageUp'].includes(event.key)) {
+        event.preventDefault();
+        show(current - 1);
+      }
+      if (event.key === 'Home') show(0);
+      if (event.key === 'End') show(slides.length - 1);
+    });
+
+    window.addEventListener('hashchange', () => {
+      const requested = Number.parseInt(location.hash.slice(1), 10);
+      if (Number.isFinite(requested)) show(requested - 1, false);
+    });
+
+    const requested = Number.parseInt(location.hash.slice(1), 10);
+    show(Number.isFinite(requested) ? requested - 1 : 0, false);
+  </script>
+</body>
+</html>
