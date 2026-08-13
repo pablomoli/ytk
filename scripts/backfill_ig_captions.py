@@ -72,6 +72,9 @@ def main() -> None:
     # hermetic-test guards in tests/conftest.py.
     from dotenv import load_dotenv
 
+    # Same order as ytk/cli.py: the global install location holds the session
+    # cookie, and a worktree has no project-local .env at all.
+    load_dotenv(Path.home() / ".ytk" / ".env")
     load_dotenv()
 
     ap = argparse.ArgumentParser()
