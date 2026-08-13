@@ -147,6 +147,7 @@ def test_reels_no_pending(harness, monkeypatch):
     assert len(harness["saved"]) == 1
 
 
+@pytest.mark.real_instagram_client  # asserts get_client's own missing-cookie error
 def test_reels_missing_sessionid_exits_with_help(monkeypatch):
     monkeypatch.delenv("INSTAGRAM_SESSIONID", raising=False)
     result = CliRunner().invoke(cli_mod.cli, ["reels"])

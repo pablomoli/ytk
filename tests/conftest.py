@@ -54,6 +54,39 @@ def _embedded_chroma_only(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_instagram_login(monkeypatch, request):
+    """Make it impossible for a unit test to log into Instagram.
+
+    Deleting INSTAGRAM_SESSIONID covers tests that never set it, but a test
+    exercising the authenticated hydrate path sets it deliberately -- and
+    hydrate_item catches every exception by design, so a guard that only raised
+    would be swallowed and the test would report green after a real login had
+    already happened (the #114 lesson, in a second place). Reaches are recorded
+    and failed at teardown instead.
+
+    Guarding get_client rather than the hydrate fetcher is deliberate: the bug
+    this exists to catch is a fetcher bound as a default argument, which a stub
+    on the fetcher name would not intercept.
+    """
+    from ytk import reels
+
+    reaches: list[str] = []
+    if "real_instagram_client" in request.keywords:  # tests of get_client itself
+        yield reaches
+        return
+
+    def _blocked(*args, **kwargs):
+        reaches.append("".join(traceback.format_stack(limit=12)))
+        raise RuntimeError("blocked: test reached reels.get_client()")
+
+    monkeypatch.setattr(reels, "get_client", _blocked)
+    yield reaches
+    if reaches:
+        stacks = "\n".join(reaches)
+        pytest.fail(f"test reached Instagram login; stub the fetcher:\n{stacks}")
+
+
+@pytest.fixture(autouse=True)
 def _no_browser(monkeypatch):
     """Make it impossible for a unit test to drive a real browser.
 

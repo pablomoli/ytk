@@ -154,4 +154,5 @@ typeCheckingMode = "strict"
 addopts = "-m 'not eval' --timeout=60 --timeout-method=signal"
 markers = [
     "eval: live retrieval regression gate (real store + encoder)",
+    "real_instagram_client: exercises reels.get_client itself; the login guard steps aside",
 ]

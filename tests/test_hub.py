@@ -1064,6 +1064,87 @@ def test_hydrate_pending_newest_first_and_limited(hub, monkeypatch):
     ]
 
 
+def test_hydrate_pending_no_fetch_rows_do_not_consume_budget(hub, monkeypatch):
+    """A row hydrate declines to fetch must not spend a budget slot.
+
+    The live queue's front is thousands of tiktok rows that hydrate_item only
+    stamps. Counting those against the limit starved the rows behind them --
+    43 pinterest rows sat unhydrated for eight days behind that wall.
+    """
+    state = reels.ReelsState()
+    for i in range(30):
+        state.pending.append(
+            reels.ReelItem(url=f"https://www.tiktok.com/@u/video/{i}", source="tiktok")
+        )
+    state.pending.insert(
+        0, reels.ReelItem(url="https://www.pinterest.com/pin/1/", source="pinterest")
+    )
+
+    fetched = []
+
+    def fake_hydrate(item, **kwargs):
+        fetched.append(item.url)
+        item.hydrated_at = "2026-08-12"
+        return False
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
+    hub.hydrate_pending(state, limit=3)
+
+    # the pinterest row is oldest (walked last) and still gets reached
+    assert "https://www.pinterest.com/pin/1/" in fetched
+
+
+def test_hydrate_pending_counts_only_real_fetches(hub, monkeypatch):
+    state = reels.ReelsState()
+    for i in range(5):
+        state.pending.append(
+            reels.ReelItem(url=f"https://www.tiktok.com/@u/video/{i}", source="tiktok")
+        )
+    for i in range(5):
+        state.pending.append(reels.ReelItem(url=f"https://example.com/{i}", source="web"))
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", lambda item, **k: False)
+    assert hub.hydrate_pending(state, limit=10) == 5
+
+
+def test_hydrate_pending_auth_rows_have_their_own_budget(hub, monkeypatch):
+    monkeypatch.setenv("INSTAGRAM_SESSIONID", "cookie")
+    state = reels.ReelsState()
+    for i in range(10):
+        state.pending.append(
+            reels.ReelItem(url=f"https://www.instagram.com/reel/{i}/", source="instagram")
+        )
+
+    fetched = []
+
+    def fake_hydrate(item, **kwargs):
+        fetched.append(item.url)
+        item.hydrated_at = "2026-08-12"
+        return False
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
+    hub.hydrate_pending(state, limit=25, auth_limit=3)
+    assert len(fetched) == 3
+
+
+def test_hydrate_pending_over_auth_budget_rows_stay_unstamped(hub, monkeypatch):
+    """Rows deferred by the auth budget must be retried, not written off."""
+    monkeypatch.setenv("INSTAGRAM_SESSIONID", "cookie")
+    state = reels.ReelsState()
+    for i in range(4):
+        state.pending.append(
+            reels.ReelItem(url=f"https://www.instagram.com/reel/{i}/", source="instagram")
+        )
+
+    def fake_hydrate(item, **kwargs):
+        item.hydrated_at = "2026-08-12"
+        return False
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
+    hub.hydrate_pending(state, limit=25, auth_limit=1)
+    assert sum(1 for i in state.pending if i.hydrated_at is None) == 3
+
+
 def test_hydrate_pending_skips_already_stamped(hub, monkeypatch):
     state = reels.ReelsState()
     state.pending.append(

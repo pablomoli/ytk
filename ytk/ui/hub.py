@@ -719,17 +719,39 @@ def _pull_due(state: reels.ReelsState, source: str, cadence_minutes: dict, force
     return time.time() - last >= cadence_minutes.get(source, fallback) * 60
 
 
-def hydrate_pending(state: reels.ReelsState, limit: int = 25) -> int:
-    """Backfill metadata newest-first; every attempt stamps the item."""
-    attempted = 0
+AUTH_HYDRATE_LIMIT = 5
+
+
+def hydrate_pending(
+    state: reels.ReelsState, limit: int = 25, auth_limit: int = AUTH_HYDRATE_LIMIT
+) -> int:
+    """Backfill metadata newest-first; only real fetches spend a budget slot.
+
+    Rows hydrate declines to fetch are stamped for free. Counting those against
+    `limit` let a wall of them starve everything behind: 43 pinterest rows sat
+    unhydrated for eight days behind ~2,650 tiktok rows that consumed the whole
+    budget writing a date. Authenticated instagram fetches carry their own
+    smaller budget — they are paced private-API calls on the user's account,
+    not oEmbed — and rows deferred by it are left unstamped so a later cycle
+    retries them.
+    """
+    net = auth = 0
     for item in reversed(state.pending):
-        if attempted >= limit:
+        if net >= limit and auth >= auth_limit:
             break
         if item.hydrated_at is not None:
             continue
+        plan = hydrate.fetch_plan(item.url)
+        if plan == "auth":
+            if auth >= auth_limit:
+                continue
+            auth += 1
+        elif plan == "net":
+            if net >= limit:
+                continue
+            net += 1
         hydrate.hydrate_item(item)
-        attempted += 1
-    return attempted
+    return net + auth
 
 
 def refresh_sources(force: bool = False, only: set | None = None) -> dict:

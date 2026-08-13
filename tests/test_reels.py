@@ -16,13 +16,13 @@ from ytk.reels import (
 )
 
 
-def _clip(msg_id: str, code: str):
-    return SimpleNamespace(id=msg_id, item_type="clip", clip=SimpleNamespace(code=code))
+def _clip(msg_id: str, code: str, **payload):
+    return SimpleNamespace(id=msg_id, item_type="clip", clip=SimpleNamespace(code=code, **payload))
 
 
-def _media_share(msg_id: str, code: str):
+def _media_share(msg_id: str, code: str, **payload):
     return SimpleNamespace(
-        id=msg_id, item_type="media_share", media_share=SimpleNamespace(code=code)
+        id=msg_id, item_type="media_share", media_share=SimpleNamespace(code=code, **payload)
     )
 
 
@@ -76,6 +76,86 @@ def test_extract_dedupes_preserving_order():
         "https://www.instagram.com/reel/aaa/",
         "https://www.instagram.com/reel/bbb/",
     ]
+
+
+# --- caption_fields ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("caption", [None, "", "   ", "\n\n"])
+def test_caption_fields_empty_stays_neutral(caption):
+    assert reels.caption_fields(caption) == {"title": None, "text": None}
+
+
+def test_caption_fields_single_line_is_title_and_text():
+    got = reels.caption_fields("A pasta machine made from bicycle parts")
+    assert got["title"] == "A pasta machine made from bicycle parts"
+    assert got["text"] == "A pasta machine made from bicycle parts"
+
+
+def test_caption_fields_title_is_first_line_text_is_whole():
+    caption = "Sourdough, day 3\n\nFed it twice. The starter finally doubled."
+    got = reels.caption_fields(caption)
+    assert got["title"] == "Sourdough, day 3"
+    assert got["text"] == caption.strip()
+
+
+def test_caption_fields_long_title_truncates_on_word_boundary():
+    caption = " ".join(["alpha"] * 60)
+    got = reels.caption_fields(caption)
+    assert len(got["title"]) <= reels.MAX_TITLE_CHARS + 1
+    assert got["title"].endswith("…")
+    assert "alph…" not in got["title"]  # never cuts mid-word
+    assert got["text"] == caption
+
+
+def test_caption_fields_hashtag_only_caption_keeps_text_but_no_title():
+    got = reels.caption_fields("#pottery #wheelthrowing\n#glaze")
+    assert got["title"] is None
+    assert got["text"] == "#pottery #wheelthrowing\n#glaze"
+
+
+def test_caption_fields_strips_trailing_hashtags_from_title():
+    got = reels.caption_fields("Trimming a foot ring #pottery #ceramics")
+    assert got["title"] == "Trimming a foot ring"
+
+
+def test_caption_fields_skips_leading_hashtag_line_for_title():
+    got = reels.caption_fields("#ad\nHow I actually sharpen a chisel")
+    assert got["title"] == "How I actually sharpen a chisel"
+
+
+# --- discovery-time caption capture -----------------------------------------
+
+
+def test_extract_clip_captures_caption():
+    msg = _clip("1", "aaa", caption_text="Bending plywood with a steam box")
+    (item,) = reels.extract_items([msg])
+    assert item.title == "Bending plywood with a steam box"
+    assert item.text == "Bending plywood with a steam box"
+
+
+def test_extract_media_share_captures_caption():
+    msg = _media_share("1", "bbb", caption_text="Three ways to sharpen a plane iron")
+    (item,) = reels.extract_items([msg])
+    assert item.title == "Three ways to sharpen a plane iron"
+
+
+def test_extract_caption_never_becomes_the_author():
+    msg = _clip(
+        "1",
+        "aaa",
+        caption_text="A caption",
+        user=SimpleNamespace(username="somehandle"),
+    )
+    (item,) = reels.extract_items([msg])
+    assert item.author == "somehandle"
+    assert item.title == "A caption"
+
+
+def test_extract_without_caption_stays_neutral():
+    (item,) = reels.extract_items([_clip("1", "aaa")])
+    assert item.title is None
+    assert item.text is None
 
 
 # --- find_self_thread --------------------------------------------------------
@@ -255,6 +335,7 @@ def _patch_instagrapi(monkeypatch, fake):
     monkeypatch.setitem(sys.modules, "instagrapi", mod)
 
 
+@pytest.mark.real_instagram_client
 def test_get_client_fresh_login_dumps_settings(monkeypatch, tmp_path):
     from ytk.reels import get_client
 
@@ -271,6 +352,7 @@ def test_get_client_fresh_login_dumps_settings(monkeypatch, tmp_path):
     ]
 
 
+@pytest.mark.real_instagram_client
 def test_get_client_reuses_persisted_device(monkeypatch, tmp_path):
     from ytk.reels import get_client
 
@@ -288,6 +370,7 @@ def test_get_client_reuses_persisted_device(monkeypatch, tmp_path):
     ]
 
 
+@pytest.mark.real_instagram_client
 def test_get_client_requires_sessionid(tmp_path):
     from ytk.reels import get_client
 
@@ -390,6 +473,7 @@ def test_extract_xma_without_payload_ignored():
     assert extract_links([msg]) == []
 
 
+@pytest.mark.real_instagram_client
 def test_get_client_is_cached_per_session(monkeypatch, tmp_path):
     from ytk.reels import get_client
 

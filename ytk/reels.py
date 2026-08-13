@@ -39,6 +39,40 @@ class ReelItem:
     hydrate_error: str | None = None  # set on permanent failure
 
 
+MAX_TITLE_CHARS = 100
+# a run of #tags / @mentions closing a line: caption furniture, not title
+_TRAILING_TAGS_RE = re.compile(r"(?:\s*[#@][\w.]+)+\s*$")
+
+
+def _title_from_line(line: str) -> str | None:
+    candidate = _TRAILING_TAGS_RE.sub("", line).strip()
+    if not candidate:
+        return None
+    if len(candidate) <= MAX_TITLE_CHARS:
+        return candidate
+    head = candidate[:MAX_TITLE_CHARS].rsplit(" ", 1)[0]
+    return f"{head}…"
+
+
+def caption_fields(caption: str | None) -> dict[str, str | None]:
+    """Split a post caption into a title and a body.
+
+    The title is the first line carrying prose, so a caption opening with "#ad"
+    or consisting only of hashtags yields no title rather than a bad one: an
+    untitled card is the honest neutral state, hashtag soup in the title
+    position is not.
+    """
+    text = (caption or "").strip()
+    if not text:
+        return {"title": None, "text": None}
+    title = None
+    for line in text.splitlines():
+        title = _title_from_line(line)
+        if title:
+            break
+    return {"title": title, "text": text}
+
+
 def classify_url(url: str) -> str:
     """Classify a URL into an ingest source (mirrors the `add` CLI dispatch)."""
     if re.search(r"instagram\.com/", url):
@@ -194,17 +228,20 @@ def extract_items(messages) -> list[ReelItem]:
     items: list[ReelItem] = []
     seen: set[str] = set()
 
-    def add(url: str, message, author=None, preview=None) -> None:
+    def add(url: str, message, author=None, preview=None, caption=None) -> None:
         if url in seen:
             return
         seen.add(url)
         ts = getattr(message, "timestamp", None)
+        fields = caption_fields(caption)
         items.append(
             ReelItem(
                 url=url,
                 author=author,
                 shared_at=ts.strftime("%Y-%m-%d") if ts else None,
                 preview_url=str(preview) if preview else None,
+                title=fields["title"],
+                text=fields["text"],
             )
         )
 
@@ -216,6 +253,7 @@ def extract_items(messages) -> list[ReelItem]:
                 m,
                 author=getattr(getattr(clip, "user", None), "username", None),
                 preview=getattr(clip, "thumbnail_url", None),
+                caption=getattr(clip, "caption_text", None),
             )
         elif m.item_type == "media_share" and getattr(m, "media_share", None):
             share = m.media_share
@@ -224,6 +262,7 @@ def extract_items(messages) -> list[ReelItem]:
                 m,
                 author=getattr(getattr(share, "user", None), "username", None),
                 preview=getattr(share, "thumbnail_url", None),
+                caption=getattr(share, "caption_text", None),
             )
         elif m.item_type.startswith("xma") and getattr(m, "xma_share", None):
             xma = m.xma_share

@@ -1,13 +1,16 @@
 """Fill a queue item's missing metadata from its URL.
 
-oEmbed for YouTube, Open Graph tags for the general web. Fetchers are
-injectable so tests never touch the network.
+oEmbed for YouTube, Open Graph tags for the general web, the authenticated
+instagrapi session for Instagram. Fetchers are injectable so tests never touch
+the network.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -20,6 +23,9 @@ from ytk import reels
 _YT_ID_RE = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})")
 _UA = {"User-Agent": "Mozilla/5.0"}
 _READ_CAP = 512 * 1024
+# Instagram's private API flags bursts; this paces a backfill sweep to roughly
+# the rate a person scrolling would produce. Matches scripts/backfill_ig_thumbs.
+INSTAGRAM_PACING_SECONDS = 4.0
 
 
 def youtube_video_id(url: str) -> str | None:
@@ -79,6 +85,61 @@ def _web_fields(html: str) -> dict[str, str | None]:
     }
 
 
+def instagram_auth_available() -> bool:
+    return bool(os.environ.get("INSTAGRAM_SESSIONID", ""))
+
+
+def fetch_plan(url: str) -> str:
+    """What hydrating this url actually costs: 'auth', 'net' or 'none'.
+
+    Callers budget on this. An 'auth' fetch is a paced private-API call on the
+    user's own Instagram account and cannot be spent as freely as an oEmbed hit.
+    """
+    kind = reels.classify_url(url)
+    if kind == "instagram":
+        return "auth" if instagram_auth_available() else "none"
+    if kind == "tiktok":
+        return "none"
+    if kind == "youtube" or url.startswith("http"):
+        return "net"
+    return "none"
+
+
+def default_fetch_instagram(url: str) -> dict[str, str | None]:
+    """Caption, handle and cover through the logged-in instagrapi client.
+
+    Deliberately not ytk.instagram.fetch_instagram_auth: that downloads the
+    reel's video to a temp file, which is megabytes and seconds per row for
+    metadata the media object already carries.
+    """
+    if not instagram_auth_available():
+        return {}
+    # instagrapi is untyped; keep its Unknowns from leaking into this module,
+    # which is otherwise pyright-strict clean.
+    client: Any = reels.get_client(os.environ["INSTAGRAM_SESSIONID"])
+    media: Any = client.media_info(client.media_pk_from_url(url))
+    time.sleep(INSTAGRAM_PACING_SECONDS)
+    thumb = getattr(media, "thumbnail_url", None)
+    return {
+        "caption": getattr(media, "caption_text", None) or None,
+        "author": getattr(getattr(media, "user", None), "username", None),
+        "preview_url": str(thumb) if thumb else None,
+    }
+
+
+def _instagram_fields(
+    url: str, fetch_instagram: Callable[[str], dict[str, str | None]]
+) -> dict[str, str | None]:
+    raw = fetch_instagram(url)
+    if not raw:
+        return {}
+    fields: dict[str, str | None] = dict(reels.caption_fields(raw.get("caption")))
+    for name in ("author", "preview_url"):
+        if raw.get(name):
+            fields[name] = raw[name]
+    return fields
+
+
 def _youtube_fields(url: str, fetch_json: Callable[[str], dict[str, Any]]) -> dict[str, str | None]:
     oembed = "https://www.youtube.com/oembed?" + urllib.parse.urlencode(
         {"url": url, "format": "json"}
@@ -96,20 +157,28 @@ def hydrate_item(
     *,
     fetch_json: Callable[[str], dict[str, Any]] = default_fetch_json,
     fetch_html: Callable[[str], str] = default_fetch_html,
+    fetch_instagram: Callable[[str], dict[str, str | None]] | None = None,
 ) -> bool:
     """Mutate item in place; return True when preview_url changed."""
     old_preview = item.preview_url
     item.hydrated_at = date.today().isoformat()
     item.hydrate_error = None
     kind = reels.classify_url(item.url)
-    # No authenticated fetcher exists for these: an unauthenticated GET returns
-    # login-page junk and would clobber a signed CDN preview_url. Still stamp
-    # hydrated_at so these rows don't eat the backfill budget every cycle.
-    if kind in ("instagram", "tiktok"):
+    # No fetcher exists for tiktok: an unauthenticated GET returns login-page
+    # junk and would clobber a signed CDN preview_url. Still stamp hydrated_at
+    # so these rows don't eat the backfill budget every cycle. Instagram is not
+    # in this branch — it has an authenticated door (see default_fetch_instagram),
+    # which returns {} and leaves the row untouched when no session is set.
+    if kind == "tiktok":
         return item.preview_url != old_preview
     fields: dict[str, str | None] = {}
     try:
-        if kind == "youtube":
+        if kind == "instagram":
+            # Resolved here, not as a default argument: a default would bind the
+            # function object at import and a monkeypatched stub would be
+            # bypassed, sending a test's fetch to the user's real account.
+            fields = _instagram_fields(item.url, fetch_instagram or default_fetch_instagram)
+        elif kind == "youtube":
             fields = _youtube_fields(item.url, fetch_json)
         elif item.url.startswith("http"):
             fields = _web_fields(fetch_html(item.url))
