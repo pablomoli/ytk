@@ -81,7 +81,14 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--state", type=Path, default=reels.STATE_PATH)
+    ap.add_argument(
+        "--pacing",
+        type=float,
+        default=hydrate.INSTAGRAM_PACING_SECONDS,
+        help="seconds between fetches; raise it when graphql starts returning HTML",
+    )
     args = ap.parse_args()
+    hydrate.INSTAGRAM_PACING_SECONDS = args.pacing
 
     state = reels.load_state(args.state)
     rows = select(state, args.limit)
