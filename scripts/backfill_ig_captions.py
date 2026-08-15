@@ -15,9 +15,20 @@ merged by url onto rows that still lack them rather than saved from a stale
 snapshot, and a checkpoint lands every few rows so an interrupted sweep keeps
 what it fetched.
 
+MEASURED RISK, 2026-08-14: sweeping this at scale got the account flagged with
+"We suspect automated behavior on your account". The run that did it was ~260
+media_info calls across three process invocations (each a fresh login, since
+the client cache is per-process) in a few hours. 4s pacing showed the first
+soft-throttle at ~row 108; raising it to 8s did not help, which points at the
+repeated logins and sustained volume rather than the gap between fetches.
+
+Treat a full sweep as something to justify, not a routine repair. Small,
+occasional, supervised batches only, and stop at the first HTML-instead-of-JSON
+response rather than pacing around it.
+
 Usage:
     uv run python scripts/backfill_ig_captions.py --dry-run
-    uv run python scripts/backfill_ig_captions.py --limit 50
+    uv run python scripts/backfill_ig_captions.py --limit 50 --pacing 8
 """
 
 from __future__ import annotations

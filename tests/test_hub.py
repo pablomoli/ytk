@@ -1107,6 +1107,27 @@ def test_hydrate_pending_counts_only_real_fetches(hub, monkeypatch):
     assert hub.hydrate_pending(state, limit=10) == 5
 
 
+def test_hydrate_pending_never_fetches_instagram_by_default(hub, monkeypatch):
+    """The background cycle must not make private-API calls on the user's account.
+
+    Instagram flagged the account for automated behavior on 2026-08-14 after a
+    manual sweep; an unattended loop doing the same is worse, not better.
+    """
+    monkeypatch.setenv("INSTAGRAM_SESSIONID", "cookie")
+    state = reels.ReelsState()
+    for i in range(10):
+        state.pending.append(
+            reels.ReelItem(url=f"https://www.instagram.com/reel/{i}/", source="instagram")
+        )
+
+    def fake_hydrate(item, **kwargs):
+        raise AssertionError("default hydrate cycle must not fetch instagram")
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
+    assert hub.hydrate_pending(state) == 0
+    assert all(i.hydrated_at is None for i in state.pending)
+
+
 def test_hydrate_pending_auth_rows_have_their_own_budget(hub, monkeypatch):
     monkeypatch.setenv("INSTAGRAM_SESSIONID", "cookie")
     state = reels.ReelsState()

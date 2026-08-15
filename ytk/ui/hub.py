@@ -719,7 +719,10 @@ def _pull_due(state: reels.ReelsState, source: str, cadence_minutes: dict, force
     return time.time() - last >= cadence_minutes.get(source, fallback) * 60
 
 
-AUTH_HYDRATE_LIMIT = 5
+# Off by default: an authenticated fetch is a private-API call on the user's own
+# Instagram account, and a background loop making them unattended is what the
+# platform flags as automation. Opt in per-call, never by merging this file.
+AUTH_HYDRATE_LIMIT = 0
 
 
 def hydrate_pending(
@@ -730,10 +733,11 @@ def hydrate_pending(
     Rows hydrate declines to fetch are stamped for free. Counting those against
     `limit` let a wall of them starve everything behind: 43 pinterest rows sat
     unhydrated for eight days behind ~2,650 tiktok rows that consumed the whole
-    budget writing a date. Authenticated instagram fetches carry their own
-    smaller budget — they are paced private-API calls on the user's account,
-    not oEmbed — and rows deferred by it are left unstamped so a later cycle
-    retries them.
+    budget writing a date.
+
+    `auth_limit` defaults to 0, so the hub's cycle never fetches Instagram on
+    its own. Rows it declines are left unstamped rather than written off, so
+    raising the budget later picks them up.
     """
     net = auth = 0
     for item in reversed(state.pending):
