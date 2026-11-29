@@ -22,6 +22,8 @@ type Props = {
   onLava: (on: boolean) => void;
   flora: FloraLook | null;
   onFlora: (look: FloraLook | null) => void;
+  flower: boolean;
+  onFlower: (on: boolean) => void;
   library: boolean;
   count: number;
   onLibrary: () => void;
@@ -183,6 +185,11 @@ export function OrbControls(p: Props) {
         <button type="button" data-orb-flora title="tiles wear their theme's color instead of their picture" className={sw(p.flora !== null)} onClick={() => p.onFlora(p.flora === null ? "glass" : null)}>
           flora
         </button>
+        {p.view === "globe" ? (
+          <button type="button" data-orb-flower title="the tiles leave the sphere and open as a flower, a petal to a theme" className={`${sw(p.flower)} starting:opacity-0 transition-opacity`} onClick={() => p.onFlower(!p.flower)}>
+            flower
+          </button>
+        ) : null}
         <button type="button" data-orb-library-toggle title="page through everything, in order" className={`${sw(p.library)} ml-auto`} onClick={p.onLibrary}>
           library <span className="text-[0.82em] tabular-nums text-accent">{p.count}</span>
         </button>

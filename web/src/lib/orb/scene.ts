@@ -45,6 +45,7 @@ import type { LayoutName, OrbData } from "../../api/orb";
 import { PLANET_COAST_AMP, PLANET_FRAG, PLANET_VERT, loadRamp } from "../galaxy/scene";
 import { buildAtlas, COLS, slotUv } from "./atlas";
 import { coastLevels, coastRadius } from "./coast";
+import { flowerSeats } from "./flower";
 import { LAVA_RIDE, LAVA_SHARED } from "./lava";
 import { createControls } from "./controls";
 import { pickTile, tileScreenRect } from "./pick";
@@ -136,6 +137,8 @@ in float iIdx;
 in float iBorn; // 0..1, the tile's place in the order of arrival
 in float iTheme; // per-instance theme id
 in float iFlat;  // 0 on the sphere, 1 on the search sheet
+in vec3 iFlowerPos, iFlowerN, iFlowerUp; // the tile's seat on the flower: center, face, toward the tip
+in vec2 iFlowerS; // its scale there, and 0..1 how late it leaves the sphere
 uniform mat4 modelViewMatrix, projectionMatrix;
 uniform vec3 uFlatR, uFlatU; // the sheet's right and up
 uniform float uHovered, uHoverScale, uFocused;
@@ -145,6 +148,7 @@ uniform float uNeigh[8];
 uniform float uNeighScale; // 1 at rest; the hovered tile's neighbors swell to it
 uniform float uBirth; // pop-in: runs 0..1, tiles appear in the order they were added
 uniform float uLavaHide; // 1 = not drawn: under lava a change of arrangement swaps places unseen
+uniform float uFlower; // 0 the sphere, 1 the flower
 out vec2 vUv;
 out float vIdx;
 out float vTheme;
@@ -161,10 +165,19 @@ void main() {
   vec3 e1 = normalize(cross(ref, n));
   vec3 e2 = cross(n, e1);
   if (iFlat > 0.0) { e1 = normalize(mix(e1, uFlatR, iFlat)); e2 = normalize(mix(e2, uFlatU, iFlat)); }
+  // the flower opens from the heart outward: each tile leaves the sphere in its turn
+  float fk = clamp(uFlower * 1.7 - iFlowerS.y * 0.7, 0.0, 1.0);
+  fk = fk * fk * (3.0 - 2.0 * fk) * (1.0 - iFlat);
+  if (fk > 0.0) {
+    n = normalize(mix(n, iFlowerN, fk));
+    vec3 tip = mix(e2, iFlowerUp, fk);
+    e2 = normalize(tip - n * dot(tip, n));
+    e1 = cross(e2, n);
+  }
   float s = (abs(iIdx - uHovered) < 0.5 || abs(iIdx - uFocused) < 0.5) ? uHoverScale : 1.0;
   for (int k = 0; k < 8; k++) if (abs(iIdx - uNeigh[k]) < 0.5) s *= uNeighScale;
   float born = smoothstep(0.0, 1.0, (uBirth * 1.35 - iBorn) / 0.35);
-  s *= born * iScale * uSize * (1.0 - uLavaHide);
+  s *= born * mix(iScale, iFlowerS.x, fk) * uSize * (1.0 - uLavaHide);
   float sx = sqrt(iAspect);
   vec3 at = iPos;
   if (uLavaPull > 0.0 && iFlat < 1.0 && abs(iIdx - uFocused) >= 0.5) {
@@ -177,6 +190,8 @@ void main() {
     e2 = lavaTurn(e2, from, to);
     s *= ride.y;
   }
+  // out past the sphere and back in, so tiles do not cut through its middle
+  if (fk > 0.0) at = mix(at, iFlowerPos, fk) + normalize(iPos) * 0.35 * sin(3.14159 * fk);
   vec3 world = at + (e1 * position.x * sx + e2 * position.y / sx) * s;
   vUv = vec2(iUv.x + uv.x * iUv.z, iUv.y + uv.y * iUv.w);
   vIdx = iIdx;
@@ -224,18 +239,11 @@ void main() {
     float hue = (vTheme < 0.0 ? uThemes : vTheme) / (uThemes + 1.0);
     float j = fract(sin(vIdx * 12.9898 + 3.1) * 43758.5453);
     vec2 p = vQuad * 2.0 - 1.0;
-    vec2 q = vAspect >= 1.0 ? p : p.yx; // x runs along the tile's long side
     vec3 fc;
     float cut = -1.0; // above 0 is outside the shape
     if (uFloraLook < 0.5) {
       fc = hsl(hue, 0.35, 0.22);
     } else if (uFloraLook < 1.5) {
-      float w = 0.94 * (1.0 - q.x * q.x);
-      cut = abs(q.y) - w;
-      float rib = smoothstep(0.07, 0.0, abs(q.y));
-      float side = abs(q.y) / max(w, 1e-3);
-      fc = hsl(hue + (j - 0.5) * 0.05, 0.42, mix(0.15, 0.33, 0.5 + 0.5 * q.x) + 0.1 * rib - 0.07 * side);
-    } else if (uFloraLook < 2.5) {
       float r = length(p), a = atan(p.y, p.x);
       float petals = 5.0 + floor(j * 3.0);
       float edge = 0.55 + 0.45 * abs(cos(a * petals * 0.5 + j * 6.2832));
@@ -266,7 +274,7 @@ void main() {
   outColor = vec4(c * dim, alpha);
 }`;
 
-export const FLORA_LOOKS = ["glass", "petal", "bloom", "pressed"] as const;
+export const FLORA_LOOKS = ["glass", "bloom", "pressed"] as const;
 export type FloraLook = (typeof FLORA_LOOKS)[number];
 
 export type OrbViewMode = "inside" | "globe";
@@ -286,6 +294,8 @@ export type OrbHandle = {
   setLava(on: boolean): void;
   // tiles wear their theme's color in one of the flora looks; null gives the covers back
   setFlora(look: FloraLook | null): void;
+  // the tiles leave the sphere and seat themselves as a flower, a petal to a theme; seen from outside only
+  setFlower(on: boolean): void;
   aimAt(dir: [number, number, number]): void;
   centerOf(i: number): [number, number, number];
   focus(i: number): void;
@@ -770,6 +780,12 @@ export function mountOrb(
   points.forEach((p, i) => { themes[i] = p.th; });
   geo.setAttribute("iTheme", new InstancedBufferAttribute(themes, 1));
   geo.setAttribute("iFlat", iFlat);
+  // sized for the sphere at rest: the dial's swelling scales the flower's tiles as it does the sphere's
+  const seats = flowerSeats(themes, arrival, TILE_HALF * 2 * Math.pow(baseR, -0.75));
+  geo.setAttribute("iFlowerPos", new InstancedBufferAttribute(seats.pos, 3));
+  geo.setAttribute("iFlowerN", new InstancedBufferAttribute(seats.nrm, 3));
+  geo.setAttribute("iFlowerUp", new InstancedBufferAttribute(seats.up, 3));
+  geo.setAttribute("iFlowerS", new InstancedBufferAttribute(seats.size, 2));
   geo.instanceCount = n;
 
   const material = new RawShaderMaterial({
@@ -782,6 +798,7 @@ export function mountOrb(
     uniforms: {
       uAtlas: { value: atlas.texture },
       uFlora: { value: 0 }, uFloraLook: { value: 0 }, uThemes: { value: data.themes.length },
+      uFlower: { value: 0 },
       uHovered: { value: -1 }, uHoverScale: { value: 1.06 }, uSize: { value: 1 },
       uFocused: { value: -1 }, uDim: { value: 1 },
       uTheme: { value: -1 }, uThemeDim: { value: DIM_FILTER },
@@ -949,6 +966,7 @@ void main() { outColor = vec4(mix(texture(uA, vUv).r, texture(uB, vUv).r, uBack)
   // sea level and a grain; the loop crossfades to a fresh state, back to back, for as long as it is on.
   let lava = false;
   let flora = false;
+  let flower = false;
   const LAVA_HOLD = 12; // seconds per crossfade
   const LAVA_FLOW = 0.1; // noise units per second: a coast visibly crawls, nothing darts
   const LAVA_SURGE = 5; // flow multiplier at the start of a change of arrangement, falling back to 1
@@ -1297,7 +1315,7 @@ gl_Position = projectionMatrix * mvPosition;`);
         const mesh = nearPool[k];
         mesh.userData.i = i;
         // under flora only the tile being read keeps a sharp picture over it
-        if (tex && (!flora || i === focused)) {
+        if (tex && !flower && (!flora || i === focused)) {
           nearInUse.add(points[i].thumb!);
           const mat = mesh.material as MeshBasicMaterial;
           if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
@@ -2056,7 +2074,8 @@ gl_Position = projectionMatrix * mvPosition;`);
     });
     placePending();
     if (!controls.dragging && pointerNdc && !lavaShow()) {
-      let hit = pickTile(pointerNdc[0], pointerNdc[1], camera, centers, half(), facing(), aspects, scales, sheet);
+      // on the flower no tile is where the sphere's picking looks for it
+      let hit = flower ? null : pickTile(pointerNdc[0], pointerNdc[1], camera, centers, half(), facing(), aspects, scales, sheet);
       const grain = ring?.pick(pointerNdc[0], pointerNdc[1], camera) ?? null;
       let over: number | null = null;
       if (grain) {
@@ -2116,7 +2135,7 @@ gl_Position = projectionMatrix * mvPosition;`);
       mode = next;
       material.uniforms.uFacing.value = mode === "globe" ? -1 : 1;
       material.uniforms.uCull.value = mode === "globe" && alone !== null ? 1 : 0;
-      coast.visible = coastVisible(mode, coastLens !== null, terrain);
+      coast.visible = !flower && coastVisible(mode, coastLens !== null, terrain);
       pullTiles();
       // the grid was anchored for the other view; the camera takes a frame to move
       if (searchHits.length && focused < 0) gatherSoon(0.1);
@@ -2127,7 +2146,7 @@ gl_Position = projectionMatrix * mvPosition;`);
       if (on) bakeCoast(true);
       lavaLoop();
       pullTiles();
-      coast.visible = coastVisible(mode, coastLens !== null, terrain);
+      coast.visible = !flower && coastVisible(mode, coastLens !== null, terrain);
     },
     setLava(on) {
       if (on === lava) return;
@@ -2140,6 +2159,13 @@ gl_Position = projectionMatrix * mvPosition;`);
       flora = look !== null;
       if (look) material.uniforms.uFloraLook.value = FLORA_LOOKS.indexOf(look);
       gsap.to(material.uniforms.uFlora, { value: flora ? 1 : 0, duration: reducedMotion() ? 0 : DUR.morph, overwrite: true });
+    },
+    setFlower(on) {
+      if (on === flower) return;
+      if (on && focused >= 0) { doBlur(); cb.onBlur(); }
+      flower = on;
+      coast.visible = !flower && coastVisible(mode, coastLens !== null, terrain);
+      gsap.to(material.uniforms.uFlower, { value: on ? 1 : 0, duration: reducedMotion() ? 0 : 2.6, ease: "power1.inOut", overwrite: true });
     },
     aimAt(dir) {
       const l = Math.hypot(dir[0], dir[1], dir[2]);

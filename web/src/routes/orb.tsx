@@ -6,7 +6,7 @@ import { useOrb } from "../api/orb";
 import { ApiError, apiGet, apiSend, queryClient } from "../api/client";
 import type { SimilarItem } from "../api/fresh";
 import type { LibraryPage } from "../api/library";
-import { OrbControls } from "../components/OrbControls";
+import { OrbControls, WORD } from "../components/OrbControls";
 import { sourceIcon } from "../components/icons";
 import { OrbPending, type PendingDetail } from "../components/OrbPending";
 import { OrbReader, READER_WIDTH } from "../components/OrbReader";
@@ -214,6 +214,9 @@ function OrbPage() {
   const [terrain, setTerrain] = useState(false);
   const [lava, setLava] = useState(false);
   const [flora, setFlora] = useState<FloraLook | null>(null);
+  const [flower, setFlower] = useState(false);
+  // the nearest-by-meaning list, folded to a word on the left margin
+  const [tucked, setTucked] = useState(false);
   // the dial's position, in turns clockwise from the ring: 0 is the sphere at the size its tile count gives it
   const [dial, setDial] = useState(0);
   const applyDial = (c: number) => {
@@ -520,6 +523,7 @@ function OrbPage() {
     setTerrain(false); // ... and its initial terrain flag
     setLava(false);
     setFlora(null);
+    setFlower(false);
     setDial(0); // ... and its dial at the ring
     // ?theme= deep-link from /galaxy's "land" button: apply to the freshly
     // mounted handle, not just state, so a fresh navigation lands filtered
@@ -630,13 +634,19 @@ function OrbPage() {
           layout={layout}
           onLayout={(name) => { setLayout(name); handleRef.current?.setLayout(name); }}
           view={viewMode}
-          onView={(next) => { setViewMode(next); handleRef.current?.setView(next); }}
+          onView={(next) => {
+            setViewMode(next); handleRef.current?.setView(next);
+            // the flower is only ever seen from outside
+            if (next !== "globe") { setFlower(false); handleRef.current?.setFlower(false); }
+          }}
           terrain={terrain}
           onTerrain={(next) => { setTerrain(next); handleRef.current?.setTerrain(next); }}
           lava={lava}
           onLava={(next) => { setLava(next); handleRef.current?.setLava(next); }}
           flora={flora}
           onFlora={(next) => { setFlora(next); handleRef.current?.setFlora(next); }}
+          flower={flower}
+          onFlower={(next) => { setFlower(next); handleRef.current?.setFlower(next); }}
           library={library}
           count={data.points.length}
           onLibrary={() => { setLibrary((v) => !v); setPage(0); }}
@@ -735,23 +745,36 @@ function OrbPage() {
           ) : null}
         </aside>
       ) : data && chrome && anchor !== null && knn && pendingPane === null && !(lava && terrain && viewMode === "globe") ? (
-        <aside data-orb-neighbors className={`absolute bottom-4 left-4 overflow-hidden rounded-lg border border-white/10 bg-black/70 shadow-2xl backdrop-blur-md ${folded ? "max-w-80" : "w-80"}`}>
-          <PanelHead
-            label="nearest by meaning"
+        tucked || folded ? (
+          <button
+            type="button"
+            data-orb-neighbors-tab
             title={captionTitle(data.points[anchor].t)}
-            folded={folded}
-            onToggle={selected !== null ? () => setListOpen((v) => !v) : undefined}
-          />
-          <div className={`relative ${folded ? "hidden" : ""}`}>
-            {/* exactly five rows tall; the rest scrolls */}
-            <ul className="!m-0 h-[300px] !list-none overflow-y-auto !p-0 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]">
-              {(knn[anchor] ?? []).map((j, k) => (
-                <TileRow key={j} point={data.points[j]} onPick={() => walkTo(j)} />
-              ))}
-            </ul>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-black/60 to-transparent" />
-          </div>
-        </aside>
+            // set along the margin, reading upward: a word, not a box
+            className={`${WORD} absolute bottom-4 left-1.5 rotate-180 text-[10px] uppercase tracking-[0.18em] text-ink2/60 [writing-mode:vertical-rl] hover:text-ink`}
+            onClick={() => { setTucked(false); setListOpen(true); }}
+          >
+            nearest by meaning
+          </button>
+        ) : (
+          <aside data-orb-neighbors className="absolute bottom-4 left-4 w-80 overflow-hidden rounded-lg border border-white/10 bg-black/70 shadow-2xl backdrop-blur-md">
+            <PanelHead
+              label="nearest by meaning"
+              title={captionTitle(data.points[anchor].t)}
+              folded={false}
+              onToggle={() => { setTucked(true); setListOpen(false); }}
+            />
+            <div className="relative">
+              {/* exactly five rows tall; the rest scrolls */}
+              <ul className="!m-0 h-[300px] !list-none overflow-y-auto !p-0 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]">
+                {(knn[anchor] ?? []).map((j) => (
+                  <TileRow key={j} point={data.points[j]} onPick={() => walkTo(j)} />
+                ))}
+              </ul>
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-black/60 to-transparent" />
+            </div>
+          </aside>
+        )
       ) : null}
       {data ? sheetTiles.map((at) => <SheetTitle key={at.i} at={at} point={data.points[at.i]} lit={at.i === hovered} />) : null}
       {data && hovered !== null && hovered !== selected && !sheetTiles.some((at) => at.i === hovered) ? (
