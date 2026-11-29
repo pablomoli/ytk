@@ -11,7 +11,7 @@ import { sourceIcon } from "../components/icons";
 import { OrbPending, type PendingDetail } from "../components/OrbPending";
 import { OrbReader, READER_WIDTH } from "../components/OrbReader";
 import { ErrorState } from "../components/StateViews";
-import type { OrbHandle, OrbViewMode } from "../lib/orb/scene";
+import type { FloraLook, OrbHandle, OrbViewMode } from "../lib/orb/scene";
 import type { RingItem } from "../lib/orb/ring";
 import { mountOrb, SHELF_COLS_MAX, SHELF_FILL, SHELF_ROWS } from "../lib/orb/scene";
 import type { SheetTile } from "../lib/orb/scene";
@@ -213,6 +213,7 @@ function OrbPage() {
   const [theme, setTheme] = useState<number | null>(null);
   const [terrain, setTerrain] = useState(false);
   const [lava, setLava] = useState(false);
+  const [flora, setFlora] = useState<FloraLook | null>(null);
   // the dial's position, in turns clockwise from the ring: 0 is the sphere at the size its tile count gives it
   const [dial, setDial] = useState(0);
   const applyDial = (c: number) => {
@@ -518,6 +519,7 @@ function OrbPage() {
     setViewMode("inside"); // matches the freshly mounted handle's initial mode
     setTerrain(false); // ... and its initial terrain flag
     setLava(false);
+    setFlora(null);
     setDial(0); // ... and its dial at the ring
     // ?theme= deep-link from /galaxy's "land" button: apply to the freshly
     // mounted handle, not just state, so a fresh navigation lands filtered
@@ -633,6 +635,8 @@ function OrbPage() {
           onTerrain={(next) => { setTerrain(next); handleRef.current?.setTerrain(next); }}
           lava={lava}
           onLava={(next) => { setLava(next); handleRef.current?.setLava(next); }}
+          flora={flora}
+          onFlora={(next) => { setFlora(next); handleRef.current?.setFlora(next); }}
           library={library}
           count={data.points.length}
           onLibrary={() => { setLibrary((v) => !v); setPage(0); }}

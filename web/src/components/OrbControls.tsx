@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, RefObject } from "react";
 import type { LayoutName } from "../api/orb";
-import type { OrbViewMode } from "../lib/orb/scene";
+import { FLORA_LOOKS } from "../lib/orb/scene";
+import type { FloraLook, OrbViewMode } from "../lib/orb/scene";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 type Props = {
@@ -19,6 +20,8 @@ type Props = {
   onTerrain: (on: boolean) => void;
   lava: boolean;
   onLava: (on: boolean) => void;
+  flora: FloraLook | null;
+  onFlora: (look: FloraLook | null) => void;
   library: boolean;
   count: number;
   onLibrary: () => void;
@@ -177,10 +180,22 @@ export function OrbControls(p: Props) {
             lava
           </button>
         ) : null}
+        <button type="button" data-orb-flora title="tiles wear their theme's color instead of their picture" className={sw(p.flora !== null)} onClick={() => p.onFlora(p.flora === null ? "glass" : null)}>
+          flora
+        </button>
         <button type="button" data-orb-library-toggle title="page through everything, in order" className={`${sw(p.library)} ml-auto`} onClick={p.onLibrary}>
           library <span className="text-[0.82em] tabular-nums text-accent">{p.count}</span>
         </button>
       </div>
+      {p.flora !== null ? (
+        <div className={`${SMALL} mt-2 flex items-baseline gap-2.5 italic leading-tight starting:opacity-0 transition-opacity`}>
+          {FLORA_LOOKS.map((look) => (
+            <button key={look} type="button" data-orb-flora-look={look} className={word(p.flora === look)} onClick={() => p.onFlora(look)}>
+              {look}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {/* the margins leave room for the two stop words above and below the dial */}
       <div className={`${SMALL} relative mx-auto mt-10 mb-7 italic leading-none`} style={{ width: DIAL, height: DIAL }}>
         <Dial value={p.dial} onChange={p.onDial} />

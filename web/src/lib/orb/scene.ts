@@ -149,9 +149,13 @@ out vec2 vUv;
 out float vIdx;
 out float vTheme;
 out float vFlat;
+out vec2 vQuad;   // 0..1 across the tile itself
+out float vAspect;
 ${LAVA_RIDE}
 void main() {
   vFlat = iFlat;
+  vQuad = uv;
+  vAspect = iAspect;
   vec3 n = normalize(-iPos) * uFacing;
   vec3 ref = abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
   vec3 e1 = normalize(cross(ref, n));
@@ -198,10 +202,54 @@ uniform float uCull;               // 1 = tiles seen from behind are not drawn
 in float vIdx;
 in float vTheme;
 in float vFlat;
+in vec2 vQuad;
+in float vAspect;
+uniform float uFlora;     // 0 covers, 1 flora
+uniform float uFloraLook; // an index into FLORA_LOOKS
+uniform float uThemes;    // how many themes share the hue wheel
 out vec4 outColor;
+// h in turns
+vec3 hsl(float h, float s, float l) {
+  vec3 k = mod(vec3(0.0, 8.0, 4.0) + h * 12.0, 12.0);
+  return l - s * min(l, 1.0 - l) * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0);
+}
 void main() {
   if (uCull > 0.5 && vFlat < 0.5 && !gl_FrontFacing) discard;
   vec3 c = texture(uAtlas, vUv).rgb;
+  float alpha = 1.0;
+  // a tile being read, or gathered on the search sheet, is its picture again
+  float flora = abs(vIdx - uFocused) < 0.5 ? 0.0 : uFlora * (1.0 - vFlat);
+  if (flora > 0.0) {
+    // the same wheel themeColor paints the atlas with before a cover lands
+    float hue = (vTheme < 0.0 ? uThemes : vTheme) / (uThemes + 1.0);
+    float j = fract(sin(vIdx * 12.9898 + 3.1) * 43758.5453);
+    vec2 p = vQuad * 2.0 - 1.0;
+    vec2 q = vAspect >= 1.0 ? p : p.yx; // x runs along the tile's long side
+    vec3 fc;
+    float cut = -1.0; // above 0 is outside the shape
+    if (uFloraLook < 0.5) {
+      fc = hsl(hue, 0.35, 0.22);
+    } else if (uFloraLook < 1.5) {
+      float w = 0.94 * (1.0 - q.x * q.x);
+      cut = abs(q.y) - w;
+      float rib = smoothstep(0.07, 0.0, abs(q.y));
+      float side = abs(q.y) / max(w, 1e-3);
+      fc = hsl(hue + (j - 0.5) * 0.05, 0.42, mix(0.15, 0.33, 0.5 + 0.5 * q.x) + 0.1 * rib - 0.07 * side);
+    } else if (uFloraLook < 2.5) {
+      float r = length(p), a = atan(p.y, p.x);
+      float petals = 5.0 + floor(j * 3.0);
+      float edge = 0.55 + 0.45 * abs(cos(a * petals * 0.5 + j * 6.2832));
+      cut = r - edge;
+      fc = mix(hsl(hue, 0.45, mix(0.38, 0.17, r / edge)), hsl(hue + 0.08, 0.5, 0.62), smoothstep(0.24, 0.12, r));
+    } else {
+      fc = hsl(hue, 0.38, 0.05 + 0.33 * dot(c, vec3(0.299, 0.587, 0.114)));
+    }
+    // the shape closes in as flora arrives; at 0 the whole quad is inside it
+    cut -= (1.0 - flora) * 1.5;
+    alpha = 1.0 - smoothstep(0.0, max(1e-4, fwidth(cut) * 1.5), cut);
+    if (alpha <= 0.0) discard;
+    c = mix(c, fc, flora);
+  }
   float dim = 1.0;
   if (uFocused >= 0.0 && abs(vIdx - uFocused) >= 0.5) dim *= uDim;
   if (uTheme >= 0.0 && abs(vTheme - uTheme) >= 0.5) dim *= uThemeDim;
@@ -215,8 +263,11 @@ void main() {
     for (int k = 0; k < 28; k++) if (abs(vIdx - uMatch[k]) < 0.5) hit = true;
     if (!hit) dim *= uSearchDim;
   }
-  outColor = vec4(c * dim, 1.0);
+  outColor = vec4(c * dim, alpha);
 }`;
+
+export const FLORA_LOOKS = ["glass", "petal", "bloom", "pressed"] as const;
+export type FloraLook = (typeof FLORA_LOOKS)[number];
 
 export type OrbViewMode = "inside" | "globe";
 
@@ -233,6 +284,8 @@ export type OrbHandle = {
   setView(mode: OrbViewMode): void;
   setTerrain(on: boolean): void;
   setLava(on: boolean): void;
+  // tiles wear their theme's color in one of the flora looks; null gives the covers back
+  setFlora(look: FloraLook | null): void;
   aimAt(dir: [number, number, number]): void;
   centerOf(i: number): [number, number, number];
   focus(i: number): void;
@@ -724,8 +777,11 @@ export function mountOrb(
     vertexShader: VERT,
     fragmentShader: FRAG,
     side: DoubleSide,
+    // the flora shapes are cut by alpha: coverage keeps their edges as smooth as the quads' own
+    alphaToCoverage: true,
     uniforms: {
       uAtlas: { value: atlas.texture },
+      uFlora: { value: 0 }, uFloraLook: { value: 0 }, uThemes: { value: data.themes.length },
       uHovered: { value: -1 }, uHoverScale: { value: 1.06 }, uSize: { value: 1 },
       uFocused: { value: -1 }, uDim: { value: 1 },
       uTheme: { value: -1 }, uThemeDim: { value: DIM_FILTER },
@@ -892,6 +948,7 @@ void main() { outColor = vec4(mix(texture(uA, vUv).r, texture(uB, vUv).r, uBack)
   // lava: the shader swaps the baked field for moving noise. A state is a place in the noise plus a
   // sea level and a grain; the loop crossfades to a fresh state, back to back, for as long as it is on.
   let lava = false;
+  let flora = false;
   const LAVA_HOLD = 12; // seconds per crossfade
   const LAVA_FLOW = 0.1; // noise units per second: a coast visibly crawls, nothing darts
   const LAVA_SURGE = 5; // flow multiplier at the start of a change of arrangement, falling back to 1
@@ -1239,7 +1296,8 @@ gl_Position = projectionMatrix * mvPosition;`);
         const tex = (near && i === focused ? loadRead(i) : null) ?? near;
         const mesh = nearPool[k];
         mesh.userData.i = i;
-        if (tex) {
+        // under flora only the tile being read keeps a sharp picture over it
+        if (tex && (!flora || i === focused)) {
           nearInUse.add(points[i].thumb!);
           const mat = mesh.material as MeshBasicMaterial;
           if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
@@ -2077,6 +2135,11 @@ gl_Position = projectionMatrix * mvPosition;`);
       gsap.to(lavaMix, { t: on ? 1 : 0, duration: reducedMotion() ? 0 : 1.6, ease: "none", overwrite: true, onUpdate: () => { lavaU.uLava.value = lavaMix.t; } });
       lavaLoop();
       pullTiles();
+    },
+    setFlora(look) {
+      flora = look !== null;
+      if (look) material.uniforms.uFloraLook.value = FLORA_LOOKS.indexOf(look);
+      gsap.to(material.uniforms.uFlora, { value: flora ? 1 : 0, duration: reducedMotion() ? 0 : DUR.morph, overwrite: true });
     },
     aimAt(dir) {
       const l = Math.hypot(dir[0], dir[1], dir[2]);
