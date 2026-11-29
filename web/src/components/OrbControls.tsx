@@ -186,7 +186,7 @@ export function OrbControls(p: Props) {
           flora
         </button>
         {p.view === "globe" ? (
-          <button type="button" data-orb-flower title="the tiles leave the sphere and grow as a plant: a blossom to a theme, a petal to a note" className={`${sw(p.flower)} starting:opacity-0 transition-opacity`} onClick={() => p.onFlower(!p.flower)}>
+          <button type="button" data-orb-flower title="the same points, seated again as a plant: a branch and its flower head to a theme" className={`${sw(p.flower)} starting:opacity-0 transition-opacity`} onClick={() => p.onFlower(!p.flower)}>
             flower
           </button>
         ) : null}

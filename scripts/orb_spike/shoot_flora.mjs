@@ -33,7 +33,7 @@ await page.locator("[data-orb-flower]").click();
 await page.mouse.move(720, 890);
 await page.waitForTimeout(1300);
 await page.screenshot({ path: `${out}/flower-0-opening.png` });
-await page.waitForTimeout(3200);
+await page.waitForTimeout(4600);
 await page.screenshot({ path: `${out}/flower-1-covers.png` });
 await page.locator("[data-orb-flora]").click();
 for (const look of looks) {

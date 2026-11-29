@@ -1,12 +1,11 @@
 import { expect, test } from "vitest";
-import { PLANT_FOOT, PLANT_TOP, plant } from "./flower";
+import { PLANT_FOOT, plant } from "./flower";
 
-const themes = Array.from({ length: 400 }, (_, i) => (i % 40 === 0 ? -1 : i % 7 === 0 ? 0 : (i % 5) + 1));
+const themes = Array.from({ length: 400 }, (_, i) => (i % 8 === 0 ? -1 : i % 7 === 0 ? 0 : (i % 5) + 1));
 const order = themes.map((_, i) => i);
-const aspects = themes.map((_, i) => (i % 3 === 0 ? 0.56 : 1.78));
 
-test("every tile gets a finite seat with a unit face and a unit up square to it", () => {
-  const p = plant(themes, order, aspects, 0.09);
+test("every note keeps one seat: finite, with a unit face and a unit growth direction square to it", () => {
+  const p = plant(themes, order, 0.09);
   for (let i = 0; i < themes.length; i++) {
     const at = p.pos.subarray(i * 3, i * 3 + 3), f = p.nrm.subarray(i * 3, i * 3 + 3), u = p.up.subarray(i * 3, i * 3 + 3);
     expect(Number.isFinite(at[0] + at[1] + at[2])).toBe(true);
@@ -19,22 +18,14 @@ test("every tile gets a finite seat with a unit face and a unit up square to it"
   }
 });
 
-test("a blossom to a theme, each on a stem that starts at the foot and ends in its heart", () => {
-  const p = plant(themes, order, aspects, 0.09);
-  expect(p.stems.length).toBe(6);
-  for (const s of p.stems) {
-    expect(s[1]).toBe(PLANT_FOOT);
-    expect(s[s.length - 2]).toBeLessThanOrEqual(PLANT_TOP);
-  }
-  expect(p.stamens.length % 6).toBe(0);
-});
-
-test("the largest theme flowers lowest", () => {
-  const p = plant(themes, order, aspects, 0.09);
-  const tops = p.stems.map((s) => s[s.length - 2]);
-  expect(tops[0]).toBe(Math.min(...tops));
+test("it grows from the ground up: the earliest seats are the lowest", () => {
+  const p = plant(themes, order, 0.09);
+  const idx = themes.map((_, i) => i).sort((a, b) => p.size[a * 2 + 1] - p.size[b * 2 + 1]);
+  const mean = (ids: number[]) => ids.reduce((s, i) => s + p.pos[i * 3 + 1], 0) / ids.length;
+  expect(mean(idx.slice(0, 60))).toBeLessThan(mean(idx.slice(-60)));
+  expect(Math.min(...idx.map((i) => p.pos[i * 3 + 1]))).toBeLessThan(PLANT_FOOT);
 });
 
 test("the same notes always grow the same plant", () => {
-  expect(Array.from(plant(themes, order, aspects, 0.09).pos)).toEqual(Array.from(plant(themes, order, aspects, 0.09).pos));
+  expect(Array.from(plant(themes, order, 0.09).pos)).toEqual(Array.from(plant(themes, order, 0.09).pos));
 });
