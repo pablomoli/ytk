@@ -1,5 +1,8 @@
 import {
   AdditiveBlending,
+  CatmullRomCurve3,
+  ShaderMaterial,
+  TubeGeometry,
   BufferGeometry,
   Camera,
   ClampToEdgeWrapping,
@@ -45,7 +48,7 @@ import type { LayoutName, OrbData } from "../../api/orb";
 import { PLANET_COAST_AMP, PLANET_FRAG, PLANET_VERT, loadRamp } from "../galaxy/scene";
 import { buildAtlas, COLS, slotUv } from "./atlas";
 import { coastLevels, coastRadius } from "./coast";
-import { flowerSeats } from "./flower";
+import { PLANT_FOOT, plant } from "./flower";
 import { LAVA_RIDE, LAVA_SHARED } from "./lava";
 import { createControls } from "./controls";
 import { pickTile, tileScreenRect } from "./pick";
@@ -155,6 +158,8 @@ out float vTheme;
 out float vFlat;
 out vec2 vQuad;   // 0..1 across the tile itself
 out float vAspect;
+out float vFk;   // 0 on the sphere, 1 seated on the plant
+out float vFres; // 0 seen face on, 1 edge on
 ${LAVA_RIDE}
 void main() {
   vFlat = iFlat;
@@ -166,8 +171,10 @@ void main() {
   vec3 e2 = cross(n, e1);
   if (iFlat > 0.0) { e1 = normalize(mix(e1, uFlatR, iFlat)); e2 = normalize(mix(e2, uFlatU, iFlat)); }
   // the flower opens from the heart outward: each tile leaves the sphere in its turn
-  float fk = clamp(uFlower * 1.7 - iFlowerS.y * 0.7, 0.0, 1.0);
+  // the stems rise first; a blossom opens once its stem has reached it, whorl by whorl
+  float fk = clamp((uFlower - 0.3 - 0.45 * iFlowerS.y) / 0.25, 0.0, 1.0);
   fk = fk * fk * (3.0 - 2.0 * fk) * (1.0 - iFlat);
+  vFk = fk;
   if (fk > 0.0) {
     n = normalize(mix(n, iFlowerN, fk));
     vec3 tip = mix(e2, iFlowerUp, fk);
@@ -197,6 +204,7 @@ void main() {
   vIdx = iIdx;
   vTheme = iTheme; // constant across the quad; interpolation is a no-op
   vec4 mv = modelViewMatrix * vec4(world, 1.0);
+  vFres = 1.0 - abs(dot(normalize((modelViewMatrix * vec4(n, 0.0)).xyz), normalize(mv.xyz)));
   // the tile being read wins depth over a neighbor that overlaps it; scaled along the eye ray, so no pixel moves
   if (abs(iIdx - uFocused) < 0.5) mv.xyz *= 0.85;
   gl_Position = projectionMatrix * mv;
@@ -219,6 +227,8 @@ in float vTheme;
 in float vFlat;
 in vec2 vQuad;
 in float vAspect;
+in float vFk;
+in float vFres;
 uniform float uFlora;     // 0 covers, 1 flora
 uniform float uFloraLook; // an index into FLORA_LOOKS
 uniform float uThemes;    // how many themes share the hue wheel
@@ -258,6 +268,21 @@ void main() {
     if (alpha <= 0.0) discard;
     c = mix(c, fc, flora);
   }
+  if (vFk > 0.0) {
+    // on the plant a tile is a petal: round at the tip, drawn in toward the heart, its long side the length
+    vec2 p = vQuad * 2.0 - 1.0;
+    float l = vAspect >= 1.0 ? p.x : p.y, sh = vAspect >= 1.0 ? p.y : p.x;
+    float w = sqrt(max(0.0, 1.0 - l * l)) * (0.42 + 0.58 * smoothstep(-1.0, 0.25, l));
+    float edge = abs(sh) - w + (1.0 - vFk) * 1.5;
+    float a2 = 1.0 - smoothstep(0.0, max(1e-4, fwidth(edge) * 1.5), edge);
+    if (a2 <= 0.0) discard;
+    alpha = min(alpha, a2);
+    // an oil film over the picture: thin in the middle, the whole color at the rim and down the midrib
+    vec3 film = 0.5 + 0.5 * cos(6.2832 * (vFres * 1.3 + l * 0.22 + vTheme * 0.137 + vec3(0.0, 0.33, 0.67)));
+    float rim = smoothstep(0.2, 0.02, -edge);
+    float rib = smoothstep(0.035, 0.0, abs(sh)) * smoothstep(0.75, 0.55, abs(l - 0.05));
+    c = mix(c, film * (0.75 + 0.6 * vFres), vFk * clamp(0.16 + 0.3 * vFres + 0.85 * rim + 0.7 * rib, 0.0, 1.0));
+  }
   float dim = 1.0;
   if (uFocused >= 0.0 && abs(vIdx - uFocused) >= 0.5) dim *= uDim;
   if (uTheme >= 0.0 && abs(vTheme - uTheme) >= 0.5) dim *= uThemeDim;
@@ -294,7 +319,7 @@ export type OrbHandle = {
   setLava(on: boolean): void;
   // tiles wear their theme's color in one of the flora looks; null gives the covers back
   setFlora(look: FloraLook | null): void;
-  // the tiles leave the sphere and seat themselves as a flower, a petal to a theme; seen from outside only
+  // the tiles leave the sphere and grow as a plant: a blossom to a theme, a petal to a note; seen from outside only
   setFlower(on: boolean): void;
   aimAt(dir: [number, number, number]): void;
   centerOf(i: number): [number, number, number];
@@ -781,7 +806,7 @@ export function mountOrb(
   geo.setAttribute("iTheme", new InstancedBufferAttribute(themes, 1));
   geo.setAttribute("iFlat", iFlat);
   // sized for the sphere at rest: the dial's swelling scales the flower's tiles as it does the sphere's
-  const seats = flowerSeats(themes, arrival, TILE_HALF * 2 * Math.pow(baseR, -0.75));
+  const seats = plant(themes, arrival, aspects, TILE_HALF * 2 * Math.pow(baseR, -0.75));
   geo.setAttribute("iFlowerPos", new InstancedBufferAttribute(seats.pos, 3));
   geo.setAttribute("iFlowerN", new InstancedBufferAttribute(seats.nrm, 3));
   geo.setAttribute("iFlowerUp", new InstancedBufferAttribute(seats.up, 3));
@@ -814,6 +839,49 @@ export function mountOrb(
     },
   });
   const mesh = new Mesh(geo, material);
+  // the plant's own parts: stems of oil-film chrome that are drawn only as far as they have grown,
+  // and a spray of filaments in every blossom
+  const plantGrow = { value: 0 };
+  const stemMat = new ShaderMaterial({
+    uniforms: { uGrow: plantGrow },
+    vertexShader: /* glsl */ `
+varying float vAlong; varying float vEdge; varying float vY;
+void main() {
+  vAlong = uv.x; vY = position.y;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vEdge = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz)));
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: /* glsl */ `
+uniform float uGrow;
+varying float vAlong; varying float vEdge; varying float vY;
+void main() {
+  if (vAlong > uGrow) discard;
+  vec3 film = 0.5 + 0.5 * cos(6.2832 * (vEdge * 0.9 + vY * 0.4 + vec3(0.0, 0.33, 0.67)));
+  gl_FragColor = vec4(film * (0.12 + 1.1 * vEdge * vEdge), 1.0);
+}`,
+  });
+  const plantGroup = new Group();
+  plantGroup.visible = false;
+  for (const pts of seats.stems) {
+    const path: Vector3[] = [];
+    for (let k = 0; k < pts.length; k += 3) path.push(new Vector3(pts[k], pts[k + 1], pts[k + 2]));
+    const tube = new Mesh(new TubeGeometry(new CatmullRomCurve3(path, false, "catmullrom", 0.12), 72, 0.011, 8), stemMat);
+    tube.frustumCulled = false;
+    plantGroup.add(tube);
+  }
+  const filGeo = new BufferGeometry();
+  filGeo.setAttribute("position", new BufferAttribute(seats.stamens, 3));
+  const filMat = new LineBasicMaterial({ color: 0xcfe9d2, transparent: true, opacity: 0, depthWrite: false });
+  plantGroup.add(new LineSegments(filGeo, filMat));
+  // an anther on each filament's tip: every second point of the pairs
+  const tips = new Float32Array(seats.stamens.length / 2);
+  for (let k = 0; k < tips.length / 3; k++) tips.set(seats.stamens.subarray(k * 6 + 3, k * 6 + 6), k * 3);
+  const tipGeo = new BufferGeometry();
+  tipGeo.setAttribute("position", new BufferAttribute(tips, 3));
+  const tipMat = new PointsMaterial({ color: 0xfff1b8, size: 0.022, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false });
+  plantGroup.add(new Points(tipGeo, tipMat));
+  scene.add(plantGroup);
   // geo's bounding sphere is computed from the base plane's local vertices
   // only (three has no notion of the iPos instance attribute's extent), so
   // auto frustum-culling sees a near-zero-radius sphere at the origin instead
@@ -2074,9 +2142,10 @@ gl_Position = projectionMatrix * mvPosition;`);
     });
     placePending();
     if (!controls.dragging && pointerNdc && !lavaShow()) {
-      // on the flower no tile is where the sphere's picking looks for it
+      // on the plant no tile is where the sphere's picking looks for it
       let hit = flower ? null : pickTile(pointerNdc[0], pointerNdc[1], camera, centers, half(), facing(), aspects, scales, sheet);
-      const grain = ring?.pick(pointerNdc[0], pointerNdc[1], camera) ?? null;
+      // moved down to the plant's foot, the ring is not where its own picking looks either
+      const grain = flower ? null : ring?.pick(pointerNdc[0], pointerNdc[1], camera) ?? null;
       let over: number | null = null;
       if (grain) {
         // a grain wins only when it is nearer than the tile under the pointer
@@ -2165,7 +2234,23 @@ gl_Position = projectionMatrix * mvPosition;`);
       if (on && focused >= 0) { doBlur(); cb.onBlur(); }
       flower = on;
       coast.visible = !flower && coastVisible(mode, coastLens !== null, terrain);
-      gsap.to(material.uniforms.uFlower, { value: on ? 1 : 0, duration: reducedMotion() ? 0 : 2.6, ease: "power1.inOut", overwrite: true });
+      plantGroup.visible = true;
+      const u = material.uniforms.uFlower;
+      gsap.to(u, {
+        value: on ? 1 : 0, duration: reducedMotion() ? 0 : 4.2, ease: "power1.inOut", overwrite: true,
+        onUpdate: () => {
+          const t = u.value as number;
+          plantGrow.value = Math.min(1, t / 0.45);
+          filMat.opacity = tipMat.opacity = Math.max(0, (t - 0.8) / 0.2);
+        },
+        onComplete: () => { plantGroup.visible = flower; },
+      });
+      // the pending ring comes down to be the rings the plant stands in
+      if (ring) {
+        const d = reducedMotion() ? 0 : 3;
+        gsap.to(ring.group.position, { y: on ? PLANT_FOOT : 0, duration: d, ease: "power2.inOut", overwrite: true });
+        gsap.to(ring.group.scale, { x: on ? 0.42 : 1, y: on ? 0.42 : 1, z: on ? 0.42 : 1, duration: d, ease: "power2.inOut", overwrite: true });
+      }
     },
     aimAt(dir) {
       const l = Math.hypot(dir[0], dir[1], dir[2]);
@@ -2201,6 +2286,8 @@ gl_Position = projectionMatrix * mvPosition;`);
     returnPending: returnGrain,
     hidePending(ks) { for (const k of ks) if (k !== ringSel && k !== carried?.k) ring?.hide(k); },
     dispose() {
+      for (const o of plantGroup.children) (o as Mesh).geometry.dispose();
+      stemMat.dispose(); filMat.dispose(); tipMat.dispose();
       disposed = true;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(focusRaf1);
