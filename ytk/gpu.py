@@ -10,6 +10,12 @@ costs milliseconds and removes the race.
 
 from __future__ import annotations
 
+import os
 import threading
+
+# Read once, at the first MPS allocation: this module must be imported before
+# any model moves to the GPU. Without a cap a long re-embed grew to 10 GB and
+# swapped the 16 GB Mac; with it, Metal raises out-of-memory instead.
+os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.5")
 
 GPU_LOCK = threading.Lock()

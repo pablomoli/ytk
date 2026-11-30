@@ -1404,6 +1404,7 @@ class ReindexReport:
     indexed: int = 0
     unchanged: int = 0
     empty: int = 0
+    deferred: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
     total_md: int = 0
 
@@ -1415,19 +1416,23 @@ class ReindexReport:
         parts = [f"{self.indexed} indexed", f"{self.unchanged} unchanged"]
         if self.empty:
             parts.append(f"{self.empty} empty")
+        if self.deferred:
+            parts.append(f"{self.deferred} changed but deferred (over the limit)")
         for reason, n in sorted(self.excluded.items()):
             parts.append(f"{n} {reason}")
         return f"{self.total_md} notes under the vault: " + ", ".join(parts)
 
 
-def reindex_vault_report(force: bool = False) -> ReindexReport:
+def reindex_vault_report(force: bool = False, limit: int | None = None) -> ReindexReport:
     """Scan every .md under the vault and upsert the changed ones into ChromaDB.
 
     Recursive by default with a named exclusion list, rather than an allowlist
     of directories: a new tree is covered the day it is created instead of the
     day someone notices it was never searchable.
 
-    Skips files whose SHA256 matches the cache unless force=True.
+    Skips files whose SHA256 matches the cache unless force=True. With a
+    limit, changed notes past it are counted as deferred and left uncached,
+    so the next pass picks them up.
     """
     from .cache import file_hash, load_index_cache, save_index_cache, update_cache_entry
 
@@ -1447,6 +1452,10 @@ def reindex_vault_report(force: bool = False) -> ReindexReport:
         str_path = str(md_file)
         if not force and cache.get(str_path) == file_hash(md_file):
             report.unchanged += 1
+            continue
+
+        if limit is not None and report.indexed >= limit:
+            report.deferred += 1
             continue
 
         if not index_vault_note(md_file, brain):

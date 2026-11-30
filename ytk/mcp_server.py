@@ -163,11 +163,18 @@ def vault_update_index() -> str:
 
 @app.tool()
 def vault_reindex(force: bool = False) -> str:
-    """Scan and index all vault notes into ChromaDB. Set force=True to bypass cache and re-embed everything."""
-    from .vault import reindex_vault
+    """Index changed vault notes into ChromaDB, at most 20 per call; the
+    result says how many were deferred. Bulk re-embeds belong to the
+    `ytk reindex` CLI. Set force=True to bypass the hash cache."""
+    from .vault import reindex_vault_report
 
-    count = reindex_vault(force=force)
-    return f"Indexed {count} notes."
+    # Each embed runs on the GPU inside this stdio process and blocks every
+    # other tool call until it returns; 20 notes is well under a minute.
+    report = reindex_vault_report(force=force, limit=20)
+    out = report.summary()
+    if report.deferred:
+        out += "\nRun `ytk reindex` in a terminal for the rest."
+    return out
 
 
 @app.tool()

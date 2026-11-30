@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Protocol, TypeVar, cast
 
+from . import gpu  # noqa: F401  # sets the MPS memory cap before the model loads
+
 if TYPE_CHECKING:  # torch is imported lazily inside the methods below
     import torch
 
