@@ -76,4 +76,4 @@ audio-track file:
 
 # Run the Zen capture extension's unit tests.
 test-extension:
-    cd "{{ repo }}/extension" && node --test tests/
+    cd "{{ repo }}/extension" && node --test

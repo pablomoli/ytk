@@ -157,7 +157,7 @@ Background wiring:
 - [ ] **Step 1: Write the failing tests** for `dispatch` with in-memory deps: two concurrent `add` dispatches both land (serialization); state is saved after every changing action.
 - [ ] **Step 2:** Run `cd extension && node --test tests/store.test.js`. Expected: FAIL.
 - [ ] **Step 3:** Implement `store.js`, then `background.js`.
-- [ ] **Step 4:** Run `node --test tests/` (all suites) and `npx web-ext lint --source-dir extension`. Expected: pass, no lint errors.
+- [ ] **Step 4:** Run `node --test` (all suites) and `npx web-ext lint --source-dir extension`. Expected: pass, no lint errors.
 - [ ] **Step 5:** Commit.
 
 ---
