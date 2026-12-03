@@ -17,5 +17,7 @@ import threading
 # any model moves to the GPU. Without a cap a long re-embed grew to 10 GB and
 # swapped the 16 GB Mac; with it, Metal raises out-of-memory instead.
 os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.5")
+# torch rejects a low ratio above the high one, and the default low is 1.4.
+os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.4")
 
 GPU_LOCK = threading.Lock()
