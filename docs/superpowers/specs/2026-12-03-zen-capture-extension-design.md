@@ -1,0 +1,81 @@
+# Zen capture extension: design (#222)
+
+## Intent
+
+One more way into ytk, beside the hub Add box, Instagram DMs and iMessage. While
+watching TikToks, reels or videos in Zen, one click drops the video into a named
+basket. A basket ends in one of two ways: **Copy all** (a newline list of links
+to paste into a Claude session) or **Ingest** (sent to ytk, tagged with the
+basket name so the set can be pulled up together later).
+
+First use: a basket called "options" filled while scrolling saved TikToks, to
+compile options-trading strategies to code up and test.
+
+## Goals
+
+- Add the current tab's video with one toolbar click.
+- Add a video from a grid (TikTok favorites, profile pages) by right-clicking its
+  thumbnail.
+- Popup shows the basket: name field, the list (remove any row), Copy all, Ingest.
+- Ingest reports how many items were started, and which failed.
+
+## Non-goals
+
+- Not a replacement for any existing capture route.
+- No basket storage in the hub and no hub page for baskets (approach B, deferred).
+- No in-page overlay or buttons injected into TikTok's own player.
+- No watching for or annotating items already ingested.
+
+## Approaches
+
+- **A. Basket in the extension (chosen).** Smallest build; does exactly the use
+  case. The basket lives in extension storage until sent.
+- B. Basket in the hub. Visible from hub pages and survives a Zen reinstall,
+  but needs new hub storage plus a page. Deferred; the click-to-add half of A
+  carries over unchanged.
+- C. Bookmarklet. No signing needed, but no basket and no right-click, so one
+  link per click. Does not fit.
+
+## How it works
+
+- Firefox WebExtension (Zen is Firefox-based), Manifest V3, in `extension/`.
+- Storage: `browser.storage.local`, one basket at a time:
+  `{name, items: [{url, title, added_at}]}`.
+- URL normalization before adding, so links match the pending queue's form
+  (1861 of 1865 queued TikToks are `https://www.tiktok.com/@user/video/<id>`
+  with no query string): strip query and fragment; for YouTube keep only
+  `v=`; dedupe within the basket.
+- Ingest = `POST /api/queue/add {urls}` then
+  `POST /api/ingest {urls, tags: [basket name], thought: ""}` against
+  `http://localhost:6969`. Queue-add is a no-op for links already pending, so
+  already-queued TikToks still ingest. `/api/ingest` refuses links not in the
+  queue, which is why queue-add goes first.
+- No hub change expected: an extension holding a host permission for
+  `localhost:6969` is not subject to the page CORS rules, and the hub has no
+  origin check. If that proves wrong, the fallback is a CORS middleware limited
+  to `moz-extension://` origins.
+- After a successful Ingest the basket clears; after Copy all it stays.
+
+## Constraints
+
+- Zen, like Firefox release, installs unsigned extensions only until restart.
+  Builder's first step: check whether Zen honors
+  `xpinstall.signatures.required=false`. If not, sign through Mozilla as an
+  unlisted (private) extension with `web-ext sign --channel=unlisted`, which
+  needs a one-time Mozilla account and API key from the owner.
+- Each ingest item takes about 2 minutes in the hub; 25 items is about 50
+  minutes, running in the hub's existing background job.
+
+## Calls made (owner can override)
+
+- Manifest V3 over V2.
+- One basket at a time, not several named ones.
+- Basket clears after Ingest, not after Copy all.
+- Ingest uses the basket name as the only tag; no thought field in the popup.
+
+## Left to the builder
+
+- Popup styling (plain, serif-led to match the hub; no blue, no mono).
+- Exact right-click menu wording.
+- How YouTube Shorts and Instagram reel URLs normalize (follow `classify_url`
+  in `ytk/reels.py`).
