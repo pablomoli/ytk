@@ -23,6 +23,11 @@ compile options-trading strategies to code up and test.
 - Popup shows the selected basket: the list (remove any row), Copy all,
   Ingest, Clear.
 - Ingest reports how many items were started, and which failed.
+- Undo for every action that changes something (add, remove row, clear,
+  create/rename/delete basket, ingest). The popup's Undo button names what it
+  will undo ("Undo: removed 'Iron condor setup'"); a keyboard shortcut does
+  the same. History holds the last 20 actions and persists with the baskets.
+  Copy all changes nothing and has no undo.
 
 ## Non-goals
 
@@ -60,9 +65,12 @@ compile options-trading strategies to code up and test.
   origin check. If that proves wrong, the fallback is a CORS middleware limited
   to `moz-extension://` origins.
 - Clearing: a successful Ingest empties the basket (the tag holds the set in
-  ytk from then on); Copy all leaves it; Clear empties it by hand, with a
-  one-step undo since a copied-only basket exists nowhere else. On a partial
-  Ingest, only the items that started leave the basket.
+  ytk from then on); Copy all leaves it; Clear empties it by hand. On a
+  partial Ingest, only the items that started leave the basket.
+- Undo: each change pushes the prior basket state onto a 20-deep history in
+  `browser.storage.local`. Ingest is the exception: the hub has no cancel, so
+  Ingest holds a 10-second countdown ("Sending 12 to ytk... Undo") before the
+  first request; undo inside it sends nothing, and after it the send is final.
 
 ## Constraints
 
@@ -77,7 +85,10 @@ compile options-trading strategies to code up and test.
 ## Calls made (owner can override)
 
 - Manifest V3 over V2.
-- Ingest empties the basket; Copy all does not; Clear has a one-step undo.
+- Ingest empties the basket; Copy all does not.
+- Undo history depth 20; Ingest undo window 10 seconds, client-side, rather
+  than a hub endpoint to withdraw queued links (the running item cannot be
+  stopped cleanly, so the endpoint would only half-work).
 - Deleting a basket asks for confirmation when it is not empty.
 - Ingest uses the basket name as the only tag; no thought field in the popup.
 
