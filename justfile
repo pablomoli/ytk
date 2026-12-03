@@ -31,7 +31,7 @@ typecheck:
     cd "{{ repo }}/web" && vp exec tsc -b
 
 # Run the fast Python and Chromium frontend suites.
-test: test-python test-web
+test: test-python test-web test-extension
 
 # Run the fast Python suite.
 test-python:
@@ -73,3 +73,7 @@ audio-track file:
         -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
         -c:v copy -c:a aac -shortest \
         "{{ without_extension(file) }}-audio.mp4"
+
+# Run the Zen capture extension's unit tests.
+test-extension:
+    cd "{{ repo }}/extension" && node --test tests/
