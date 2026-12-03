@@ -52,6 +52,17 @@ async def _lifespan(app: FastAPI):
 
 app = FastAPI(title="ytk ingest hub", docs_url=None, redoc_url=None, lifespan=_lifespan)
 
+from fastapi.middleware.cors import CORSMiddleware
+
+# The Zen capture extension posts baskets here; Firefox applies CORS to extension
+# fetches even with a host permission. Web pages stay same-origin only.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^moz-extension://[0-9a-f-]+$",
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
 from datetime import UTC, datetime
 
 from fastapi.staticfiles import StaticFiles
