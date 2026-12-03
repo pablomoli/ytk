@@ -3,8 +3,8 @@
 ## Intent
 
 One more way into ytk, beside the hub Add box, Instagram DMs and iMessage. While
-watching TikToks, reels or videos in Zen, one click drops the video into a named
-basket. A basket ends in one of two ways: **Copy all** (a newline list of links
+watching TikToks, reels or videos in Zen, one click drops the video into the
+selected named basket. A basket ends in one of two ways: **Copy all** (a newline list of links
 to paste into a Claude session) or **Ingest** (sent to ytk, tagged with the
 basket name so the set can be pulled up together later).
 
@@ -16,7 +16,12 @@ compile options-trading strategies to code up and test.
 - Add the current tab's video with one toolbar click.
 - Add a video from a grid (TikTok favorites, profile pages) by right-clicking its
   thumbnail.
-- Popup shows the basket: name field, the list (remove any row), Copy all, Ingest.
+- Named baskets: a picker at the top of the popup to create (type a name),
+  switch and delete baskets. Clicks add to the selected basket.
+- Right-click menu: "Add to <selected>" plus a submenu listing the other
+  baskets, so a video can go elsewhere without switching.
+- Popup shows the selected basket: the list (remove any row), Copy all,
+  Ingest, Clear.
 - Ingest reports how many items were started, and which failed.
 
 ## Non-goals
@@ -39,8 +44,8 @@ compile options-trading strategies to code up and test.
 ## How it works
 
 - Firefox WebExtension (Zen is Firefox-based), Manifest V3, in `extension/`.
-- Storage: `browser.storage.local`, one basket at a time:
-  `{name, items: [{url, title, added_at}]}`.
+- Storage: `browser.storage.local`:
+  `{selected, baskets: {<name>: [{url, title, added_at}]}}`.
 - URL normalization before adding, so links match the pending queue's form
   (1861 of 1865 queued TikToks are `https://www.tiktok.com/@user/video/<id>`
   with no query string): strip query and fragment; for YouTube keep only
@@ -54,7 +59,10 @@ compile options-trading strategies to code up and test.
   `localhost:6969` is not subject to the page CORS rules, and the hub has no
   origin check. If that proves wrong, the fallback is a CORS middleware limited
   to `moz-extension://` origins.
-- After a successful Ingest the basket clears; after Copy all it stays.
+- Clearing: a successful Ingest empties the basket (the tag holds the set in
+  ytk from then on); Copy all leaves it; Clear empties it by hand, with a
+  one-step undo since a copied-only basket exists nowhere else. On a partial
+  Ingest, only the items that started leave the basket.
 
 ## Constraints
 
@@ -69,8 +77,8 @@ compile options-trading strategies to code up and test.
 ## Calls made (owner can override)
 
 - Manifest V3 over V2.
-- One basket at a time, not several named ones.
-- Basket clears after Ingest, not after Copy all.
+- Ingest empties the basket; Copy all does not; Clear has a one-step undo.
+- Deleting a basket asks for confirmation when it is not empty.
 - Ingest uses the basket name as the only tag; no thought field in the popup.
 
 ## Left to the builder
