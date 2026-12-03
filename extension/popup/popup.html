@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ytk capture</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="picker">
+    <select id="basket" aria-label="Basket"></select>
+    <span class="count" id="count"></span>
+  </header>
+  <form id="name-form" class="namer">
+    <input id="name" type="text" placeholder="Basket name" autocomplete="off" aria-label="Basket name">
+    <button type="submit" id="create" class="word">New basket</button>
+    <button type="button" id="rename" class="word">Rename</button>
+    <button type="button" id="delete" class="word danger">Delete</button>
+  </form>
+  <button type="button" id="add" class="primary">Add this video</button>
+  <ul id="items" class="items"></ul>
+  <p id="empty" class="empty" hidden>Nothing in this basket yet.</p>
+  <nav class="actions">
+    <button type="button" id="copy" class="word">Copy all</button>
+    <button type="button" id="ingest" class="word accent">Ingest</button>
+    <button type="button" id="clear" class="word">Clear</button>
+  </nav>
+  <button type="button" id="undo" class="word undo" hidden></button>
+  <p id="notice" class="notice" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
