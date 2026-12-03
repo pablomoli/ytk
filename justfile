@@ -77,3 +77,7 @@ audio-track file:
 # Run the Zen capture extension's unit tests.
 test-extension:
     cd "{{ repo }}/extension" && node --test
+
+# Package the Zen capture extension as an unsigned .xpi under ~/.ytk/extension.
+build-extension:
+    cd "{{ repo }}/extension" && npx --yes web-ext build --overwrite-dest --ignore-files tests package.json README.md --filename "ytk-capture-{version}.xpi" --artifacts-dir "$HOME/.ytk/extension"
