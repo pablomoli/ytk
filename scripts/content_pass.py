@@ -443,6 +443,18 @@ def _prepare_one(d: Path) -> dict[str, Any]:
     return rec
 
 
+def _prepared(d: Path) -> bool:
+    """Prepared, and no media arrived after it (a retry can add slides to a prepared post)."""
+    rec = d / "prepared.json"
+    if not rec.exists():
+        return False
+    videos, slides, audio = _media(d)
+    newest = max(
+        (p.stat().st_mtime for p in [*videos, *slides, *([audio] if audio else [])]), default=0
+    )
+    return newest <= rec.stat().st_mtime
+
+
 def prepare(workers: int) -> int:
     from concurrent.futures import ThreadPoolExecutor
 
@@ -450,7 +462,7 @@ def prepare(workers: int) -> int:
         d
         for d in sorted(CONTENT.iterdir())
         if d.is_dir()
-        and not (d / "prepared.json").exists()
+        and not _prepared(d)
         and (d / "download.json").exists()
         and not _json(d / "download.json").get("error")
     ]
