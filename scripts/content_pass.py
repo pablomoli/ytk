@@ -1,7 +1,7 @@
 """The content pass, Mac side: pick items, download them whole, ship to a GPU box, bring results back.
 
     uv run python scripts/content_pass.py pick [--tiktok 25] [--instagram 25] [--seed 0] [--extend]
-    uv run python scripts/content_pass.py download [--source tiktok|instagram]
+    uv run python scripts/content_pass.py download [--source tiktok|instagram] [--all]
     uv run python scripts/content_pass.py push  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py pull  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py report
@@ -10,6 +10,11 @@ Items stage under ~/.ytk/content/<key>/ (key = the fetch layer's cache key):
 video.*, read.json mirror, and after pull the GPU outputs. The download is the
 item's read too, so it also saves read.json for the hub to fold. The GPU half
 is scripts/content_gpu.py; it never sees cookies, only files.
+
+--all walks the whole pending queue newest-first instead of the manifest. That
+one request per post is also its read: caption, author, date, cover, the video
+as served, and carousel or photo slides as WebP. ~/.ytk/content may be a link
+to an external drive.
 """
 
 from __future__ import annotations
@@ -32,6 +37,26 @@ MANIFEST = CONTENT / "manifest.json"
 REMOTE = "/workspace/content"
 # Never below 1080p where the source has it: best video + best audio, merged.
 FORMAT = "bv*+ba/b"
+
+
+def _is_any_post(url: str) -> bool:
+    kind = reels.classify_url(url)
+    if kind == "instagram":
+        return any(p in url for p in ("/reel/", "/reels/", "/p/", "/tv/"))
+    return kind == "tiktok" and "/video/" in url
+
+
+def _queue_posts() -> list[dict[str, Any]]:
+    # The queue is oldest-first; the sweep runs newest-first.
+    return [
+        {"url": i.url, "source": reels.classify_url(i.url), "key": cache_key(i.url)}
+        for i in reversed(hub.queue_items())
+        if _is_any_post(i.url)
+    ]
+
+
+def _done(d: Path) -> bool:
+    return (d / "download.json").exists() or any(d.glob("video*")) or any(d.glob("audio.*"))
 
 
 def _is_video_post(url: str) -> bool:
@@ -73,6 +98,23 @@ def _has_video_stream(path: Path) -> bool:
     return bool(out.strip())
 
 
+def _save_slides(d: Path, info: dict[str, Any]) -> int:
+    """Picture slides of a carousel or photo post, as WebP; video slides came down with yt-dlp."""
+    entries = [e for e in cast(list[dict[str, Any]], info.get("entries") or []) if e]
+    if not entries and not info.get("formats"):
+        entries = [info]
+    n = 0
+    for k, e in enumerate(entries, 1):
+        if e.get("formats") or not e.get("thumbnail"):
+            continue
+        try:
+            hub.DOWNLOAD_COVER(e["thumbnail"], d / f"slide-{k}.webp")
+            n += 1
+        except Exception as exc:
+            print(f"  slide {k} failed: {type(exc).__name__}", flush=True)
+    return n
+
+
 def _download_one(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
     import yt_dlp
 
@@ -88,39 +130,54 @@ def _download_one(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
                 "noprogress": True,
                 "format": FORMAT,
                 "merge_output_format": "mp4",
-                "outtmpl": str(d / "video.%(ext)s"),
+                # A photo post or picture slide has no formats: keep its info, fetch its image.
+                "ignore_no_formats_error": True,
+                "outtmpl": str(d / "video%(playlist_index&-{}|)s.%(ext)s"),
             }
             | opts,
         )
     ) as ydl:
-        info = cast(dict[str, Any], ydl.extract_info(item["url"], download=True))
+        # One page request; then only CDN fetches for the video slides it listed.
+        info = cast(dict[str, Any], ydl.extract_info(item["url"], download=False))
+        entries = cast(list[dict[str, Any]], info.get("entries") or [])
+        for k, e in enumerate(entries, 1):
+            if e and e.get("formats"):
+                ydl.process_ie_result(cast(Any, e | {"playlist_index": k}), download=True)
+        if not entries and info.get("formats"):
+            ydl.process_ie_result(cast(Any, info), download=True)
     rec = reads.summarize(item["url"], info)
     reads.save_read(item["url"], rec)
     (d / "read.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
-    video = next(iter(sorted(d.glob("video.*"))), None)
-    photo = video is not None and not _has_video_stream(video)
-    if photo and video is not None:
+    slides = _save_slides(d, info)
+    videos = sorted(p for p in d.glob("video*") if p.suffix != ".json")
+    photo = len(videos) == 1 and not slides and not _has_video_stream(videos[0])
+    if photo:
         # TikTok photo posts download as their soundtrack alone; they need the slides path.
-        video = video.rename(d / f"audio{video.suffix}")
+        videos = [videos[0].rename(d / f"audio{videos[0].suffix}")]
     if rec["thumbnail"] and not hub.has_cover(item["url"]):
         hub.fetch_cover(item["url"], rec["thumbnail"])
+    media = [*videos, *d.glob("slide-*.webp")]
     return {
         "seconds": round(time.monotonic() - t0, 1),
-        "bytes": video.stat().st_size if video else 0,
+        "bytes": sum(p.stat().st_size for p in media),
+        "videos": 0 if photo else len(videos),
+        "slides": slides,
         "height": info.get("height"),
         "vcodec": info.get("vcodec"),
         "photo": photo,
     }
 
 
-def download(source: str | None) -> int:
-    items = [i for i in _manifest() if source is None or i["source"] == source]
+def download(source: str | None, everything: bool = False) -> int:
+    pool = _queue_posts() if everything else _manifest()
+    items = [i for i in pool if (source is None or i["source"] == source)]
+    items = [i for i in items if not _done(CONTENT / i["key"])]
+    print(f"{len(items)} posts to fetch into {CONTENT.resolve()}", flush=True)
     profile = zen_profile()
     misses = 0
+    t_start = time.monotonic()
     for n, item in enumerate(items, 1):
         d = CONTENT / item["key"]
-        if any(d.glob("video.*")) or any(d.glob("audio.*")):
-            continue
         opts: dict[str, Any] = {}
         if item["source"] == "instagram":
             if profile is None:
@@ -131,14 +188,22 @@ def download(source: str | None) -> int:
         try:
             stats = _download_one(item, opts)
             (d / "download.json").write_text(json.dumps(stats))
-            status = f"ok {stats['bytes'] / 1e6:.1f} MB {stats['height']}p {stats['seconds']} s"
+            status = (
+                f"ok {stats['bytes'] / 1e6:.1f} MB {stats['videos']}v {stats['slides']}s "
+                f"{stats['height']}p {stats['seconds']} s"
+            )
             if stats["photo"]:
                 status = "photo post, set aside"
             misses = 0
         except Exception as exc:
-            status = f"error {type(exc).__name__}: {str(exc)[:120]}"
+            msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+            reads.save_error(item["url"], msg)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "download.json").write_text(json.dumps({"error": msg}))
+            status = f"error {msg[:120]}"
             misses += 1
-        print(f"[{n}/{len(items)}] {status}  {item['url']}", flush=True)
+        left = (time.monotonic() - t_start) / n * (len(items) - n) / 60
+        print(f"[{n}/{len(items)}] {status}  {item['url']}  ({left:.0f} min left)", flush=True)
         if item["source"] == "instagram":
             if misses >= 2:
                 print("two misses in a row: stopping (Instagram rule)", flush=True)
@@ -160,7 +225,8 @@ def push(host: str, port: str) -> int:
     keys = [i["key"] for i in _manifest() if any((CONTENT / i["key"]).glob("video.*"))]
     srcs = [str(CONTENT / k) for k in keys]
     subprocess.run(
-        ["rsync", "-a", "-e", ssh, *srcs, f"root@{host}:{REMOTE}/items/"],
+        # exFAT drives grow macOS ._ sidecar files beside everything.
+        ["rsync", "-a", "--exclude=._*", "-e", ssh, *srcs, f"root@{host}:{REMOTE}/items/"],
         check=True,
     )
     subprocess.run(
@@ -238,6 +304,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--extend", action="store_true")
     p = sub.add_parser("download")
     p.add_argument("--source", choices=["tiktok", "instagram"])
+    p.add_argument("--all", action="store_true", dest="everything")
     for name in ("push", "pull"):
         p = sub.add_parser(name)
         p.add_argument("host")
@@ -247,7 +314,7 @@ def main(argv: list[str]) -> int:
     if a.cmd == "pick":
         return pick(a.tiktok, a.instagram, a.seed, a.extend)
     if a.cmd == "download":
-        return download(a.source)
+        return download(a.source, a.everything)
     if a.cmd == "push":
         return push(a.host, a.port)
     if a.cmd == "pull":
