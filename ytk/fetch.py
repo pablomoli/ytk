@@ -121,6 +121,12 @@ def _ydl(opts: dict[str, Any]) -> Any:
     return yt_dlp.YoutubeDL(cast(Any, base | opts))
 
 
+def video_meta(url: str) -> dict[str, Any]:
+    """yt-dlp's metadata for a video page, nothing downloaded."""
+    with _ydl({"skip_download": True}) as ydl:
+        return cast(dict[str, Any], ydl.extract_info(url, download=False))
+
+
 class _SilentLogger:
     def debug(self, msg: str) -> None:
         pass

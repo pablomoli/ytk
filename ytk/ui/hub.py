@@ -688,7 +688,7 @@ def hydrate_pending(state: reels.ReelsState, limit: int = 25) -> int:
             break
         if item.hydrated_at is not None:
             continue
-        if reels.classify_url(item.url) in ("instagram", "tiktok"):
+        if reels.classify_url(item.url) == "instagram":
             continue
         hydrate.hydrate_item(item)
         attempted += 1
@@ -822,6 +822,12 @@ def refresh_sources(force: bool = False, only: set | None = None) -> dict:
             state.last_pulls["hydrate"] = now
             reels.save_state(state, STATE_PATH)
 
+    # Outside _LOCK: each cover is a network fetch.
+    try:
+        result["covers"] = keep_fresh_covers(queue_items())
+    except Exception as exc:
+        result["errors"].append(f"covers: {exc}")
+
     # $$-marked sessions bypass the inbox pick — ingest them now. Done outside
     # the lock: enrichment is slow, and start_ingest re-acquires the lock.
     if auto_ingest_ids:
@@ -842,41 +848,70 @@ COVERS_DIR = Path.home() / ".ytk" / "covers"
 
 
 def _download_cover(preview_url: str, dest: Path) -> None:
+    import io
     import urllib.request
+
+    from PIL import Image
 
     req = urllib.request.Request(preview_url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = resp.read()
-    dest.write_bytes(data)
+    tmp = dest.with_suffix(".tmp")
+    with Image.open(io.BytesIO(data)) as im:
+        im.convert("RGB").save(tmp, "WEBP", quality=COVER_WEBP_QUALITY, method=6)
+    tmp.replace(dest)
 
 
 DOWNLOAD_COVER = _download_cover
+# Visually lossless on 480-1080 px covers at about a third of the JPEG's bytes.
+COVER_WEBP_QUALITY = 80
+# Covers fetched per refresh while their signed links still work.
+FRESH_COVER_LIMIT = 60
 
 
-def cover_for(item_url: str) -> Path | None:
-    """Local cover path for a queue item, downloading on first request."""
+def _cover_paths(item_url: str) -> tuple[Path, Path]:
+    """(webp, legacy jpeg) cache paths for an item, keyed by its stable URL."""
     import hashlib
 
-    key = hashlib.sha1(item_url.encode(), usedforsecurity=False).hexdigest()[:20] + ".jpg"
-    dest = COVERS_DIR / key
-    if dest.exists():
-        return dest
+    stem = hashlib.sha1(item_url.encode(), usedforsecurity=False).hexdigest()[:20]
+    return COVERS_DIR / f"{stem}.webp", COVERS_DIR / f"{stem}.jpg"
 
-    item = next((i for i in queue_items() if i.url == item_url and i.preview_url), None)
-    # Bound to a local rather than re-read off the item: the generator above
-    # already filtered out empty previews, but that narrowing does not survive
-    # into `item`, and preview_url is genuinely optional on a ReelItem.
-    preview = item.preview_url if item else None
-    if not preview:
-        return None
+
+def has_cover(item_url: str) -> bool:
+    return any(p.exists() for p in _cover_paths(item_url))
+
+
+def link_expired(preview_url: str, now: float | None = None) -> bool:
+    """True when a signed CDN link carries an expiry that has passed.
+
+    Instagram signs with `oe` (hex epoch), TikTok with `x-expires` (decimal).
+    Links without either are treated as live.
+    """
+    import urllib.parse
+
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(preview_url).query)
+    try:
+        if "oe" in q:
+            expires = int(q["oe"][0], 16)
+        elif "x-expires" in q:
+            expires = int(q["x-expires"][0])
+        else:
+            return False
+    except ValueError:
+        return False
+    return expires < (time.time() if now is None else now)
+
+
+def _fetch_cover(item_url: str, preview: str) -> Path | None:
+    webp, _ = _cover_paths(item_url)
     COVERS_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        DOWNLOAD_COVER(preview, dest)
+        DOWNLOAD_COVER(preview, webp)
     except Exception as exc:
         import logging
         import urllib.parse
 
-        dest.unlink(missing_ok=True)
+        webp.unlink(missing_ok=True)
         host = urllib.parse.urlsplit(preview).netloc
         logging.getLogger("ytk.hub").warning(
             "cover download failed item=%s host=%s error=%s: %s",
@@ -886,7 +921,41 @@ def cover_for(item_url: str) -> Path | None:
             exc,
         )
         return None
-    return dest if dest.exists() else None
+    return webp if webp.exists() else None
+
+
+def cover_for(item_url: str) -> Path | None:
+    """Local cover path for a queue item, downloading on first request."""
+    for path in _cover_paths(item_url):
+        if path.exists():
+            return path
+
+    item = next((i for i in queue_items() if i.url == item_url and i.preview_url), None)
+    # Bound to a local rather than re-read off the item: the generator above
+    # already filtered out empty previews, but that narrowing does not survive
+    # into `item`, and preview_url is genuinely optional on a ReelItem.
+    preview = item.preview_url if item else None
+    if not preview:
+        return None
+    return _fetch_cover(item_url, preview)
+
+
+def keep_fresh_covers(items: list[reels.ReelItem], limit: int = FRESH_COVER_LIMIT) -> int:
+    """Download covers newest-first while their signed links are still live.
+
+    Covers used to download only on first view, so a link nobody opened
+    before it expired left the item coverless for good.
+    """
+    kept = 0
+    for item in reversed(items):
+        if kept >= limit:
+            break
+        preview = item.preview_url
+        if not preview or has_cover(item.url) or link_expired(preview):
+            continue
+        if _fetch_cover(item.url, preview) is not None:
+            kept += 1
+    return kept
 
 
 def cover_invalidate(item_url: str) -> None:
@@ -894,10 +963,8 @@ def cover_invalidate(item_url: str) -> None:
 
     Call on every preview_url change from hydration; reels.refresh does not call this.
     """
-    import hashlib
-
-    key = hashlib.sha1(item_url.encode(), usedforsecurity=False).hexdigest()[:20] + ".jpg"
-    (COVERS_DIR / key).unlink(missing_ok=True)
+    for path in _cover_paths(item_url):
+        path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

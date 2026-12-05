@@ -163,12 +163,13 @@ def test_queue_add_leaves_unsupported_sources_unhydrated(hub, monkeypatch):
             item,
             fetch_json=refuse_fetch,
             fetch_html=refuse_fetch,
+            fetch_video_meta=refuse_fetch,
         )
 
     monkeypatch.setattr(hub.hydrate, "hydrate_item", real_hydrate)
     urls = [
         "https://www.instagram.com/reel/abc123/",
-        "https://www.tiktok.com/@user/video/123",
+        "https://www.instagram.com/p/def456/",
     ]
 
     assert hub.queue_add(urls) == 2
@@ -1125,10 +1126,10 @@ def test_hydrate_pending_refused_sources_do_not_eat_budget(hub, monkeypatch):
         return False
 
     monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
-    assert hub.hydrate_pending(state, limit=2) == 1
-    assert seen == ["https://example.com/old"]
+    assert hub.hydrate_pending(state, limit=2) == 2
+    assert seen == ["https://www.tiktok.com/@u/video/1", "https://example.com/old"]
     # refused rows stay unstamped so a future authenticated fetcher still finds them
-    assert all(i.hydrated_at is None for i in state.pending[1:])
+    assert all(i.hydrated_at is None for i in state.pending[2:])
 
 
 def test_refresh_sources_hydrates_pending_backfill(hub, monkeypatch):
@@ -1642,3 +1643,114 @@ def test_recs_list_exposes_key_the_status_endpoint_expects(monkeypatch):
     monkeypatch.setattr(recs, "entries", lambda kind=None: [dict(entry)])
     rows = hub_mod.recs_list()
     assert rows[0]["key"] == "tmdb:movie:348"
+
+
+# --- covers are kept the moment a fresh link arrives, as WebP --------------------
+
+
+def _cover_key(url: str, ext: str) -> str:
+    import hashlib
+
+    return hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ext
+
+
+def test_cover_download_encodes_webp(hub, tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 112), (200, 30, 30)).save(buf, "JPEG")
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: Resp(buf.getvalue()))
+    dest = tmp_path / "c.webp"
+    hub._download_cover("https://cdn.example/c.jpg", dest)
+    with Image.open(dest) as im:
+        assert im.format == "WEBP"
+        assert im.size == (64, 112)
+
+
+def test_cover_for_serves_legacy_jpeg_before_downloading(hub, monkeypatch, tmp_path):
+    covers = tmp_path / "covers"
+    covers.mkdir()
+    monkeypatch.setattr(hub, "COVERS_DIR", covers)
+    url = "https://www.instagram.com/reel/old/"
+    (covers / _cover_key(url, ".jpg")).write_bytes(b"legacy")
+    monkeypatch.setattr(hub, "DOWNLOAD_COVER", lambda u, d: pytest.fail("downloaded"))
+    path = hub.cover_for(url)
+    assert path is not None and path.read_bytes() == b"legacy"
+
+
+def test_cover_invalidate_drops_both_formats(hub, monkeypatch, tmp_path):
+    covers = tmp_path / "covers"
+    covers.mkdir()
+    monkeypatch.setattr(hub, "COVERS_DIR", covers)
+    for ext in (".jpg", ".webp"):
+        (covers / _cover_key("https://x/1", ext)).write_bytes(b"old")
+    hub.cover_invalidate("https://x/1")
+    assert list(covers.iterdir()) == []
+
+
+def test_refresh_keeps_covers_of_new_items_while_their_links_are_fresh(hub, monkeypatch, tmp_path):
+    covers = tmp_path / "covers"
+    monkeypatch.setattr(hub, "COVERS_DIR", covers)
+    _quiet_other_sources(hub, monkeypatch)
+    monkeypatch.setattr(hub, "IM_FETCH", list)
+    monkeypatch.setattr(hub, "TT_PULL", lambda state: 0)
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", lambda item, **kw: False)
+
+    state = reels.ReelsState()
+    state.pending.append(
+        reels.ReelItem(
+            url="https://www.tiktok.com/@a/video/1",
+            source="tiktok",
+            preview_url="https://p16.tiktokcdn.com/fresh.image",
+        )
+    )
+    state.pending.append(reels.ReelItem(url="https://www.tiktok.com/@a/video/2", source="tiktok"))
+    reels.save_state(state, hub.STATE_PATH)
+    downloads = []
+
+    def fake_download(u, dest):
+        downloads.append(u)
+        dest.write_bytes(b"webp")
+
+    monkeypatch.setattr(hub, "DOWNLOAD_COVER", fake_download)
+    hub.refresh_sources(force=True)
+
+    assert downloads == ["https://p16.tiktokcdn.com/fresh.image"]
+    assert (covers / _cover_key("https://www.tiktok.com/@a/video/1", ".webp")).exists()
+
+
+def test_hydrate_pending_includes_tiktok(hub, monkeypatch):
+    seen = []
+
+    def fake_hydrate(item, **kw):
+        seen.append(item.url)
+        item.hydrated_at = "2026-12-04"
+        return False
+
+    monkeypatch.setattr(hub.hydrate, "hydrate_item", fake_hydrate)
+    state = reels.ReelsState()
+    state.pending.append(reels.ReelItem(url="https://www.tiktok.com/@a/video/1", source="tiktok"))
+    state.pending.append(
+        reels.ReelItem(url="https://www.instagram.com/reel/x/", source="instagram")
+    )
+    assert hub.hydrate_pending(state) == 1
+    assert seen == ["https://www.tiktok.com/@a/video/1"]
+
+
+def test_link_expired_reads_instagram_and_tiktok_signatures(hub):
+    now = 1_800_000_000
+    assert hub.link_expired(f"https://scontent.cdninstagram.com/x.jpg?oe={now - 1:X}", now)
+    assert not hub.link_expired(f"https://scontent.cdninstagram.com/x.jpg?oe={now + 60:X}", now)
+    assert hub.link_expired(f"https://p16.tiktokcdn.com/c.image?x-expires={now - 1}", now)
+    assert not hub.link_expired("https://i.ytimg.com/vi/abc/hqdefault.jpg", now)
+    assert not hub.link_expired("https://cdn.example/c.jpg?oe=nothex", now)
