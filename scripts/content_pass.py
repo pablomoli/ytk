@@ -414,12 +414,13 @@ def _prepare_one(d: Path) -> dict[str, Any]:
             stamps = [dur * (k + 0.5) / want for k in range(want)]
             pre = []
         for ts in stamps:
-            subprocess.run(
-                ["ffmpeg", "-v", "error", *pre, "-ss", f"{ts:.3f}", "-i", str(videos[0])]
-                + ["-frames:v", "1", "-vf", f"scale=-2:'min({FRAME_HEIGHT},ih)'"]
-                + ["-q:v", "3", "-y", str(fdir / f"f-{n}.jpg")],
-                check=True,
-            )
+            grab = ["-ss", f"{ts:.3f}", "-i", str(videos[0]), "-frames:v", "1"]
+            grab += ["-vf", f"scale=-2:'min({FRAME_HEIGHT},ih)'", "-q:v", "3"]
+            grab += ["-y", str(fdir / f"f-{n}.jpg")]
+            r = subprocess.run(["ffmpeg", "-v", "error", *pre, *grab], capture_output=True)
+            if r.returncode != 0:
+                # About 3% of keyframe-only grabs open no encoder; a full decode of that spot works.
+                subprocess.run(["ffmpeg", "-v", "error", *grab], check=True, capture_output=True)
             n += 1
     src = videos[0] if videos else audio
     has_audio = False
