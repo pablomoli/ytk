@@ -9,11 +9,10 @@ pip install -q -U pip
 # vllm pins its own torch; the others ride on it.
 pip install -q vllm faster-whisper sentence-transformers numpy
 
-# Distro ffmpeg predates av1_nvenc. The 7.1 static build, not master: master
-# requires NVENC API 13.1, newer than rented hosts' drivers (595.x has 13.0).
+# Static ffmpeg for Whisper's audio decode; the n7.1 asset is gone from BtbN's latest release.
 if [ ! -x bin/ffmpeg ]; then
   mkdir -p bin
-  curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz \
+  curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz \
     | tar -xJ --strip-components=2 -C bin --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
 fi
 
@@ -26,6 +25,6 @@ export LD_LIBRARY_PATH=${NV:+$NV/cudnn/lib:$NV/cublas/lib:}\${LD_LIBRARY_PATH:-}
 export HF_HUB_ENABLE_HF_TRANSFER=0
 EOF
 . ./env.sh
-ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'av1_nvenc|libsvtav1' || echo "no AV1 encoder found"
+ffmpeg -hide_banner -version | head -1
 python -c 'import torch; print("cuda", torch.cuda.is_available(), torch.cuda.get_device_name(0))'
 echo "setup done"

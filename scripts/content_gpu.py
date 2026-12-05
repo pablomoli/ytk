@@ -1,12 +1,13 @@
-"""The content pass, GPU side. Runs on a rented card over items/<key>/video.*.
+"""The content pass, GPU side. Runs on a rented card over items/<key>/.
 
     python content_gpu.py [--root /workspace/content] [--vlm Qwen/Qwen3-VL-8B-Instruct]
 
-Stage-major, one model in memory at a time: Whisper on every item, then frames,
-then the vision model over all items in one batch, then embeddings, then AV1.
-Writes per item: transcript.json, frames.json, vectors.npz, video.av1.mp4,
-timings.json; and summary.json at the root. Standalone: no ytk imports, so it
-needs only the packages content_gpu_setup.sh installs.
+Inputs come prepared from the Mac (content_pass.py prepare): frames/f-*.jpg and
+audio16k.ogg per item; videos never leave the drive. Stage-major, one model in
+memory at a time: Whisper on every item, then the vision model in chunks, then
+embeddings. Writes per item: transcript.json, frames.json, vectors.npz,
+content.txt, timings.json; and summary.json at the root. Every step skips what
+is already written, so a rerun resumes. Standalone: no ytk imports.
 
 The vision prompt never sees the caption: content decides, captions only join
 the embedding input, last and short.
@@ -34,9 +35,29 @@ FRAME_HEIGHT = 1280
 # On-screen code needs resolution: ~1,200 vision tokens per frame at this cap.
 MAX_PIXELS = 1280 * 28 * 28
 CAPTION_CHARS = 300
+VISION_CHUNK = 500
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "frames": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "i": {"type": "integer"},
+                    "description": {"type": "string"},
+                    "text": {"type": "string"},
+                },
+                "required": ["i", "description", "text"],
+            },
+        },
+        "summary": {"type": "string"},
+    },
+    "required": ["frames", "summary"],
+}
 
 PROMPT = (
-    "These are {n} frames, in order, from one short video. For each frame, describe "
+    "These are {n} frames, in order, from one short video or photo post. For each frame, describe "
     "what is shown in one or two sentences, and transcribe every piece of on-screen "
     "text exactly: code, commands, repository names, URLs, tool and product names, "
     "titles, subtitles. Then summarize what the video is about in two sentences, "
@@ -100,6 +121,12 @@ def _audio(video: Path) -> Any:
     return np.frombuffer(raw, dtype=np.float32)
 
 
+def _audio_none() -> Any:
+    import numpy as np
+
+    return np.zeros(0, dtype=np.float32)
+
+
 def step_whisper(items: list[Path]) -> float:
     from faster_whisper import WhisperModel
 
@@ -109,10 +136,11 @@ def step_whisper(items: list[Path]) -> float:
     for d in items:
         if (d / "transcript.json").exists():
             continue
-        video = _video(d)
-        assert video is not None
+        src = d / "audio16k.ogg"
+        if not src.exists():
+            src = _video(d)
         t = time.monotonic()
-        audio = _audio(video)
+        audio = _audio(src) if src is not None else _audio_none()
         segs: list[dict[str, Any]] = []
         language = None
         if audio.size:
@@ -135,10 +163,9 @@ def step_whisper(items: list[Path]) -> float:
 def step_frames(items: list[Path]) -> None:
     for d in items:
         fdir = d / "frames"
-        if fdir.exists() and any(fdir.iterdir()):
-            continue
         video = _video(d)
-        assert video is not None
+        if (fdir.exists() and any(fdir.iterdir())) or video is None:
+            continue
         dur = _duration(video)
         n = max(3, min(FRAMES_MAX, int(dur // 6) or 3))
         fdir.mkdir(exist_ok=True)
@@ -181,8 +208,11 @@ def step_vision(items: list[Path], vlm: str) -> dict[str, float]:
     # Whisper already initialized CUDA here; a forked engine process cannot.
     os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     from vllm import LLM, SamplingParams
+    from vllm.sampling_params import StructuredOutputsParams
 
-    todo = [d for d in items if not (d / "frames.json").exists()]
+    todo = [
+        d for d in items if not (d / "frames.json").exists() and any((d / "frames").glob("f-*.jpg"))
+    ]
     if not todo:
         return {}
     t0 = time.monotonic()
@@ -194,29 +224,49 @@ def step_vision(items: list[Path], vlm: str) -> dict[str, float]:
         mm_processor_kwargs={"max_pixels": MAX_PIXELS},
     )
     load = time.monotonic() - t0
-    convs = []
-    for d in todo:
-        frames = sorted((d / "frames").glob("f-*.jpg"), key=lambda p: int(p.stem[2:]))
-        content: list[dict[str, Any]] = [{"type": "text", "text": PROMPT.format(n=len(frames))}]
-        for f in frames:
-            b64 = base64.b64encode(f.read_bytes()).decode()
-            content.append(
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
+    # The schema makes every answer parse; the penalty breaks the pilot's repetition loops.
+    params = SamplingParams(
+        temperature=0.0,
+        max_tokens=3072,
+        repetition_penalty=1.05,
+        structured_outputs=StructuredOutputsParams(json=SCHEMA),
+    )
+    run = 0.0
+    unparsed = 0
+    for c in range(0, len(todo), VISION_CHUNK):
+        chunk = todo[c : c + VISION_CHUNK]
+        convs = []
+        for d in chunk:
+            frames = sorted((d / "frames").glob("f-*.jpg"), key=lambda p: int(p.stem[2:]))
+            content: list[dict[str, Any]] = [{"type": "text", "text": PROMPT.format(n=len(frames))}]
+            for f in frames[:FRAMES_MAX]:
+                b64 = base64.b64encode(f.read_bytes()).decode()
+                content.append(
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
+                )
+            convs.append([{"role": "user", "content": content}])
+        t = time.monotonic()
+        outs = llm.chat(convs, params, use_tqdm=False)
+        took = time.monotonic() - t
+        run += took
+        for d, out in zip(chunk, outs, strict=True):
+            parsed = _parse_json(out.outputs[0].text)
+            unparsed += "raw" in parsed
+            parsed["model"] = vlm
+            (d / "frames.json").write_text(json.dumps(parsed, ensure_ascii=False, indent=1))
+            _timing(
+                d,
+                "vision",
+                took / len(chunk),
+                batched=len(chunk),
+                tokens=len(out.outputs[0].token_ids),
             )
-        convs.append([{"role": "user", "content": content}])
-    t = time.monotonic()
-    outs = llm.chat(convs, SamplingParams(temperature=0.0, max_tokens=2048))
-    run = time.monotonic() - t
-    for d, out in zip(todo, outs, strict=True):
-        parsed = _parse_json(out.outputs[0].text)
-        parsed["model"] = vlm
-        (d / "frames.json").write_text(json.dumps(parsed, ensure_ascii=False, indent=1))
-        _timing(
-            d, "vision", run / len(todo), batched=len(todo), tokens=len(out.outputs[0].token_ids)
+        print(
+            f"vision {c + len(chunk)}/{len(todo)} in {run:.0f} s, unparsed {unparsed}", flush=True
         )
     del llm
     _free()
-    return {"vision_load_s": round(load, 1), "vision_batch_s": round(run, 1)}
+    return {"vision_load_s": round(load, 1), "vision_run_s": round(run, 1), "unparsed": unparsed}
 
 
 def content_text(d: Path) -> str:
@@ -271,50 +321,17 @@ def step_embed(items: list[Path]) -> float:
     return load
 
 
-def step_av1(items: list[Path], encoder: str = "av1_nvenc", limit: int | None = None) -> str:
-    items = items[:limit]
-    for d in items:
-        out = d / "video.av1.mp4"
-        if out.exists():
-            continue
-        video = _video(d)
-        assert video is not None
-        t = time.monotonic()
-        cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-c:v", encoder]
-        # Constant quality, no resize: the source resolution is kept as served.
-        cmd += (
-            ["-preset", "p7", "-cq", "32"]
-            if encoder == "av1_nvenc"
-            else ["-preset", "6", "-crf", "34"]
-        )
-        cmd += ["-c:a", "copy", str(out)]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0 and encoder == "av1_nvenc":
-            print(f"av1_nvenc failed ({r.stderr.strip()[:200]}); using libsvtav1", flush=True)
-            out.unlink(missing_ok=True)
-            return step_av1(items, "libsvtav1", limit)
-        r.check_returncode()
-        _timing(
-            d,
-            "av1",
-            time.monotonic() - t,
-            encoder=encoder,
-            bytes_in=video.stat().st_size,
-            bytes_out=out.stat().st_size,
-        )
-    return encoder
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/workspace/content")
     ap.add_argument("--vlm", default="Qwen/Qwen3-VL-8B-Instruct")
-    # Some rented hosts block NVENC entirely; a CPU sample still measures the saving.
-    ap.add_argument("--av1-encoder", default="av1_nvenc", choices=["av1_nvenc", "libsvtav1"])
-    ap.add_argument("--av1-limit", type=int, default=None)
     a = ap.parse_args()
     root = Path(a.root)
-    items = [d for d in sorted((root / "items").iterdir()) if _video(d)]
+    items = [
+        d
+        for d in sorted((root / "items").iterdir())
+        if d.is_dir() and ((d / "prepared.json").exists() or _video(d))
+    ]
     print(f"{len(items)} items; ffmpeg at {shutil.which('ffmpeg')}", flush=True)
     summary: dict[str, Any] = {"items": len(items), "vlm": a.vlm, "embedder": EMBEDDER}
     wall = time.monotonic()
@@ -323,7 +340,6 @@ def main() -> None:
         ("frames", lambda: step_frames(items) or {}),
         ("vision", lambda: step_vision(items, a.vlm)),
         ("embed", lambda: {"embed_load_s": round(step_embed(items), 1)}),
-        ("av1", lambda: {"av1_encoder": step_av1(items, a.av1_encoder, a.av1_limit)}),
     ):
         t = time.monotonic()
         print(f"step {name} ...", flush=True)

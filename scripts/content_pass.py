@@ -2,7 +2,8 @@
 
     uv run python scripts/content_pass.py pick [--tiktok 25] [--instagram 25] [--seed 0] [--extend]
     uv run python scripts/content_pass.py download [--source tiktok|instagram] [--all] [--retry]
-    uv run python scripts/content_pass.py push  <ssh-host> <ssh-port>
+    uv run python scripts/content_pass.py prepare [--workers 2]
+    uv run python scripts/content_pass.py push  <ssh-host> <ssh-port> [--all]
     uv run python scripts/content_pass.py pull  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py report
 
@@ -342,34 +343,141 @@ def _retry(source: str | None) -> int:
     return 0
 
 
+FRAMES_MAX = 6
+FRAME_HEIGHT = 1280
+
+
+def _media(d: Path) -> tuple[list[Path], list[Path], Path | None]:
+    """(videos, picture slides, soundtrack-only file) of one downloaded post."""
+    videos = sorted(p for p in d.glob("video*") if p.suffix == ".mp4" or p.suffix == ".webm")
+    slides = sorted(d.glob("slide-*.webp"), key=lambda p: int(p.stem.split("-")[1]))
+    audio = next(iter(sorted(d.glob("audio.*"))), None)
+    return videos, slides, audio
+
+
+def _probe_duration(path: Path) -> float:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]
+        + [str(path)],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return 0.0
+
+
+def _prepare_one(d: Path) -> dict[str, Any]:
+    """Frames and 16 kHz speech audio, so the rented card only runs models and the video stays here."""
+    from PIL import Image
+
+    t0 = time.monotonic()
+    videos, slides, audio = _media(d)
+    fdir = d / "frames"
+    fdir.mkdir(exist_ok=True)
+    for old in fdir.glob("f-*.jpg"):
+        old.unlink()
+    n = 0
+    for sp in slides[:FRAMES_MAX]:
+        with Image.open(sp) as im:
+            im = im.convert("RGB")
+            if im.height > FRAME_HEIGHT:
+                im = im.resize((round(im.width * FRAME_HEIGHT / im.height), FRAME_HEIGHT))
+            im.save(fdir / f"f-{n}.jpg", "JPEG", quality=90)
+        n += 1
+    if videos and n < FRAMES_MAX:
+        dur = _probe_duration(videos[0])
+        want = min(FRAMES_MAX - n, max(3, min(FRAMES_MAX, int(dur // 6) or 3)))
+        for k in range(want):
+            ts = dur * (k + 0.5) / want
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-ss", f"{ts:.2f}", "-i", str(videos[0])]
+                + ["-frames:v", "1", "-vf", f"scale=-2:'min({FRAME_HEIGHT},ih)'"]
+                + ["-q:v", "3", "-y", str(fdir / f"f-{n}.jpg")],
+                check=True,
+            )
+            n += 1
+    src = videos[0] if videos else audio
+    has_audio = False
+    if src is not None:
+        out = d / "audio16k.ogg"
+        r = subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000"]
+            # Photo posts carry whole songs; three minutes covers any spoken part.
+            + ["-t", "180", "-c:a", "libopus", "-b:a", "24k", str(out)],
+            capture_output=True,
+        )
+        # A post with no audio track is not a failure: it gets an empty transcript.
+        has_audio = r.returncode == 0 and out.exists() and out.stat().st_size > 0
+        if not has_audio:
+            out.unlink(missing_ok=True)
+    rec = {"frames": n, "audio": has_audio, "seconds": round(time.monotonic() - t0, 1)}
+    (d / "prepared.json").write_text(json.dumps(rec))
+    return rec
+
+
+def prepare(workers: int) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    todo = [
+        d
+        for d in sorted(CONTENT.iterdir())
+        if d.is_dir()
+        and not (d / "prepared.json").exists()
+        and (d / "download.json").exists()
+        and not _json(d / "download.json").get("error")
+    ]
+    print(f"{len(todo)} posts to prepare", flush=True)
+    t_start = time.monotonic()
+    with ThreadPoolExecutor(workers) as pool:
+        futs = {pool.submit(_prepare_one, d): d for d in todo}
+        for n, fut in enumerate(futs, 1):
+            d = futs[fut]
+            try:
+                rec = fut.result()
+                status = f"{rec['frames']} frames, audio {rec['audio']}"
+            except Exception as exc:
+                status = f"error {type(exc).__name__}: {str(exc)[:120]}"
+            if n % 50 == 0 or status.startswith("error"):
+                left = (time.monotonic() - t_start) / n * (len(todo) - n) / 60
+                print(f"[{n}/{len(todo)}] {status}  {d.name}  ({left:.0f} min left)", flush=True)
+    print("prepare done", flush=True)
+    return 0
+
+
 def _ssh(host: str, port: str) -> list[str]:
     return ["ssh", "-p", port, "-o", "StrictHostKeyChecking=accept-new", f"root@{host}"]
 
 
-def push(host: str, port: str) -> int:
+def push(host: str, port: str, everything: bool = False) -> int:
     here = Path(__file__).parent
     ssh = " ".join(_ssh(host, port)[:-1])
     subprocess.run([*_ssh(host, port), f"mkdir -p {REMOTE}/items"], check=True)
-    keys = [i["key"] for i in _manifest() if any((CONTENT / i["key"]).glob("video.*"))]
-    srcs = [str(CONTENT / k) for k in keys]
-    subprocess.run(
+    if everything:
+        # Prepared inputs only: frames, speech audio and the read; videos stay on the drive.
+        subprocess.run(
+            ["rsync", "-a", "-m", "--exclude=._*", "--include=*/", "--include=frames/***"]
+            + ["--include=audio16k.ogg", "--include=read.json", "--include=prepared.json"]
+            + ["--exclude=*", "-e", ssh, f"{CONTENT}/", f"root@{host}:{REMOTE}/items/"],
+            check=True,
+        )
+        n = sum(1 for _ in CONTENT.glob("*/prepared.json"))
+    else:
+        keys = [i["key"] for i in _manifest() if any((CONTENT / i["key"]).glob("video.*"))]
+        srcs = [str(CONTENT / k) for k in keys]
         # exFAT drives grow macOS ._ sidecar files beside everything.
-        ["rsync", "-a", "--exclude=._*", "-e", ssh, *srcs, f"root@{host}:{REMOTE}/items/"],
-        check=True,
-    )
+        subprocess.run(
+            ["rsync", "-a", "--exclude=._*", "-e", ssh, *srcs, f"root@{host}:{REMOTE}/items/"],
+            check=True,
+        )
+        n = len(keys)
     subprocess.run(
-        [
-            "rsync",
-            "-a",
-            "-e",
-            ssh,
-            str(here / "content_gpu.py"),
-            str(here / "content_gpu_setup.sh"),
-            f"root@{host}:{REMOTE}/",
-        ],
+        ["rsync", "-a", "-e", ssh, str(here / "content_gpu.py"), str(here / "content_gpu_setup.sh")]
+        + [f"root@{host}:{REMOTE}/"],
         check=True,
     )
-    print(f"pushed {len(keys)} items to {host}:{REMOTE}", flush=True)
+    print(f"pushed {n} items to {host}:{REMOTE}", flush=True)
     return 0
 
 
@@ -380,8 +488,10 @@ def pull(host: str, port: str) -> int:
         [
             "rsync",
             "-a",
-            "--exclude=video.*",
+            "--exclude=video*",
             "--exclude=frames/",
+            "--exclude=audio16k.ogg",
+            "--exclude=._*",
             "-e",
             ssh,
             f"root@{host}:{REMOTE}/items/",
@@ -438,6 +548,10 @@ def main(argv: list[str]) -> int:
         p = sub.add_parser(name)
         p.add_argument("host")
         p.add_argument("port")
+        if name == "push":
+            p.add_argument("--all", action="store_true", dest="everything")
+    p = sub.add_parser("prepare")
+    p.add_argument("--workers", type=int, default=2)
     sub.add_parser("report")
     a = ap.parse_args(argv)
     if a.cmd == "pick":
@@ -445,7 +559,9 @@ def main(argv: list[str]) -> int:
     if a.cmd == "download":
         return download(a.source, a.everything, a.retry)
     if a.cmd == "push":
-        return push(a.host, a.port)
+        return push(a.host, a.port, a.everything)
+    if a.cmd == "prepare":
+        return prepare(a.workers)
     if a.cmd == "pull":
         return pull(a.host, a.port)
     return report()
