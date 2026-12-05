@@ -272,14 +272,19 @@ def step_vision(items: list[Path], vlm: str) -> dict[str, float]:
     return {"vision_load_s": round(load, 1), "vision_run_s": round(run, 1), "unparsed": unparsed}
 
 
+def _read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def content_text(d: Path) -> str:
     """Transcript, frame descriptions, on-screen text, then the caption, last and short."""
     parts: list[str] = []
-    tr = json.loads((d / "transcript.json").read_text())
-    speech = " ".join(s["text"] for s in tr["segments"]).strip()
+    # A soundtrack-only post has no frames.json; a frameless one may have no transcript.
+    tr = _read_json(d / "transcript.json")
+    speech = " ".join(s["text"] for s in tr.get("segments") or []).strip()
     if speech:
         parts.append(f"Speech: {speech}")
-    fr = json.loads((d / "frames.json").read_text())
+    fr = _read_json(d / "frames.json")
     if fr.get("summary"):
         parts.append(f"Video: {fr['summary']}")
     for f in fr.get("frames") or []:
