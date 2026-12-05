@@ -323,7 +323,9 @@ def _retry(source: str | None) -> int:
                 else:
                     stats = _download_one(item, opts)
                 (d / "download.json").write_text(json.dumps(stats))
-                status = f"ok {stats['bytes'] / 1e6:.1f} MB {stats['videos']}v {stats['slides']}s"
+                status = (
+                    f"ok {stats['bytes'] / 1e6:.1f} MB {stats.get('videos', 0)}v {stats['slides']}s"
+                )
                 misses = 0
             except Exception as exc:
                 msg = f"{type(exc).__name__}: {str(exc)[:200]}"
