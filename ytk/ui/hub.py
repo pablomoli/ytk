@@ -902,7 +902,7 @@ def link_expired(preview_url: str, now: float | None = None) -> bool:
     return expires < (time.time() if now is None else now)
 
 
-def _fetch_cover(item_url: str, preview: str) -> Path | None:
+def fetch_cover(item_url: str, preview: str) -> Path | None:
     webp, _ = _cover_paths(item_url)
     COVERS_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -937,7 +937,7 @@ def cover_for(item_url: str) -> Path | None:
     preview = item.preview_url if item else None
     if not preview:
         return None
-    return _fetch_cover(item_url, preview)
+    return fetch_cover(item_url, preview)
 
 
 def keep_fresh_covers(items: list[reels.ReelItem], limit: int = FRESH_COVER_LIMIT) -> int:
@@ -953,7 +953,7 @@ def keep_fresh_covers(items: list[reels.ReelItem], limit: int = FRESH_COVER_LIMI
         preview = item.preview_url
         if not preview or has_cover(item.url) or link_expired(preview):
             continue
-        if _fetch_cover(item.url, preview) is not None:
+        if fetch_cover(item.url, preview) is not None:
             kept += 1
     return kept
 
