@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TransitRouteImport } from './routes/transit'
+import { Route as ThemesRouteImport } from './routes/themes'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as RecsRouteImport } from './routes/recs'
@@ -33,6 +34,11 @@ import { Route as DocsSectionRouteImport } from './routes/docs.$section'
 const TransitRoute = TransitRouteImport.update({
   id: '/transit',
   path: '/transit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ThemesRoute = ThemesRouteImport.update({
+  id: '/themes',
+  path: '/themes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TagsRoute = TagsRouteImport.update({
@@ -147,6 +153,7 @@ export interface FileRoutesByFullPath {
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
@@ -215,6 +224,7 @@ export interface FileRouteTypes {
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
     | '/docs/$section'
     | '/packet/$id'
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
     | '/docs/$section'
     | '/packet/$id'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
     | '/docs/$section'
     | '/packet/$id'
@@ -281,6 +293,7 @@ export interface RootRouteChildren {
   RecsRoute: typeof RecsRoute
   SettingsRoute: typeof SettingsRoute
   TagsRoute: typeof TagsRoute
+  ThemesRoute: typeof ThemesRoute
   TransitRoute: typeof TransitRoute
   DocsSectionRoute: typeof DocsSectionRoute
   DocsIndexRoute: typeof DocsIndexRoute
@@ -293,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/transit'
       fullPath: '/transit'
       preLoaderRoute: typeof TransitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/themes': {
+      id: '/themes'
+      path: '/themes'
+      fullPath: '/themes'
+      preLoaderRoute: typeof ThemesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tags': {
@@ -460,6 +480,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecsRoute: RecsRoute,
   SettingsRoute: SettingsRoute,
   TagsRoute: TagsRoute,
+  ThemesRoute: ThemesRoute,
   TransitRoute: TransitRoute,
   DocsSectionRoute: DocsSectionRoute,
   DocsIndexRoute: DocsIndexRoute,

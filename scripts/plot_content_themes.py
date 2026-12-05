@@ -25,6 +25,7 @@ from matplotlib.lines import Line2D
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from content_themes import SHELVES as NAMES
 from plot_assets import (
     BG,
     BLUE,
@@ -52,32 +53,6 @@ OUT = Path(__file__).resolve().parents[1] / "docs" / "assets" / "73-content-them
 
 # Names read off each group's nearest posts and its over-represented words, in the
 # size order content_themes.py writes at k=24; the sizes pin the match.
-NAMES = [
-    (587, "3D and visual tools"),
-    (474, "AI and code"),
-    (338, "Relationship skits"),
-    (277, "Boxing and fighting"),
-    (265, "Cooking, meal prep"),
-    (203, "Books, film, anime"),
-    (187, "Self-help talks"),
-    (169, "Hardware builds"),
-    (149, "Math and ML explainers"),
-    (117, "New York City"),
-    (104, "Shopping, gift lists"),
-    (96, "Music, DJ sets"),
-    (93, "Interiors"),
-    (87, "Science, the brain"),
-    (85, "Games"),
-    (75, "Caption only"),
-    (72, "Trading"),
-    (51, "Maps, surveying"),
-    (30, "Free archives"),
-    (28, "Cars"),
-    (25, "Cardistry"),
-    (19, "CS student life"),
-    (11, "Type, shorthand"),
-    (3, "Color palettes"),
-]
 
 
 def _json(p: Path) -> dict[str, Any]:

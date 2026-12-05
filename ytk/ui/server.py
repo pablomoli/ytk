@@ -709,6 +709,39 @@ def profile_run_api():
     return {"generated_at": snap.generated_at, "themes": len(snap.themes)}
 
 
+@app.get("/api/themes")
+def themes_get():
+    from ytk.ui import themes
+
+    try:
+        return themes.load()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.put("/api/themes/buckets")
+async def themes_buckets_put(request: Request):
+    from ytk.ui import themes
+
+    try:
+        saved = themes.save_buckets((await request.json()).get("buckets"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"buckets": saved}
+
+
+@app.get("/api/themes/media/{key}/{name}")
+def themes_media(key: str, name: str):
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import themes
+
+    path = themes.media_path(key, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="no such media")
+    return FileResponse(path)
+
+
 _GARDEN_BUCKETS_PATH = user_path("garden_buckets.yaml", "grove_buckets.yaml")
 
 
@@ -1576,6 +1609,7 @@ _SPA_ROUTES = {
     "docs",
     "transit",
     "packet",
+    "themes",
 }
 
 # /docs/<NN-slug> section pages; /docs/settings never reaches the catch-all
