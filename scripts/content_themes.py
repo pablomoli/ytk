@@ -1,6 +1,7 @@
 """Themes in the content pass: cluster every post's content vector, show what each group holds.
 
     uv run python scripts/content_themes.py [--k 24] [--show 4] [--out ~/.ytk/content/themes.json]
+    uv run python scripts/content_themes.py --within 1 --k 8    # split one group of that run
 
 Reads ~/.ytk/content/<key>/vectors.npz (speech + frames + on-screen text, caption last).
 Vectors are mean-centered before cosine: the shared "short social video" direction
@@ -139,9 +140,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=int, default=24)
     ap.add_argument("--show", type=int, default=4)
-    ap.add_argument("--out", default=str(CONTENT / "themes.json"))
+    ap.add_argument("--out", default=None)
+    # Re-cluster one group of an earlier run, centered on that group alone.
+    ap.add_argument("--within", type=int, default=None, help="group number in themes.json")
     a = ap.parse_args()
     dirs, x = load()
+    out = a.out or str(CONTENT / ("themes.json" if a.within is None else f"themes-{a.within}.json"))
+    if a.within is not None:
+        keep = set(
+            json.loads((CONTENT / "themes.json").read_text())["groups"][a.within - 1]["keys"]
+        )
+        sel = [i for i, d in enumerate(dirs) if d.name in keep]
+        dirs, x = [dirs[i] for i in sel], x[sel]
     x = x - x.mean(0)
     x /= np.linalg.norm(x, axis=1, keepdims=True)
     z = cast(NDArray[np.float64], hierarchy.linkage(pdist(x, "cosine"), "average"))  # pyright: ignore[reportUnknownMemberType]
@@ -177,7 +187,9 @@ def main() -> None:
                 "keys": [dirs[i].name for i in idx],
             }
         )
-    Path(a.out).expanduser().write_text(json.dumps({"k": a.k, "groups": groups}, indent=1))
+    Path(out).expanduser().write_text(
+        json.dumps({"k": a.k, "within": a.within, "groups": groups}, indent=1)
+    )
     for k, g in enumerate(groups, 1):
         print(f"\n== {k}. n={g['size']} coherence={g['coherence']}  {', '.join(g['terms'])}")
         for e in g["examples"]:

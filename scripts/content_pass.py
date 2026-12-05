@@ -415,15 +415,19 @@ def _prepare_one(d: Path) -> dict[str, Any]:
         else:
             stamps = [dur * (k + 0.5) / want for k in range(want)]
             pre = []
-        for ts in stamps:
-            grab = ["-ss", f"{ts:.3f}", "-i", str(videos[0]), "-frames:v", "1"]
-            grab += ["-vf", f"scale=-2:'min({FRAME_HEIGHT},ih)'", "-q:v", "3"]
-            grab += ["-y", str(fdir / f"f-{n}.jpg")]
-            r = subprocess.run(["ffmpeg", "-v", "error", *pre, *grab], capture_output=True)
-            if r.returncode != 0:
-                # About 3% of keyframe-only grabs open no encoder; a full decode of that spot works.
-                subprocess.run(["ffmpeg", "-v", "error", *grab], check=True, capture_output=True)
-            n += 1
+        for k, ts in enumerate(stamps):
+
+            def grab(at: float, flags: list[str]) -> bool:
+                cmd = ["ffmpeg", "-v", "error", *flags, "-ss", f"{at:.3f}", "-i", str(videos[0])]
+                cmd += ["-frames:v", "1", "-vf", f"scale=-2:'min({FRAME_HEIGHT},ih)'", "-q:v", "3"]
+                out = fdir / f"f-{n}.jpg"
+                r = subprocess.run([*cmd, "-y", str(out)], capture_output=True)
+                return r.returncode == 0 and out.exists()
+
+            # About 3% of keyframe-only grabs open no encoder: decode that spot in full. A last
+            # keyframe within a frame of the end yields nothing: fall back to even spacing.
+            if grab(ts, pre) or grab(ts, []) or grab(dur * (k + 0.5) / max(len(stamps), 1), []):
+                n += 1
     src = videos[0] if videos else audio
     has_audio = False
     if src is not None:
