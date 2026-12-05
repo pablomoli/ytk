@@ -128,10 +128,13 @@ def _audio_none() -> Any:
 
 
 def step_whisper(items: list[Path]) -> float:
-    from faster_whisper import WhisperModel
+    from faster_whisper import BatchedInferencePipeline, WhisperModel
 
     t0 = time.monotonic()
-    model = WhisperModel(WHISPER, device="cuda", compute_type="float16")
+    # Batched: a 3-minute soundtrack's 30 s chunks run together, not one after another.
+    model = BatchedInferencePipeline(
+        model=WhisperModel(WHISPER, device="cuda", compute_type="float16")
+    )
     load = time.monotonic() - t0
     for d in items:
         if (d / "transcript.json").exists():
@@ -144,7 +147,7 @@ def step_whisper(items: list[Path]) -> float:
         segs: list[dict[str, Any]] = []
         language = None
         if audio.size:
-            segments, info = model.transcribe(audio, vad_filter=True, beam_size=5)
+            segments, info = model.transcribe(audio, batch_size=16, beam_size=5)
             segs = [{"start": s.start, "end": s.end, "text": s.text.strip()} for s in segments]
             language = info.language
         (d / "transcript.json").write_text(
