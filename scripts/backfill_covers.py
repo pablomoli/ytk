@@ -4,7 +4,11 @@ Writes only into ~/.ytk/covers; never the queue state, which the live hub owns.
 Resumable: items that already have a cover are skipped.
 
     uv run python scripts/backfill_covers.py --source tiktok [--limit N] [--workers 3]
+    uv run python scripts/backfill_covers.py --fresh
     uv run python scripts/backfill_covers.py --convert-jpeg
+
+--fresh downloads every cover whose signed link is still live: CDN image
+fetches only, no account or page calls, so it is safe for Instagram.
 """
 
 from __future__ import annotations
@@ -83,7 +87,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--convert-jpeg", action="store_true")
+    ap.add_argument("--fresh", action="store_true")
     args = ap.parse_args(argv)
+    if args.fresh:
+        kept = hub.keep_fresh_covers(hub.queue_items(), limit=10**9)
+        print(f"kept {kept} covers from live links", flush=True)
+        return 0
     if args.convert_jpeg:
         return convert_jpeg()
     return backfill(args.source, args.limit, args.workers)
