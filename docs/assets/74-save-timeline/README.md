@@ -28,8 +28,8 @@ uv run python scripts/plot_save_timeline.py     # both figures
 
 Weekly saves climbed from a handful in March to 100-200 a week from July
 on. Over the eleven read weeks, 3D and visual tools went from under 10% of
-a week's saves in late September to about 40% through November, outside
-the never-changed band from the week of November 3 on; AI and code fell
+a week's saves in late September to about 40% through November, above
+the never-changed band in three of the five weeks from November 3; AI and code fell
 from 25-28% to about 10% over the same weeks. Boxing, hardware and
 relationship skits stay inside their bands: no trend. The first read week
 holds 11 posts and is folded into the next.
