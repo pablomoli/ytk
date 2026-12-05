@@ -1,7 +1,7 @@
 """The content pass, Mac side: pick items, download them whole, ship to a GPU box, bring results back.
 
     uv run python scripts/content_pass.py pick [--tiktok 25] [--instagram 25] [--seed 0] [--extend]
-    uv run python scripts/content_pass.py download [--source tiktok|instagram] [--all]
+    uv run python scripts/content_pass.py download [--source tiktok|instagram] [--all] [--retry]
     uv run python scripts/content_pass.py push  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py pull  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py report
@@ -115,6 +115,54 @@ def _save_slides(d: Path, info: dict[str, Any]) -> int:
     return n
 
 
+def _tiktok_slides(ydl: Any, url: str, d: Path) -> int:
+    """A TikTok photo post's pictures, from its page data: yt-dlp keeps only the soundtrack."""
+    vid = url.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    data = cast(
+        dict[str, Any], ydl.get_info_extractor("TikTok")._extract_web_data_and_status(url, vid)[0]
+    )
+    post = cast(dict[str, Any], data.get("imagePost") or {})
+    images = cast(list[dict[str, Any]], post.get("images") or [])
+    n = 0
+    for k, im in enumerate(images, 1):
+        # urlList holds CDN mirrors of the same picture.
+        mirrors = cast(dict[str, Any], im.get("imageURL") or {})
+        for src in cast(list[str], mirrors.get("urlList") or []):
+            try:
+                hub.DOWNLOAD_COVER(src, d / f"slide-{k}.webp")
+                n += 1
+                break
+            except Exception as exc:
+                print(f"  slide {k} mirror failed: {type(exc).__name__}", flush=True)
+    return n
+
+
+def _tiktok_cookiefile(dest: Path) -> Path:
+    """The Zen session as a Netscape cookie file; read through the -wal, which yt-dlp skips."""
+    from ytk.tiktok_fav import load_tiktok_cookies, zen_cookie_db
+
+    lines = ["# Netscape HTTP Cookie File"]
+    for c in cast(list[dict[str, Any]], load_tiktok_cookies(zen_cookie_db())):
+        dom = c.get("domain", "")
+        exp = int(c.get("expires", -1))
+        lines.append(
+            "\t".join(
+                [
+                    dom,
+                    "TRUE" if dom.startswith(".") else "FALSE",
+                    c.get("path", "/"),
+                    "TRUE" if c.get("secure") else "FALSE",
+                    str(max(exp, 0)),
+                    c.get("name", ""),
+                    c.get("value", ""),
+                ]
+            )
+        )
+    dest.write_text("\n".join(lines) + "\n")
+    dest.chmod(0o600)
+    return dest
+
+
 def _download_one(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
     import yt_dlp
 
@@ -145,15 +193,18 @@ def _download_one(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
                 ydl.process_ie_result(cast(Any, e | {"playlist_index": k}), download=True)
         if not entries and info.get("formats"):
             ydl.process_ie_result(cast(Any, info), download=True)
-    rec = reads.summarize(item["url"], info)
+        slides = _save_slides(d, info)
+        videos = sorted(p for p in d.glob("video*") if p.suffix != ".json")
+        photo = len(videos) == 1 and not slides and not _has_video_stream(videos[0])
+        if photo:
+            # A TikTok photo post downloads as its soundtrack; the pictures take one more request.
+            videos = [videos[0].rename(d / f"audio{videos[0].suffix}")]
+            slides = _tiktok_slides(ydl, item["url"], d)
+    rec: dict[str, Any] = reads.summarize(item["url"], info)
+    if photo:
+        rec["slides"] = slides
     reads.save_read(item["url"], rec)
     (d / "read.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
-    slides = _save_slides(d, info)
-    videos = sorted(p for p in d.glob("video*") if p.suffix != ".json")
-    photo = len(videos) == 1 and not slides and not _has_video_stream(videos[0])
-    if photo:
-        # TikTok photo posts download as their soundtrack alone; they need the slides path.
-        videos = [videos[0].rename(d / f"audio{videos[0].suffix}")]
     if rec["thumbnail"] and not hub.has_cover(item["url"]):
         hub.fetch_cover(item["url"], rec["thumbnail"])
     media = [*videos, *d.glob("slide-*.webp")]
@@ -168,7 +219,34 @@ def _download_one(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def download(source: str | None, everything: bool = False) -> int:
+def _photo_slides_only(item: dict[str, Any], opts: dict[str, Any]) -> dict[str, Any]:
+    """A photo post set aside before the slides path: keep its read and soundtrack, add pictures."""
+    import yt_dlp
+
+    d = CONTENT / item["key"]
+    t0 = time.monotonic()
+    with yt_dlp.YoutubeDL(cast(Any, {"quiet": True, "no_warnings": True} | opts)) as ydl:
+        slides = _tiktok_slides(ydl, item["url"], d)
+    stats = _json(d / "download.json") | {
+        "slides": slides,
+        "seconds": round(time.monotonic() - t0, 1),
+        "bytes": sum(p.stat().st_size for p in [*d.glob("audio.*"), *d.glob("slide-*.webp")]),
+    }
+    rec = _json(d / "read.json") | {"slides": slides}
+    reads.save_read(item["url"], rec)
+    (d / "read.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+    return stats
+
+
+def _needs_retry(d: Path) -> bool:
+    """Failed downloads, and photo posts saved before their pictures could be."""
+    rec = _json(d / "download.json")
+    return bool(rec.get("error")) or (bool(rec.get("photo")) and not rec.get("slides"))
+
+
+def download(source: str | None, everything: bool = False, retry: bool = False) -> int:
+    if retry:
+        return _retry(source)
     pool = _queue_posts() if everything else _manifest()
     items = [i for i in pool if (source is None or i["source"] == source)]
     items = [i for i in items if not _done(CONTENT / i["key"])]
@@ -211,6 +289,56 @@ def download(source: str | None, everything: bool = False) -> int:
             time.sleep(random.uniform(12, 22))
         else:
             time.sleep(random.uniform(2, 5))
+    return 0
+
+
+def _retry(source: str | None) -> int:
+    """Second try for failures and picture-less photo posts; TikTok now with the Zen login."""
+    import tempfile
+
+    items = [
+        i
+        for i in _queue_posts()
+        if (source is None or i["source"] == source) and _needs_retry(CONTENT / i["key"])
+    ]
+    print(f"{len(items)} posts to retry", flush=True)
+    profile = zen_profile()
+    misses = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        jar = _tiktok_cookiefile(Path(tmp) / "tiktok.txt")
+        for n, item in enumerate(items, 1):
+            d = CONTENT / item["key"]
+            if item["source"] == "instagram":
+                if profile is None:
+                    print("no Zen profile found", flush=True)
+                    return 1
+                opts: dict[str, Any] = {"cookiesfrombrowser": ("firefox", str(profile), None, None)}
+            else:
+                opts = {"cookiefile": str(jar)}
+            was = _json(d / "download.json")
+            try:
+                if was.get("photo"):
+                    stats = _photo_slides_only(item, opts)
+                else:
+                    stats = _download_one(item, opts)
+                (d / "download.json").write_text(json.dumps(stats))
+                status = f"ok {stats['bytes'] / 1e6:.1f} MB {stats['videos']}v {stats['slides']}s"
+                misses = 0
+            except Exception as exc:
+                msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+                (d / "download.json").write_text(json.dumps(was | {"error": msg, "retried": True}))
+                if not was.get("photo"):
+                    reads.save_error(item["url"], msg)
+                status = f"error {msg[:120]}"
+                misses += 1
+            print(f"[{n}/{len(items)}] {status}  {item['url']}", flush=True)
+            if item["source"] == "instagram":
+                if misses >= 2:
+                    print("two misses in a row: stopping (Instagram rule)", flush=True)
+                    return 1
+                time.sleep(random.uniform(12, 22))
+            else:
+                time.sleep(random.uniform(2, 5))
     return 0
 
 
@@ -305,6 +433,7 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("download")
     p.add_argument("--source", choices=["tiktok", "instagram"])
     p.add_argument("--all", action="store_true", dest="everything")
+    p.add_argument("--retry", action="store_true")
     for name in ("push", "pull"):
         p = sub.add_parser(name)
         p.add_argument("host")
@@ -314,7 +443,7 @@ def main(argv: list[str]) -> int:
     if a.cmd == "pick":
         return pick(a.tiktok, a.instagram, a.seed, a.extend)
     if a.cmd == "download":
-        return download(a.source, a.everything)
+        return download(a.source, a.everything, a.retry)
     if a.cmd == "push":
         return push(a.host, a.port)
     if a.cmd == "pull":
