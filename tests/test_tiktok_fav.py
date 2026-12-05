@@ -190,3 +190,23 @@ class TestHubPull:
 
         monkeypatch.setattr("ytk.config.load_config", lambda: Cfg())
         assert hub._tt_pull(ReelsState()) == 0
+
+
+def test_reads_cookies_still_in_the_write_ahead_log(tmp_path):
+    # The browser keeps recent writes (a fresh login) in cookies.sqlite-wal until a checkpoint.
+    db = tmp_path / "cookies.sqlite"
+    _cookie_db(db, [])
+    live = sqlite3.connect(db)
+    live.execute("PRAGMA journal_mode=WAL")
+    live.execute("PRAGMA wal_autocheckpoint=0")
+    live.execute(
+        "INSERT INTO moz_cookies VALUES (?,?,?,?,?,?,?,?)",
+        ("sessionid", "fresh", ".tiktok.com", "/", 2000000000, 1, 1, 0),
+    )
+    live.commit()
+    assert (tmp_path / "cookies.sqlite-wal").stat().st_size > 0
+    try:
+        names = [c["name"] for c in load_tiktok_cookies(db)]
+    finally:
+        live.close()
+    assert names == ["sessionid"]
