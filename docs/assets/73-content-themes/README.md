@@ -57,3 +57,14 @@ appears twice in Self-help talks (saved twice).
 - Why 51 posts reached the GPU with no frames.
 - 3D and visual tools (587) needs a finer cut before capture can be judged.
 - About 2,000 Instagram posts are not downloaded yet; the picture will move.
+
+> **Later:** the 24 groups are shelves, not buckets. Split one level down they
+> hold mixed topics: "New York City" is mostly beaches, mountains and Orlando
+> outings; Boxing holds gym workouts, NFL analysis and grappling; Cooking splits
+> into recipes, macro meals, coffee and Orlando restaurants. `content_themes.py
+> --pieces 25` cuts every shelf into 143 pieces for the hub's `/themes` picker,
+> where buckets are assembled by hand. Inside 3D and visual tools a 38-post piece
+> holds 34 of the 73 posts that mention 3D capture (splats, scans, point clouds,
+> photogrammetry) in speech or frames, stable at k=3, 4 and 6. Time series in
+> [74](../74-save-timeline/README.md).
+
