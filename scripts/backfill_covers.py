@@ -4,6 +4,7 @@ Writes only into ~/.ytk/covers; never the queue state, which the live hub owns.
 Resumable: items that already have a cover are skipped.
 
     uv run python scripts/backfill_covers.py --source tiktok [--limit N] [--workers 3]
+    uv run python scripts/backfill_covers.py --source instagram [--limit N]
     uv run python scripts/backfill_covers.py --fresh
     uv run python scripts/backfill_covers.py --convert-jpeg
 
@@ -14,17 +15,25 @@ fetches only, no account or page calls, so it is safe for Instagram.
 from __future__ import annotations
 
 import argparse
+import random
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
 
 from ytk import reels
-from ytk.fetch import video_meta
+from ytk.fetch import video_meta, zen_profile
 from ytk.ui import hub
+
+_POST_PATHS = ("/p/", "/reel/", "/reels/", "/tv/")
 
 
 def _missing(source: str) -> list[reels.ReelItem]:
     items = [i for i in hub.queue_items() if reels.classify_url(i.url) == source]
+    if source == "instagram":
+        # Profile links have no single cover; counting them as misses would trip the stop.
+        items = [i for i in items if any(p in i.url for p in _POST_PATHS)]
     return [i for i in reversed(items) if not hub.has_cover(i.url)]
 
 
@@ -36,6 +45,50 @@ def _one(item: reels.ReelItem) -> tuple[str, str]:
     if not thumb:
         return item.url, "no thumbnail"
     return item.url, "ok" if hub.fetch_cover(item.url, thumb) else "download failed"
+
+
+def _instagram_thumb(url: str, profile: Path) -> str | None:
+    # Browser cookies, never an instagrapi login (the 2026-08-14 automation flag).
+    info = video_meta(
+        url,
+        {
+            "ignore_no_formats_error": True,
+            "cookiesfrombrowser": ("firefox", str(profile), None, None),
+        },
+    )
+    if info.get("thumbnail"):
+        return str(info["thumbnail"])
+    entries: list[dict[str, Any]] = info.get("entries") or []
+    return next((str(e["thumbnail"]) for e in entries if e and e.get("thumbnail")), None)
+
+
+def backfill_instagram(limit: int | None) -> int:
+    profile = zen_profile()
+    if profile is None:
+        print("no Zen profile found", flush=True)
+        return 1
+    todo = _missing("instagram")[:limit]
+    print(f"instagram: {len(todo)} items without a cover, paced 12-22 s", flush=True)
+    counts: dict[str, int] = {}
+    misses = 0
+    for n, item in enumerate(todo, 1):
+        try:
+            thumb = _instagram_thumb(item.url, profile)
+            status = "ok" if thumb and hub.fetch_cover(item.url, thumb) else "no cover"
+        except Exception as exc:
+            status = f"error {type(exc).__name__}"
+            print(f"    {str(exc)[:160]}", flush=True)
+        counts[status] = counts.get(status, 0) + 1
+        misses = 0 if status == "ok" else misses + 1
+        left = (len(todo) - n) * 17 / 60
+        print(f"[{n}/{len(todo)}] {status:<16} {item.url}  ({left:.0f} min left)", flush=True)
+        if misses >= 2:
+            print("two misses in a row: stopping (Instagram rule)", flush=True)
+            break
+        # 12-22 s spacing: 476 reels at this pace raised no flag (2026-09-30).
+        time.sleep(random.uniform(12, 22))
+    print("done:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())), flush=True)
+    return 0 if misses < 2 else 1
 
 
 def backfill(source: str, limit: int | None, workers: int) -> int:
@@ -83,7 +136,7 @@ def convert_jpeg() -> int:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Backfill missing pending-queue covers.")
-    ap.add_argument("--source", choices=["tiktok"], default="tiktok")
+    ap.add_argument("--source", choices=["tiktok", "instagram"], default="tiktok")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--convert-jpeg", action="store_true")
@@ -95,6 +148,8 @@ def main(argv: list[str]) -> int:
         return 0
     if args.convert_jpeg:
         return convert_jpeg()
+    if args.source == "instagram":
+        return backfill_instagram(args.limit)
     return backfill(args.source, args.limit, args.workers)
 
 
