@@ -14,10 +14,11 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
-from scipy.cluster.hierarchy import fcluster, linkage
+from numpy.typing import NDArray
+from scipy.cluster import hierarchy  # pyright: ignore[reportMissingTypeStubs]
 from scipy.spatial.distance import pdist
 
 CONTENT = Path.home() / ".ytk" / "content"
@@ -108,7 +109,7 @@ STOP = {
 }
 
 
-def load() -> tuple[list[Path], np.ndarray]:
+def load() -> tuple[list[Path], NDArray[np.float64]]:
     dirs = sorted(p.parent for p in CONTENT.glob("*/vectors.npz"))
     vecs = np.stack([np.load(d / "vectors.npz")["content"] for d in dirs]).astype(np.float64)
     return dirs, vecs
@@ -116,7 +117,8 @@ def load() -> tuple[list[Path], np.ndarray]:
 
 def label(d: Path) -> str:
     """How the hub shows a post: its author and the start of its caption."""
-    r = json.loads((d / "read.json").read_text()) if (d / "read.json").exists() else {}
+    f = d / "read.json"
+    r = cast(dict[str, Any], json.loads(f.read_text())) if f.exists() else {}
     cap = " ".join((r.get("caption") or "").split())[:70] or "(no caption)"
     return f"@{r.get('author') or '?'}: {cap}"
 
@@ -142,8 +144,8 @@ def main() -> None:
     dirs, x = load()
     x = x - x.mean(0)
     x /= np.linalg.norm(x, axis=1, keepdims=True)
-    z = linkage(pdist(x, "cosine"), "average")
-    lab = fcluster(z, a.k, "maxclust")
+    z = cast(NDArray[np.float64], hierarchy.linkage(pdist(x, "cosine"), "average"))  # pyright: ignore[reportUnknownMemberType]
+    lab = cast(NDArray[np.int32], hierarchy.fcluster(z, a.k, "maxclust"))  # pyright: ignore[reportUnknownMemberType]
     docs = [words(d) for d in dirs]
     df: Counter[str] = Counter()
     for c in docs:
@@ -151,9 +153,10 @@ def main() -> None:
     n = len(dirs)
     groups: list[dict[str, Any]] = []
     for g in sorted(set(lab), key=lambda g: -(lab == g).sum()):
-        idx = np.flatnonzero(lab == g)
+        idx: list[int] = np.flatnonzero(lab == g).tolist()
         cen = x[idx].mean(0)
-        order = idx[np.argsort(-(x[idx] @ cen))]
+        ranks: list[int] = np.argsort(-(x[idx] @ cen)).tolist()
+        order = [idx[j] for j in ranks]
         tf: Counter[str] = Counter()
         for i in idx:
             tf.update(docs[i])
