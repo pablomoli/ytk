@@ -129,3 +129,46 @@ their covers and names. The full run is decided on those numbers.
 - Card and provider; prices to check at the time of renting.
 - Whether to sort YouTube's pending items the same way; their transcripts
   come from captions and the storyboard is already a frame tier.
+
+## Pilot results (2026-12-04)
+
+49 items (25 TikTok, 24 Instagram), one RTX 4090 on RunPod Secure Cloud at
+$0.89/hr; the pod lived about 42 minutes and cost **$0.62**, three crash
+restarts included. Run log and outputs: `~/.ytk/content/`.
+
+| step | where | per item | note |
+|---|---|---|---|
+| download | Mac | TikTok 1-5 s; Instagram 12-22 s paced | the download is the item's read: read.json saved |
+| Whisper large-v3 | GPU | 1.2 s | 34 of 49 have speech; en, es, ru |
+| frame grabs (3-6) | pod CPU | 3.1 s | one ffmpeg seek per frame; parallelizable |
+| Qwen3-VL-8B, one batch | GPU | 3.1 s | model load 314 s once (download) |
+| Qwen3-Embedding-0.6B | GPU | 0.1 s | |
+| AV1 (libsvtav1, preset 6, crf 34) | pod CPU | 55 s | **files grew 40%** (10 items, 135 MB to 189 MB) |
+
+Findings:
+
+- **AV1 is dropped.** The platforms already serve tight HEVC/H.264; a
+  constant-quality re-encode at native size makes files larger, not
+  smaller. NVENC was also unusable on that host ("unsupported device" for
+  every codec), and the master ffmpeg build needs NVENC API 13.1 where the
+  595.x driver offers 13.0 (the 8.1 build matches). Videos stay as served.
+- **Storage, measured:** TikTok mean 6.0 MB (median 4.1), Instagram mean
+  14.5 MB (median 6.9); 46 of 49 at 1080p or more. About 12 GB for the
+  TikToks and 48 GB for the Reels as served: about 60 GB against 42 GB free.
+- **TikTok photo posts:** 4 of 29 sampled TikToks were photo posts; their
+  /video/ link downloads only the soundtrack. About 14%, roughly 300 of
+  2,369, need the slides path.
+- **Vision JSON:** 30 of 49 answers did not parse: 28 dropped the closing
+  brace (repaired by appending it), 1 looped to the token cap, 1 made an
+  invalid array. The full run needs vLLM's guided JSON decoding and a
+  repetition penalty.
+- **Clusters need centering.** Raw content vectors share one direction (mean
+  pairwise cosine 0.26): average-linkage put 35 of 49 in one cluster.
+  Subtracting the mean vector first gives 9/8/8/6/5/5/4/4 at k=8, with
+  readable themes (3D scanning and splats; fight and training analysis;
+  making and creative tools; music; mood and lifestyle). 49 items cannot
+  say whether the themes hold; the full run can.
+- **Cost of the full run, extrapolated:** about 4.3 GPU seconds per item,
+  roughly 7 hours for 5,700 videos: about $6 on Secure Cloud, about $2.50
+  on Community when a 4090 is free. Uploading 60 GB from home is the
+  longer pole, not the GPU.

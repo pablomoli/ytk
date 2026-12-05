@@ -1,10 +1,12 @@
-"""Backfill missing covers for pending queue items, and convert old JPEG covers to WebP.
+"""Backfill pending queue items: one metadata read each, kept whole, plus the cover.
 
-Writes only into ~/.ytk/covers; never the queue state, which the live hub owns.
-Resumable: items that already have a cover are skipped.
+Each read is saved as read.json beside the item's fetch evidence (ytk.reads);
+the hub folds caption and author into the queue on its next refresh. Writes
+only reads and ~/.ytk/covers, never the queue state, which the live hub owns.
+Resumable: TikToks with a cover and Instagram posts with a saved read are skipped.
 
     uv run python scripts/backfill_covers.py --source tiktok [--limit N] [--workers 3]
-    uv run python scripts/backfill_covers.py --source instagram [--limit N]
+    uv run python scripts/backfill_covers.py --source instagram [--limit N] [--retry-errors]
     uv run python scripts/backfill_covers.py --fresh
     uv run python scripts/backfill_covers.py --convert-jpeg
 
@@ -19,10 +21,8 @@ import random
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-from typing import Any
 
-from ytk import reels
+from ytk import reads, reels
 from ytk.fetch import video_meta, zen_profile
 from ytk.ui import hub
 
@@ -39,47 +39,63 @@ def _missing(source: str) -> list[reels.ReelItem]:
 
 def _one(item: reels.ReelItem) -> tuple[str, str]:
     try:
-        thumb = video_meta(item.url).get("thumbnail")
+        info = video_meta(item.url)
     except Exception as exc:
+        reads.save_error(item.url, f"{type(exc).__name__}: {exc}"[:500])
         return item.url, f"meta {type(exc).__name__}"
-    if not thumb:
+    rec = reads.summarize(item.url, info)
+    reads.save_read(item.url, rec)
+    if not rec["thumbnail"]:
         return item.url, "no thumbnail"
-    return item.url, "ok" if hub.fetch_cover(item.url, thumb) else "download failed"
+    return item.url, "ok" if hub.fetch_cover(item.url, rec["thumbnail"]) else "download failed"
 
 
-def _instagram_thumb(url: str, profile: Path) -> str | None:
-    # Browser cookies, never an instagrapi login (the 2026-08-14 automation flag).
-    info = video_meta(
-        url,
-        {
-            "ignore_no_formats_error": True,
-            "cookiesfrombrowser": ("firefox", str(profile), None, None),
-        },
-    )
-    if info.get("thumbnail"):
-        return str(info["thumbnail"])
-    entries: list[dict[str, Any]] = info.get("entries") or []
-    return next((str(e["thumbnail"]) for e in entries if e and e.get("thumbnail")), None)
+def _instagram_todo(retry_errors: bool) -> list[reels.ReelItem]:
+    posts = [
+        i
+        for i in reversed(hub.queue_items())
+        if reels.classify_url(i.url) == "instagram" and any(p in i.url for p in _POST_PATHS)
+    ]
+
+    def wanted(item: reels.ReelItem) -> bool:
+        rec = reads.load_read(item.url)
+        return rec is None or (retry_errors and bool(rec.get("error")))
+
+    todo = [i for i in posts if wanted(i)]
+    # Rows missing a caption or cover first; the rest only add date and duration.
+    return sorted(todo, key=lambda i: bool(i.text) and hub.has_cover(i.url))
 
 
-def backfill_instagram(limit: int | None) -> int:
+def backfill_instagram(limit: int | None, retry_errors: bool) -> int:
     profile = zen_profile()
     if profile is None:
         print("no Zen profile found", flush=True)
         return 1
-    todo = _missing("instagram")[:limit]
-    print(f"instagram: {len(todo)} items without a cover, paced 12-22 s", flush=True)
+    # Browser cookies, never an instagrapi login (the 2026-08-14 automation flag).
+    opts = {
+        "ignore_no_formats_error": True,
+        "cookiesfrombrowser": ("firefox", str(profile), None, None),
+    }
+    todo = _instagram_todo(retry_errors)[:limit]
+    print(f"instagram: {len(todo)} posts without a saved read, paced 12-22 s", flush=True)
     counts: dict[str, int] = {}
     misses = 0
     for n, item in enumerate(todo, 1):
         try:
-            thumb = _instagram_thumb(item.url, profile)
-            status = "ok" if thumb and hub.fetch_cover(item.url, thumb) else "no cover"
+            rec = reads.summarize(item.url, video_meta(item.url, opts))
+            reads.save_read(item.url, rec)
+            if hub.has_cover(item.url) or (
+                rec["thumbnail"] and hub.fetch_cover(item.url, rec["thumbnail"])
+            ):
+                status = "ok"
+            else:
+                status = "read, no cover"
         except Exception as exc:
+            reads.save_error(item.url, f"{type(exc).__name__}: {exc}"[:500])
             status = f"error {type(exc).__name__}"
             print(f"    {str(exc)[:160]}", flush=True)
         counts[status] = counts.get(status, 0) + 1
-        misses = 0 if status == "ok" else misses + 1
+        misses = misses + 1 if status.startswith("error") else 0
         left = (len(todo) - n) * 17 / 60
         print(f"[{n}/{len(todo)}] {status:<16} {item.url}  ({left:.0f} min left)", flush=True)
         if misses >= 2:
@@ -141,6 +157,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--convert-jpeg", action="store_true")
     ap.add_argument("--fresh", action="store_true")
+    ap.add_argument("--retry-errors", action="store_true")
     args = ap.parse_args(argv)
     if args.fresh:
         kept = hub.keep_fresh_covers(hub.queue_items(), limit=10**9)
@@ -149,7 +166,7 @@ def main(argv: list[str]) -> int:
     if args.convert_jpeg:
         return convert_jpeg()
     if args.source == "instagram":
-        return backfill_instagram(args.limit)
+        return backfill_instagram(args.limit, args.retry_errors)
     return backfill(args.source, args.limit, args.workers)
 
 

@@ -711,6 +711,21 @@ def test_refresh_sources_empty_only_pulls_nothing(hub, monkeypatch):
     assert result["skipped"] is True
 
 
+def test_refresh_folds_saved_reads_even_when_throttled(hub, monkeypatch):
+    from ytk import reads, reels
+
+    url = "https://www.instagram.com/reel/FOLD1/"
+    hub.reels.save_state(reels.ReelsState(pending=[reels.ReelItem(url=url)]), hub.STATE_PATH)
+    reads.save_read(url, {"caption": "the caption", "author": "maker"})
+
+    result = hub.refresh_sources(only=set())
+
+    assert result["skipped"] is True
+    assert result["folded"] == 1
+    item = hub.queue_items()[0]
+    assert (item.text, item.author) == ("the caption", "maker")
+
+
 def _quiet_other_sources(hub, monkeypatch):
     monkeypatch.setattr(hub, "IG_PULL", lambda state: 0)
     monkeypatch.setattr(hub, "YT_FETCH", list)

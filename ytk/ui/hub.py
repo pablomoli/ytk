@@ -20,7 +20,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import cast
 
-from ytk import capture_log, hydrate, reels, vault
+from ytk import capture_log, hydrate, reads, reels, vault
 from ytk.config import load_config
 from ytk.memo import (
     AUDIO_DIR as MEMO_AUDIO_DIR,
@@ -721,6 +721,8 @@ def refresh_sources(force: bool = False, only: set | None = None) -> dict:
     with _LOCK:
         state = reels.load_state(STATE_PATH)
         now = time.time()
+        # Disk reads only, so it runs even when every pull is throttled.
+        result["folded"] = reads.fold_reads(state.pending)
 
         due = {
             s: (only is None or s in only) and _pull_due(state, s, cadence, force)
@@ -731,6 +733,8 @@ def refresh_sources(force: bool = False, only: set | None = None) -> dict:
         if not any(due.values()) and not hydrate_due:
             result["skipped"] = True
             result["skipped_sources"] = list(due)
+            if result["folded"]:
+                reels.save_state(state, STATE_PATH)
             return result
         result["skipped_sources"] = [s for s, d in due.items() if not d]
 
