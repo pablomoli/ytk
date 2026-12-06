@@ -22,7 +22,7 @@ type NavDestination = {
     | "/docs"
     | "/tags"
     | "/themes"
-    | "/artsy"
+    | "/words"
     | "/settings";
   section: "core" | "Learn and curate" | "Labs" | "Maintain";
 };
@@ -37,7 +37,7 @@ export const HUB_DESTINATIONS = [
   { label: "Creators", to: "/channels", section: "Learn and curate" },
   { label: "Profile", to: "/profile", section: "Learn and curate" },
   { label: "Themes", to: "/themes", section: "Learn and curate" },
-  { label: "Artsy", to: "/artsy", section: "Learn and curate" },
+  { label: "Words", to: "/words", section: "Learn and curate" },
   { label: "Orb", to: "/orb", section: "Labs" },
   { label: "Galaxy", to: "/galaxy", section: "Labs" },
   { label: "Atlas", to: "/atlas", section: "Labs" },

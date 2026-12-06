@@ -60,7 +60,7 @@ test("the registry preserves every existing deep link exactly once", () => {
     "/channels",
     "/profile",
     "/themes",
-    "/artsy",
+    "/words",
     "/orb",
     "/galaxy",
     "/atlas",

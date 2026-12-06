@@ -208,7 +208,7 @@ def encode(name: str, items: list[Path]) -> None:
     torch.cuda.empty_cache()
 
 
-def texts(root: Path, prompts: Path) -> None:
+def texts(root: Path, prompts: Path, out: str = "siglip2_texts.npz") -> None:
     """SigLIP 2 text vectors for the prompts, plus the scale and bias that turn a cosine into a probability."""
     from transformers import AutoModel, AutoProcessor
 
@@ -221,7 +221,7 @@ def texts(root: Path, prompts: Path) -> None:
         f = model.get_text_features(**tok)
         f = getattr(f, "pooler_output", f)
     np.savez(
-        root / "siglip2_texts.npz",
+        root / out,
         prompts=np.array(words),
         text=torch.nn.functional.normalize(f.float(), dim=-1).cpu().numpy(),
         scale=model.logit_scale.exp().float().item(),
@@ -235,9 +235,12 @@ def main() -> int:
     ap.add_argument("--root", default="/workspace/content")
     ap.add_argument("--models", default="siglip2,csd,radio,dinov3")
     ap.add_argument("--texts", help="a JSON list of prompts: write their SigLIP 2 vectors and stop")
+    ap.add_argument(
+        "--out", default="siglip2_texts.npz", help="file name for --texts, under --root"
+    )
     a = ap.parse_args()
     if a.texts:
-        texts(Path(a.root), Path(a.texts))
+        texts(Path(a.root), Path(a.texts), a.out)
         return 0
     items = sorted(d for d in Path(a.root, "items").iterdir() if d.is_dir() and images(d))
     print(f"{len(items)} items, {sum(len(images(d)) for d in items)} images", flush=True)

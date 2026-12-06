@@ -50,30 +50,3 @@ export function useSaveBuckets() {
       apiSend<{ buckets: number }>("/api/themes/buckets", "PUT", { buckets }),
   });
 }
-
-export type ArtsyData = { artsy: string[]; seen: string[] };
-
-export function useArtsy() {
-  return useQuery({
-    queryKey: ["artsy"],
-    queryFn: () => apiGet<ArtsyData>("/api/artsy"),
-    staleTime: Infinity,
-  });
-}
-
-export type ArtsyStats = {
-  flags: number;
-  seen: number;
-  warmup: number;
-  loading: boolean;
-  fit: { round: number; artsy: number; seen: number; seconds: number; at: string } | null;
-  tested: number;
-  tested_flags: number;
-  score: number | null;
-  spaces: { name: string; score: number }[];
-};
-
-export type ArtsyStep = { picks: string[]; stats: ArtsyStats };
-
-export const artsyStep = (data: ArtsyData, exclude: string[], n: number) =>
-  apiSend<ArtsyStep>("/api/artsy/step", "POST", { ...data, exclude, n });

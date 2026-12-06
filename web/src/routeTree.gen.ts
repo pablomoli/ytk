@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WordsRouteImport } from './routes/words'
 import { Route as TransitRouteImport } from './routes/transit'
 import { Route as ThemesRouteImport } from './routes/themes'
 import { Route as TagsRouteImport } from './routes/tags'
@@ -32,6 +33,11 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as PacketIdRouteImport } from './routes/packet.$id'
 import { Route as DocsSectionRouteImport } from './routes/docs.$section'
 
+const WordsRoute = WordsRouteImport.update({
+  id: '/words',
+  path: '/words',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TransitRoute = TransitRouteImport.update({
   id: '/transit',
   path: '/transit',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/tags': typeof TagsRoute
   '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs/': typeof DocsIndexRoute
@@ -185,6 +192,7 @@ export interface FileRoutesByTo {
   '/tags': typeof TagsRoute
   '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs': typeof DocsIndexRoute
@@ -210,6 +218,7 @@ export interface FileRoutesById {
   '/tags': typeof TagsRoute
   '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs/': typeof DocsIndexRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs/'
@@ -259,6 +269,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs'
@@ -283,6 +294,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs/'
@@ -308,12 +320,20 @@ export interface RootRouteChildren {
   TagsRoute: typeof TagsRoute
   ThemesRoute: typeof ThemesRoute
   TransitRoute: typeof TransitRoute
+  WordsRoute: typeof WordsRoute
   DocsSectionRoute: typeof DocsSectionRoute
   DocsIndexRoute: typeof DocsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/words': {
+      id: '/words'
+      path: '/words'
+      fullPath: '/words'
+      preLoaderRoute: typeof WordsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/transit': {
       id: '/transit'
       path: '/transit'
@@ -503,6 +523,7 @@ const rootRouteChildren: RootRouteChildren = {
   TagsRoute: TagsRoute,
   ThemesRoute: ThemesRoute,
   TransitRoute: TransitRoute,
+  WordsRoute: WordsRoute,
   DocsSectionRoute: DocsSectionRoute,
   DocsIndexRoute: DocsIndexRoute,
 }

@@ -1,0 +1,128 @@
+"""Taught words: labels per word, the learner, the honest score, and the readback."""
+
+import json
+import random
+
+import numpy as np
+import pytest
+import yaml
+from PIL import Image
+
+from ytk.ui import words as w
+
+DIMS = {"siglip2": 24, "dinov3": 32, "radio": 20, "csd": 16}
+N = 160
+PLANTED = 50  # posts 0..49 carry the look: a DINOv3 direction, dark frames, a SigLIP direction
+
+
+def key(i):
+    return f"{i:012x}"
+
+
+@pytest.fixture
+def root(tmp_path):
+    rng = np.random.default_rng(0)
+    for i in range(N):
+        post = tmp_path / key(i)
+        (post / "views").mkdir(parents=True)
+        (post / "frames").mkdir()
+        for f, k in w.SPACES.items():
+            x = rng.normal(size=(2, DIMS[f])).astype(np.float32)
+            if i < PLANTED and f == "dinov3":
+                x[:, 0] += 6
+            if i < PLANTED and f == "siglip2":
+                x[:, 1] += 6
+            np.savez(post / "views" / f"{f}.npz", **{k: x})
+        np.savez(post / "vectors.npz", content=rng.normal(size=12).astype(np.float32))
+        level = 20 if i < PLANTED else 170
+        for j in range(2):
+            px = np.clip(rng.normal(level, 30, (32, 32, 3)), 0, 255).astype(np.uint8)
+            Image.fromarray(px).save(post / "frames" / f"f-{j}.jpg")
+    words = np.zeros((3, DIMS["siglip2"]), np.float32)
+    words[0, 1], words[1, 5], words[2, 9] = 1, 1, 1
+    np.savez(
+        tmp_path / "siglip2_look_words.npz",
+        prompts=np.array(["glowing light on a black background", "pastel colors", "a map"]),
+        text=words,
+    )
+    w.reset()
+    w.views(tmp_path, wait=True)
+    yield tmp_path
+    w.reset()
+
+
+def test_words_are_created_listed_and_saved_apart(root):
+    assert w.create_word("Cozy Rooms", root) == "cozy-rooms"
+    w.save_word("cozy-rooms", [key(1), key(1), "bad"], [key(1), key(2)], root)
+    assert w.load_word("cozy-rooms", root) == {
+        "name": "Cozy Rooms",
+        "yes": [key(1)],
+        "seen": [key(2)],
+    }
+    assert [x["slug"] for x in w.list_words(root)] == ["cozy-rooms"]
+    with pytest.raises(KeyError):
+        w.load_word("../etc", root)
+
+
+def test_old_artsy_labels_move_into_a_word(tmp_path):
+    (tmp_path / "artsy.yaml").write_text(yaml.safe_dump({"artsy": [key(1)], "seen": [key(2)]}))
+    (tmp_path / "artsy_log.jsonl").write_text("{}\n")
+    assert w.load_word("artsy", tmp_path)["yes"] == [key(1)]
+    assert (tmp_path / "words" / "artsy.log.jsonl").exists()
+
+
+def test_cache_holds_five_spaces_and_traits(root):
+    v = w.views(root)
+    assert v is not None and len(v.keys) == N
+    assert set(v.spaces) == set(w.ALL_SPACES)
+    assert v.traits.shape == (N, len(w.TRAITS))
+    dark = list(w.TRAITS).index("dark")
+    assert v.traits[:PLANTED, dark].mean() > v.traits[PLANTED:, dark].mean()
+
+
+def test_before_warmup_pages_come_in_order(root):
+    order = [key(i) for i in range(N)]
+    picks = w.step("x", order, [order[0]], [order[1]], [order[2]], 4, root, random.Random(1))
+    assert sorted(picks) == order[3:7]
+
+
+def test_after_warmup_sure_picks_carry_the_look_and_retrains_are_counted(root):
+    order = [key(i) for i in range(N)]
+    yes, seen = order[:30], order[100:130]
+    w.step("x", order, yes, seen, [], 40, root, random.Random(2))
+    w.step("x", order, yes, seen, [], 1, root, random.Random(3))
+    log = [json.loads(line) for line in (root / "words" / "x.log.jsonl").read_text().splitlines()]
+    sure = [r["key"] for r in log if r["kind"] == "sure"]
+    assert len(sure) >= 3 and sum(int(k, 16) < PLANTED for k in sure[:3]) >= 2
+    assert w.stats("x", yes, seen, root)["fit"]["round"] == 2
+
+
+def test_readback_names_the_planted_traits_and_phrase(root):
+    yes = [key(i) for i in range(30)]
+    seen = [key(i) for i in range(100, 140)]
+    labels = {k: "cozy neon night" if int(k, 16) < PLANTED else "tax tips" for k in yes + seen}
+    r = w.readback("x", yes, seen, labels, root)
+    assert r["ready"]
+    top = r["traits"][0]
+    assert top["trait"] in {"dark", "brightness"} and top["clear"]
+    assert r["phrases"][0]["phrase"] == "glowing light on a black background"
+    assert r["phrases"][0]["clear"]
+    assert not any(p["clear"] for p in r["phrases"][1:])
+    assert {c["word"] for c in r["captions"][:3]} >= {"cozy", "neon"}
+    assert r["spaces"] and len(r["near_misses"]) == 6
+
+
+def test_readback_on_random_labels_clears_at_about_the_null_rate(root):
+    """Traits and phrases each hold a 5% family-wise rate; anything clear in ~10% of runs."""
+    keys = [key(i) for i in range(PLANTED, N)]
+    hits = 0
+    for seed in range(20):
+        random.Random(seed).shuffle(keys)
+        r = w.readback("x", keys[:40], keys[40:100], {}, root)
+        hits += any(x["clear"] for x in r["traits"] + r["phrases"])
+    assert hits <= 5
+
+
+def test_auc_orders_pairs_and_counts_ties_half():
+    assert w._auc([0.9, 0.8], [0.1, 0.2]) == 1.0
+    assert w._auc([0.5], [0.5]) == 0.5

@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import type { WordStats } from "../api/words";
+import { fitLine, flag, refill, statsLine, turn } from "./wordStack";
+
+const empty = { yes: [], seen: [] };
+const stats = (over: Partial<WordStats>): WordStats => ({
+  yes: 0,
+  seen: 0,
+  warmup: 0,
+  loading: false,
+  fit: null,
+  tested: 0,
+  tested_yes: 0,
+  score: null,
+  spaces: [],
+  ...over,
+});
+
+describe("word stack", () => {
+  it("a yes adds to the word and turning the page marks the rest seen", () => {
+    expect(flag(empty, "a").yes).toEqual(["a"]);
+    expect(turn({ yes: ["b"], seen: [] }, ["a", "c"]).seen).toEqual(["a", "c"]);
+  });
+
+  it("a pick fills the flagged post's slot; none, or a repeat, shrinks the page", () => {
+    expect(refill(["a", "b", "c"], "b", "d")).toEqual(["a", "d", "c"]);
+    expect(refill(["a", "b"], "a", undefined)).toEqual(["b"]);
+    expect(refill(["a", "b"], "a", "b")).toEqual(["b"]);
+  });
+
+  it("says where learning stands, in the word's own name", () => {
+    expect(statsLine(stats({ warmup: 12 }), "cozy")).toBe("learning starts after 12 more cozy posts");
+    expect(statsLine(stats({ tested: 7 }), "cozy")).toContain("7 so far");
+    expect(
+      statsLine(
+        stats({ score: 0.71, tested: 140, spaces: [{ name: "DINOv3", score: 0.74 }] }),
+        "artsy",
+      ),
+    ).toBe(
+      "picks your artsy one over a passed one 71% of the time (chance 50%), on 140 posts it had not learned from · sharpest eye: DINOv3 74%",
+    );
+  });
+
+  it("names the last retrain, and nothing before the first", () => {
+    expect(fitLine(stats({}), "artsy")).toBe("");
+    expect(
+      fitLine(stats({ fit: { round: 12, yes: 34, seen: 210, seconds: 0.15, at: "" } }), "artsy"),
+    ).toBe("retrain 12: learned from 34 artsy and 210 seen in 0.15 s");
+  });
+});

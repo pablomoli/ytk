@@ -67,31 +67,3 @@ def media_path(key: str, name: str, root: Path = CONTENT) -> Path | None:
     base = root / key
     path = base / "frames" / name if name.startswith("f-") else base / name
     return path if path.is_file() else None
-
-
-def load_artsy(root: Path = CONTENT) -> dict[str, list[str]]:
-    """The owner's artsy stack: posts flagged artsy, and posts shown on a page he moved past."""
-    f = root / "artsy.yaml"
-    data = cast(dict[str, Any], yaml.safe_load(f.read_text()) or {}) if f.exists() else {}
-    return {k: [str(x) for x in cast(list[Any], data.get(k) or [])] for k in ("artsy", "seen")}
-
-
-def save_artsy(data: Any, root: Path = CONTENT) -> dict[str, int]:
-    if not isinstance(data, dict):
-        raise ValueError("artsy needs artsy and seen lists")
-    d = cast(dict[str, Any], data)
-    clean: dict[str, list[str]] = {}
-    for name in ("artsy", "seen"):
-        raw = d.get(name)
-        if not isinstance(raw, list):
-            raise ValueError(f"{name} must be a list")
-        clean[name] = list(
-            dict.fromkeys(str(k) for k in cast(list[Any], raw) if _KEY.match(str(k)))
-        )
-    # A post flagged artsy is never also only seen.
-    clean["seen"] = [k for k in clean["seen"] if k not in set(clean["artsy"])]
-    f = root / "artsy.yaml"
-    tmp = f.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump({"version": 1, **clean}, sort_keys=False))
-    tmp.replace(f)
-    return {k: len(v) for k, v in clean.items()}

@@ -743,43 +743,73 @@ async def themes_buckets_put(request: Request):
     return {"buckets": saved}
 
 
-@app.get("/api/artsy")
-def artsy_get():
-    from ytk.ui import themes
+@app.get("/api/words")
+def words_list():
+    from ytk.ui import words
 
-    return themes.load_artsy()
+    return {"words": words.list_words()}
 
 
-@app.put("/api/artsy")
-async def artsy_put(request: Request):
-    from ytk.ui import themes
+@app.post("/api/words")
+async def words_create(request: Request):
+    from ytk.ui import words
 
     try:
-        return themes.save_artsy(await request.json())
+        return {"slug": words.create_word(str((await request.json()).get("name") or ""))}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@app.post("/api/artsy/step")
-async def artsy_step(request: Request):
-    """Save the labels, then hand back the next posts and how well the stack predicts him."""
+@app.get("/api/words/{slug}")
+def words_get(slug: str):
+    from ytk.ui import words
+
+    try:
+        return words.load_word(slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/words/{slug}/step")
+async def words_step(slug: str, request: Request):
+    """Save the labels, then hand back the next posts and how well the word is learned."""
     from starlette.concurrency import run_in_threadpool
 
-    from ytk.ui import artsy_learn, themes
+    from ytk.ui import themes, words
 
     body = await request.json()
     try:
-        themes.save_artsy(body)
+        labels = words.save_word(slug, body.get("yes"), body.get("seen"))
         n = max(0, min(int(body.get("n") or 0), 30))
         exclude = [str(k) for k in body.get("exclude") or []]
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    labels = themes.load_artsy()
 
     def run() -> dict[str, Any]:
-        order = artsy_learn.stack_order(list(themes.load()["posts"]))
-        picks = artsy_learn.step(order, labels["artsy"], labels["seen"], exclude, n)
-        return {"picks": picks, "stats": artsy_learn.stats(labels["artsy"], labels["seen"])}
+        order = words.stack_order(list(themes.load()["posts"]))
+        picks = words.step(slug, order, labels["yes"], labels["seen"], exclude, n)
+        return {"picks": picks, "stats": words.stats(slug, labels["yes"], labels["seen"])}
+
+    return await run_in_threadpool(run)
+
+
+@app.get("/api/words/{slug}/readback")
+async def words_readback(slug: str):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import themes, words
+
+    try:
+        w = words.load_word(slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+    def run() -> dict[str, Any]:
+        posts = themes.load()["posts"]
+        labels = {k: str(p.get("label") or "") for k, p in posts.items()}
+        return words.readback(slug, w["yes"], w["seen"], labels)
 
     return await run_in_threadpool(run)
 
@@ -1665,6 +1695,7 @@ _SPA_ROUTES = {
     "packet",
     "themes",
     "artsy",
+    "words",
 }
 
 # /docs/<NN-slug> section pages; /docs/settings never reaches the catch-all
