@@ -105,3 +105,20 @@ def test_session_start_names_the_restart_command_when_the_hub_is_down():
         port = listening.getsockname()[1]
         assert brief.hub_notice("127.0.0.1", port) == ""
     assert "launchctl kickstart -k gui/501/com.ytk.hub" in brief.hub_notice("127.0.0.1", port)
+
+
+def test_a_failing_tool_tells_the_caller_why(monkeypatch):
+    import asyncio
+
+    import pytest
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from ytk import mcp_server, vault
+
+    def stalled(path):
+        raise OSError(11, "Resource deadlock avoided")
+
+    monkeypatch.setenv("YTK_READ_LOG", "off")
+    monkeypatch.setattr(vault, "read_note", stalled)
+    with pytest.raises(ToolError, match="Resource deadlock avoided"):
+        asyncio.run(mcp_server.app.call_tool("vault_read", {"path": "wiki/index.md"}))
