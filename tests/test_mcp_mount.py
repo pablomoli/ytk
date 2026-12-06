@@ -107,7 +107,7 @@ def test_session_start_names_the_restart_command_when_the_hub_is_down():
     assert "launchctl kickstart -k gui/501/com.ytk.hub" in brief.hub_notice("127.0.0.1", port)
 
 
-def test_a_failing_tool_tells_the_caller_why(monkeypatch):
+def test_a_failing_tool_tells_the_caller_why(monkeypatch, caplog):
     import asyncio
 
     import pytest
@@ -122,3 +122,7 @@ def test_a_failing_tool_tells_the_caller_why(monkeypatch):
     monkeypatch.setattr(vault, "read_note", stalled)
     with pytest.raises(ToolError, match="Resource deadlock avoided"):
         asyncio.run(mcp_server.app.call_tool("vault_read", {"path": "wiki/index.md"}))
+    # The caller's one line cannot say where; the log must.
+    failure = next(r for r in caplog.records if r.name == "ytk.mcp")
+    assert "vault_read" in failure.getMessage()
+    assert failure.exc_info is not None
