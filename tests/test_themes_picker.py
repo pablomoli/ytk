@@ -72,3 +72,18 @@ def test_load_joins_pieces_and_buckets(tmp_path):
 def test_load_without_pieces_says_how_to_make_them(tmp_path):
     with pytest.raises(FileNotFoundError, match="--pieces"):
         themes.load(tmp_path)
+
+
+def test_artsy_round_trip_dedupes_and_artsy_wins(tmp_path):
+    other = "ba9876543210"
+    assert themes.load_artsy(tmp_path) == {"artsy": [], "seen": []}
+    n = themes.save_artsy({"artsy": [KEY, KEY, "bad"], "seen": [KEY, other]}, tmp_path)
+    assert n == {"artsy": 1, "seen": 1}
+    assert themes.load_artsy(tmp_path) == {"artsy": [KEY], "seen": [other]}
+
+
+@pytest.mark.parametrize("bad", [None, [], {"artsy": []}, {"artsy": "x", "seen": []}])
+def test_bad_artsy_is_refused_and_nothing_is_written(tmp_path, bad):
+    with pytest.raises(ValueError):
+        themes.save_artsy(bad, tmp_path)
+    assert not (tmp_path / "artsy.yaml").exists()

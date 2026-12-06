@@ -730,6 +730,23 @@ async def themes_buckets_put(request: Request):
     return {"buckets": saved}
 
 
+@app.get("/api/artsy")
+def artsy_get():
+    from ytk.ui import themes
+
+    return themes.load_artsy()
+
+
+@app.put("/api/artsy")
+async def artsy_put(request: Request):
+    from ytk.ui import themes
+
+    try:
+        return themes.save_artsy(await request.json())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @app.get("/api/themes/media/{key}/{name}")
 def themes_media(key: str, name: str):
     from fastapi.responses import FileResponse
@@ -1610,6 +1627,7 @@ _SPA_ROUTES = {
     "transit",
     "packet",
     "themes",
+    "artsy",
 }
 
 # /docs/<NN-slug> section pages; /docs/settings never reaches the catch-all

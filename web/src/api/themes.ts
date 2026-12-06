@@ -50,3 +50,20 @@ export function useSaveBuckets() {
       apiSend<{ buckets: number }>("/api/themes/buckets", "PUT", { buckets }),
   });
 }
+
+export type ArtsyData = { artsy: string[]; seen: string[] };
+
+export function useArtsy() {
+  return useQuery({
+    queryKey: ["artsy"],
+    queryFn: () => apiGet<ArtsyData>("/api/artsy"),
+    staleTime: Infinity,
+  });
+}
+
+export function useSaveArtsy() {
+  return useMutation({
+    mutationFn: (data: ArtsyData) =>
+      apiSend<{ artsy: number; seen: number }>("/api/artsy", "PUT", data),
+  });
+}
