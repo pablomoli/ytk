@@ -50,7 +50,7 @@ flowchart TD
   A[ytk] --> B[CLI]
   A --> C[Local hub]
   A --> D[Obsidian vault]
-  A --> E[MCP server]
+  C --> E[MCP tools at /mcp]
   B --> F[Capture commands]
   B --> G[Search commands]
   C --> H[Inbox]
@@ -161,8 +161,11 @@ process, so the embedding model is loaded once however many sessions are open.
 claude mcp add --transport http --scope user ytk http://127.0.0.1:6969/mcp
 ```
 
-The tools exist only while the hub runs (`ytk ui status`). The `ytk-mcp` stdio
-entry point still works without the hub, at the cost of one model per session.
+The tools exist only while the hub runs. If they are missing from a session,
+check `ytk ui status`, restart the hub with
+`launchctl kickstart -k gui/501/com.ytk.hub`, and reconnect with `/mcp`. There
+is no per-session server to fall back to: one started per session loaded its
+own copy of the embedding model, about 2 GB each.
 
 This lets a Claude Code session search everything you have saved and write
 decisions or memories back into the vault.
