@@ -93,8 +93,10 @@ def _log_read(path: str, session: str | None = None) -> None:
 
 @_tool()
 def vault_search(query: str, n: int = 5, ctx: Context | None = None) -> str:
-    """Semantic search across all vault content (videos and memories)."""
+    """Semantic search across all vault content (videos and memories). A
+    `source:` that is a vault note is a path vault_read takes as printed."""
     from .store import search_all
+    from .vault import vault_rel
 
     results = search_all(query, n=n, actor="agent", session=_session(ctx))
     if not results:
@@ -103,15 +105,18 @@ def vault_search(query: str, n: int = 5, ctx: Context | None = None) -> str:
     lines: list[str] = []
     for r in results:
         match_pct = f"{(1 - r.distance):.0%}"
-        lines.append(f"[{r.type}] {r.title}  ({match_pct} match)\n{r.excerpt}\nsource: {r.source}")
+        lines.append(
+            f"[{r.type}] {r.title}  ({match_pct} match)\n{r.excerpt}\nsource: {vault_rel(r.source)}"
+        )
     return "\n\n".join(lines)
 
 
 @_tool()
 def vault_read(path: str, ctx: Context | None = None) -> str:
-    """Read a vault note by relative path from the vault root (e.g.
-    'projects/ytk/session-001-brief.md'). For the full vault index, read
-    'wiki/index.md'."""
+    """Read a vault note. Every vault tool takes and prints the same path
+    form: relative to the vault root, so second-brain notes start with
+    'second-brain/' (e.g. 'second-brain/projects/ytk/session-001-brief.md').
+    The full vault index is 'second-brain/wiki/index.md'."""
     from .vault import read_note
 
     _log_read(path, _session(ctx))
@@ -120,12 +125,15 @@ def vault_read(path: str, ctx: Context | None = None) -> str:
 
 @_tool()
 def vault_write(path: str, content: str) -> str:
-    """Write or overwrite a note at a vault path and index it in ChromaDB for search."""
+    """Write or overwrite a note and index it in ChromaDB for search. `path`
+    is relative to the vault root and starts with 'second-brain/'."""
     from .cache import load_index_cache, save_index_cache, update_cache_entry
     from .store import live_slice, strip_frontmatter, upsert_doc
-    from .vault import write_raw
+    from .vault import vault_rel, write_raw
 
     note_path = write_raw(path, content)
+    # The doc id and tags below are built from the path's text.
+    path = vault_rel(note_path)
     _id_match = re.search(r"^id:\s*(.+)$", content, re.MULTILINE)
     doc_id = (
         _id_match.group(1).strip()
@@ -147,7 +155,7 @@ def vault_write(path: str, content: str) -> str:
     cache = load_index_cache()
     update_cache_entry(note_path, cache)
     save_index_cache(cache)
-    return f"Written and indexed: {note_path}"
+    return f"Written and indexed: {path}"
 
 
 @_tool()
@@ -155,14 +163,17 @@ def vault_remember(text: str, tags: list[str] | None = None, update_path: str | 
     """Store arbitrary text as an atomic memory note and index it for semantic search.
 
     The result lists similar existing memories (R1/#150) — if one already covers
-    this, pass its brain-relative path as update_path to append there instead of
-    creating a near-duplicate. Nothing is ever merged or deleted automatically.
+    this, pass its path exactly as printed ('second-brain/inbox/memories/...')
+    as update_path to append there instead of creating a near-duplicate.
+    Nothing is ever merged or deleted automatically.
     """
     from .store import live_slice, similar_memories, strip_frontmatter, upsert_doc, upsert_memory
-    from .vault import append_to_note, remember
+    from .vault import BRAIN_DIR, append_to_note, remember, vault_rel
 
     if update_path:
         note_path = append_to_note(update_path, text)
+        # Keeps the fallback doc id identical to what the bare form produced.
+        update_path = vault_rel(note_path).removeprefix(BRAIN_DIR + "/")
         content = note_path.read_text(encoding="utf-8")
         _id_match = re.search(r"^id:\s*(.+)$", content, re.MULTILINE)
         doc_id = (
@@ -175,18 +186,18 @@ def vault_remember(text: str, tags: list[str] | None = None, update_path: str | 
             live_slice(strip_frontmatter(content)),
             {"doc_id": doc_id, "tags": ", ".join(tags or []), "source_path": str(note_path)},
         )
-        return f"Appended to existing memory: {note_path}"
+        return f"Appended to existing memory: {vault_rel(note_path)}"
 
     # neighbors are queried before the write so the new note can't shadow them
     neighbors = similar_memories(text, n=5)
     note_path, doc_id = remember(text, tags or [])
     upsert_memory(doc_id, text, tags or [], str(note_path))
-    out = f"Memory stored: {note_path}"
+    out = f"Memory stored: {vault_rel(note_path)}"
     close = [nb for nb in neighbors if nb.similarity >= 0.60]
     if close:
         out += "\n\nSimilar existing memories (pass update_path to append there instead):"
         for nb in close:
-            out += f"\n  {nb.similarity:.0%}  {nb.source_path}\n      {nb.excerpt[:120]}"
+            out += f"\n  {nb.similarity:.0%}  {vault_rel(nb.source_path)}\n      {nb.excerpt[:120]}"
     return out
 
 
