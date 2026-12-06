@@ -2412,6 +2412,10 @@ def ui(ctx, host: str | None, port: int | None, reload: bool):
         port=port,
         reload=reload,
         log_level="warning",
+        # Each Claude session holds a stream open to /mcp; without a bound the
+        # old process waits on them forever, keeps the hub lock, and the
+        # relaunched hub exits as a duplicate.
+        timeout_graceful_shutdown=3,
     )
 
 
