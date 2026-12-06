@@ -6,8 +6,8 @@ cd "$(dirname "$0")"
 python -m venv --system-site-packages .venv
 . .venv/bin/activate
 pip install -q -U pip
-# The image's torch stays; DINOv3 needs a recent transformers. CSD loads through OpenAI's clip package.
-pip install -q -U "transformers>=4.56" huggingface_hub accelerate timm einops pillow numpy ftfy regex
+# The image's torch stays; DINOv3 needs a recent transformers, C-RADIOv4 open_clip, CSD OpenAI's clip.
+pip install -q -U "transformers>=4.56" huggingface_hub accelerate timm einops open_clip_torch pillow numpy ftfy regex
 pip install -q --no-deps git+https://github.com/openai/CLIP.git
 
 cat > env.sh <<EOF
