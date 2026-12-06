@@ -29,7 +29,8 @@ import torch
 from PIL import Image
 
 SIGLIP = "google/siglip2-giant-opt-patch16-384"
-CSD_REPO = "yuxi-liu-wired/CSD"  # the authors' csd-vit-l.pth, mirrored from their Google Drive
+CSD_CODE = "yuxi-liu-wired/CSD"  # the authors' code; its weights match CSD_WEIGHTS bit for bit
+CSD_WEIGHTS = "tomg-group-umd/CSD-ViT-L"  # the authors' own release
 RADIO = "nvidia/C-RADIOv4-H"
 DINO = "facebook/dinov3-vit7b16-pretrain-lvd1689m"
 AREA = 512 * 512
@@ -64,17 +65,22 @@ def siglip() -> tuple[Callable[[list[Image.Image]], dict[str, np.ndarray]], int]
 
 
 def csd() -> tuple[Callable[[list[Image.Image]], dict[str, np.ndarray]], int]:
-    from huggingface_hub import snapshot_download
+    import argparse
 
-    root = snapshot_download(CSD_REPO, allow_patterns=["CSD/**", "csd-vit-l.pth"])
+    from huggingface_hub import hf_hub_download, snapshot_download
+    from numpy._core.multiarray import scalar
+
+    root = snapshot_download(CSD_CODE, allow_patterns=["CSD/**"])
     sys.path.insert(0, f"{root}/CSD")
     from CSD.model import CSD_CLIP  # pyright: ignore[reportMissingImports]
     from CSD.utils import convert_state_dict  # pyright: ignore[reportMissingImports]
 
     model = CSD_CLIP("vit_large", "default")
-    state = convert_state_dict(
-        torch.load(f"{root}/csd-vit-l.pth", map_location="cpu")["model_state_dict"]
-    )
+    # The checkpoint pickles its training args and a few numbers beside the weights: allow just those.
+    safe = [(scalar, "numpy.core.multiarray.scalar"), np.dtype, np.dtypes.Float64DType]
+    with torch.serialization.safe_globals([*safe, np.dtypes.Int64DType, argparse.Namespace]):
+        ckpt = torch.load(hf_hub_download(CSD_WEIGHTS, "pytorch_model.bin"), map_location="cpu")
+    state = convert_state_dict(ckpt["model_state_dict"])
     msg = model.load_state_dict(state, strict=False)
     # strict=False would load a half-empty model without a word.
     if msg.missing_keys:
