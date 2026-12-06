@@ -14,7 +14,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
@@ -758,6 +758,30 @@ async def artsy_put(request: Request):
         return themes.save_artsy(await request.json())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/artsy/step")
+async def artsy_step(request: Request):
+    """Save the labels, then hand back the next posts and how well the stack predicts him."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import artsy_learn, themes
+
+    body = await request.json()
+    try:
+        themes.save_artsy(body)
+        n = max(0, min(int(body.get("n") or 0), 30))
+        exclude = [str(k) for k in body.get("exclude") or []]
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    labels = themes.load_artsy()
+
+    def run() -> dict[str, Any]:
+        order = artsy_learn.stack_order(list(themes.load()["posts"]))
+        picks = artsy_learn.step(order, labels["artsy"], labels["seen"], exclude, n)
+        return {"picks": picks, "stats": artsy_learn.stats(labels["artsy"], labels["seen"])}
+
+    return await run_in_threadpool(run)
 
 
 @app.get("/api/themes/media/{key}/{name}")

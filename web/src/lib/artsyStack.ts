@@ -1,40 +1,34 @@
-import type { ArtsyData } from "../api/themes";
+import type { ArtsyData, ArtsyStats } from "../api/themes";
 
-/** A fixed shuffle: the same key always lands in the same place, so the stack survives reloads. */
-export function stackOrder(keys: string[]): string[] {
-  const h = (s: string) => {
-    let x = 2166136261;
-    for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619);
-    return x >>> 0;
-  };
-  return [...keys].sort((a, b) => h(a) - h(b) || (a < b ? -1 : 1));
+/** Flag one post artsy; its slot waits for the next pick. */
+export function flag(data: ArtsyData, key: string): ArtsyData {
+  return { ...data, artsy: [...data.artsy, key] };
 }
 
-function next(order: string[], data: ArtsyData, skip: Set<string>, n: number): string[] {
-  const done = new Set([...data.artsy, ...data.seen, ...skip]);
-  const out: string[] = [];
-  for (const k of order) {
-    if (out.length >= n) break;
-    if (!done.has(k)) out.push(k);
-  }
-  return out;
+/** Move past the page: what is left on it is marked seen. */
+export function turn(data: ArtsyData, page: string[]): ArtsyData {
+  return { ...data, seen: [...data.seen, ...page] };
 }
 
-/** The first page: `size` posts not yet flagged or seen. */
-export function firstPage(order: string[], data: ArtsyData, size: number): string[] {
-  return next(order, data, new Set(), size);
+/** Put the server's pick in the slot `key` held; no pick left shrinks the page. */
+export function refill(page: string[], key: string, pick: string | undefined): string[] {
+  return pick && !page.includes(pick)
+    ? page.map((k) => (k === key ? pick : k))
+    : page.filter((k) => k !== key);
 }
 
-/** Flag one post artsy; the next post in the stack takes its slot. */
-export function flag(order: string[], data: ArtsyData, page: string[], key: string) {
-  const nextData = { ...data, artsy: [...data.artsy, key] };
-  const [fill] = next(order, nextData, new Set(page), 1);
-  const nextPage = fill ? page.map((k) => (k === key ? fill : k)) : page.filter((k) => k !== key);
-  return { data: nextData, page: nextPage };
-}
+const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** Move past the page: what is left on it is marked seen and a fresh page comes up. */
-export function turn(order: string[], data: ArtsyData, page: string[], size: number) {
-  const nextData = { ...data, seen: [...data.seen, ...page] };
-  return { data: nextData, page: next(order, nextData, new Set(), size) };
+/** One line on how well the stack predicts him, in his words. */
+export function statsLine(s: ArtsyStats): string {
+  if (s.loading) return "loading image vectors, pages are random until then";
+  if (s.warmup > 0) return `learning starts after ${s.warmup} more artsy flags`;
+  if (s.score === null)
+    return `learning; testing itself on random posts, ${s.tested} so far`;
+  const best = s.spaces[0];
+  return (
+    `picks your artsy one over a passed one ${pct(s.score)} of the time (chance 50%), ` +
+    `on ${s.tested} posts it had not learned from` +
+    (best ? ` · sharpest eye: ${best.name} ${pct(best.score)}` : "")
+  );
 }

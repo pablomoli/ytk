@@ -1,32 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { firstPage, flag, stackOrder, turn } from "./artsyStack";
+import type { ArtsyStats } from "../api/themes";
+import { flag, refill, statsLine, turn } from "./artsyStack";
 
-const order = ["a", "b", "c", "d", "e", "f"];
 const empty = { artsy: [], seen: [] };
+const stats = (over: Partial<ArtsyStats>): ArtsyStats => ({
+  flags: 0,
+  seen: 0,
+  warmup: 0,
+  loading: false,
+  tested: 0,
+  tested_flags: 0,
+  score: null,
+  spaces: [],
+  ...over,
+});
 
 describe("artsy stack", () => {
-  it("orders the same way every time, whatever the input order", () => {
-    expect(stackOrder(["x1", "x2", "x3"])).toEqual(stackOrder(["x3", "x1", "x2"]));
+  it("a flag adds to artsy and turning the page marks the rest seen", () => {
+    expect(flag(empty, "a").artsy).toEqual(["a"]);
+    expect(turn({ artsy: ["b"], seen: [] }, ["a", "c"]).seen).toEqual(["a", "c"]);
   });
 
-  it("skips flagged and seen posts", () => {
-    expect(firstPage(order, { artsy: ["a"], seen: ["b"] }, 2)).toEqual(["c", "d"]);
+  it("a pick fills the flagged post's slot", () => {
+    expect(refill(["a", "b", "c"], "b", "d")).toEqual(["a", "d", "c"]);
   });
 
-  it("a flagged post leaves and the next fills its slot", () => {
-    const r = flag(order, empty, ["a", "b", "c"], "b");
-    expect(r.data.artsy).toEqual(["b"]);
-    expect(r.page).toEqual(["a", "d", "c"]);
+  it("no pick, or one already on the page, shrinks the page", () => {
+    expect(refill(["a", "b"], "a", undefined)).toEqual(["b"]);
+    expect(refill(["a", "b"], "a", "b")).toEqual(["b"]);
   });
 
-  it("an empty stack shrinks the page instead of repeating a post", () => {
-    const r = flag(["a", "b"], empty, ["a", "b"], "a");
-    expect(r.page).toEqual(["b"]);
-  });
-
-  it("turning the page marks the rest seen", () => {
-    const r = turn(order, { artsy: ["b"], seen: [] }, ["a", "c"], 2);
-    expect(r.data.seen).toEqual(["a", "c"]);
-    expect(r.page).toEqual(["d", "e"]);
+  it("says where learning stands", () => {
+    expect(statsLine(stats({ warmup: 12 }))).toContain("12 more artsy flags");
+    expect(statsLine(stats({ tested: 7 }))).toContain("7 so far");
+    expect(
+      statsLine(stats({ score: 0.71, tested: 140, spaces: [{ name: "DINOv3", score: 0.74 }] })),
+    ).toBe(
+      "picks your artsy one over a passed one 71% of the time (chance 50%), on 140 posts it had not learned from · sharpest eye: DINOv3 74%",
+    );
   });
 });

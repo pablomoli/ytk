@@ -61,9 +61,18 @@ export function useArtsy() {
   });
 }
 
-export function useSaveArtsy() {
-  return useMutation({
-    mutationFn: (data: ArtsyData) =>
-      apiSend<{ artsy: number; seen: number }>("/api/artsy", "PUT", data),
-  });
-}
+export type ArtsyStats = {
+  flags: number;
+  seen: number;
+  warmup: number;
+  loading: boolean;
+  tested: number;
+  tested_flags: number;
+  score: number | null;
+  spaces: { name: string; score: number }[];
+};
+
+export type ArtsyStep = { picks: string[]; stats: ArtsyStats };
+
+export const artsyStep = (data: ArtsyData, exclude: string[], n: number) =>
+  apiSend<ArtsyStep>("/api/artsy/step", "POST", { ...data, exclude, n });
