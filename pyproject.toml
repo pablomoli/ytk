@@ -157,3 +157,12 @@ addopts = "-m 'not eval' --timeout=60 --timeout-method=signal"
 markers = [
     "eval: live retrieval regression gate (real store + encoder)",
 ]
+# Warnings raised inside libraries the graph tests import, each matched to
+# its package so a warning from ytk's own code still shows. A SyntaxWarning's
+# "module" is the path of the file being compiled.
+filterwarnings = [
+    "ignore:invalid escape sequence:SyntaxWarning:.*site-packages/(graspologic|hyppo)/.*",
+    "ignore:Please import `random` from the `scipy.sparse` namespace:DeprecationWarning:hyppo\\..*",
+    "ignore:Tensorflow not installed:ImportWarning:umap",
+    "ignore:The keyword argument 'nopython=False' was supplied:Warning:numba\\..*",
+]
