@@ -8,8 +8,14 @@ disagree, the guide wins.
 ## 1. The vault structure contract
 
 Vault root: `$OBSIDIAN_VAULT_PATH` (iCloud Obsidian vault). All ytk content
-lives under `second-brain/`. Every `vault_write`/`vault_read` path is
-**relative to the vault root and must start with `second-brain/`**.
+lives under `second-brain/`. **Every vault tool takes and prints one path
+form: relative to the vault root, starting with `second-brain/`.** That
+covers `vault_read`, `vault_write`, `vault_remember`'s `update_path`, and the
+paths the tools print back (`source:` lines in search results, "Memory
+stored", the similar-memories list), so a printed path can be passed to any
+tool unchanged. A path without the prefix is not guessed at: the vault root
+has its own `me/` and `projects/`, so `vault_read` fails and names the
+`second-brain/` path it found instead.
 
 | Path | What goes there | What NEVER goes there |
 |---|---|---|

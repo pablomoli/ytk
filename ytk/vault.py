@@ -68,11 +68,43 @@ def stale_memories(mem_dir: Path, days: int, now: datetime | None = None) -> lis
     return [p for d, p in sorted(dated) if d < cutoff]
 
 
+BRAIN_DIR = "second-brain"
+
+
+def vault_rel(path: str | Path) -> str:
+    """The one path form the vault tools speak: relative to the vault root,
+    so brain notes start with `second-brain/`. Anything that is not a file
+    inside the vault (a URL, an empty source) comes back unchanged."""
+    text = str(path)
+    if not text.startswith("/"):
+        return text
+    try:
+        return Path(text).resolve().relative_to(_get_vault_path().resolve()).as_posix()
+    except (ValueError, OSError):
+        return text
+
+
+def _vault_file(path: str) -> Path:
+    """A vault-root-relative path, or an absolute one inside the vault (the
+    form older index rows carry), as a checked filesystem path."""
+    vault = _get_vault_path()
+    target = (Path(path) if path.startswith("/") else vault / path).resolve()
+    if not target.is_relative_to(vault.resolve()):
+        raise ValueError(f"Path escapes vault root: {path}")
+    return target
+
+
 def append_to_note(rel_path: str, text: str) -> Path:
     """Append a dated update section to an existing vault note — R1's
-    update-instead-of-duplicate path. Never rewrites existing content."""
+    update-instead-of-duplicate path. Never rewrites existing content.
+
+    Takes the vault-root-relative form (`second-brain/inbox/...`); the bare
+    `inbox/...` form this function used to require still resolves."""
     brain = _get_brain_path()
-    path = (brain / rel_path).resolve()
+    if rel_path.startswith("/"):
+        path = Path(rel_path).resolve()
+    else:
+        path = (brain / rel_path.removeprefix(BRAIN_DIR + "/")).resolve()
     if not path.is_relative_to(brain.resolve()):
         raise ValueError(f"Path escapes brain root: {rel_path}")
     if not path.exists():
@@ -292,12 +324,14 @@ def _update_index(vault_path: Path, video_id: str, title: str, date: str) -> Non
 
 def read_note(rel_path: str) -> str:
     """Read any vault note by relative path from vault root."""
-    vault_path = _get_vault_path()
-    note_path = (vault_path / rel_path).resolve()
-    if not note_path.is_relative_to(vault_path.resolve()):
-        raise ValueError(f"Path escapes vault root: {rel_path}")
+    note_path = _vault_file(rel_path)
     if not note_path.exists():
-        raise FileNotFoundError(f"Note not found: {rel_path}")
+        hint = ""
+        # The vault root has its own me/ and projects/, so a missing prefix is
+        # reported, never guessed.
+        if not rel_path.startswith("/") and (_get_brain_path() / rel_path).exists():
+            hint = f". Paths start at the vault root: did you mean {BRAIN_DIR}/{rel_path}?"
+        raise FileNotFoundError(f"Note not found: {rel_path}{hint}")
     return note_path.read_text(encoding="utf-8")
 
 
@@ -311,10 +345,7 @@ def list_index() -> str:
 
 def write_raw(rel_path: str, content: str) -> Path:
     """Write or overwrite any note at rel_path (relative to vault root)."""
-    vault_path = _get_vault_path()
-    note_path = (vault_path / rel_path).resolve()
-    if not note_path.is_relative_to(vault_path.resolve()):
-        raise ValueError(f"Path escapes vault root: {rel_path}")
+    note_path = _vault_file(rel_path)
     note_path.parent.mkdir(parents=True, exist_ok=True)
     note_path.write_text(content, encoding="utf-8")
     return note_path
