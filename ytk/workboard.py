@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -167,11 +169,23 @@ class WorkboardSnapshot:
     ghosts: tuple[WorkItem, ...] = ()
 
 
+def _gh() -> str:
+    # launchd gives the hub PATH=/usr/bin:/bin:/usr/sbin:/sbin, which has no
+    # homebrew, and the board tools run inside the hub (#224).
+    found = shutil.which("gh")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
+        if os.path.isfile(candidate):
+            return candidate
+    return "gh"
+
+
 def run_gh(args: list[str]) -> str:
     """Run an authenticated GitHub CLI command and return stdout."""
     try:
         result = subprocess.run(
-            ["gh", *args],
+            [_gh(), *args],
             check=False,
             capture_output=True,
             text=True,

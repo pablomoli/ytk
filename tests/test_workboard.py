@@ -245,6 +245,21 @@ def test_run_gh_surfaces_cli_failure(monkeypatch):
         workboard.run_gh(["project", "item-list", "3"])
 
 
+def test_run_gh_finds_homebrew_gh_without_path(monkeypatch):
+    seen: list[list[str]] = []
+
+    def run(cmd, **kwargs):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(workboard.shutil, "which", lambda name: None)
+    monkeypatch.setattr(workboard.os.path, "isfile", lambda p: p == "/opt/homebrew/bin/gh")
+    monkeypatch.setattr(workboard.subprocess, "run", run)
+
+    assert workboard.run_gh(["issue", "list"]) == "ok"
+    assert seen == [["/opt/homebrew/bin/gh", "issue", "list"]]
+
+
 def _board_fixture(items, issues):
     """Stub gh for snapshot() + audit(): both issue-list shapes, plus mutations."""
     mutations: list[list[str]] = []
