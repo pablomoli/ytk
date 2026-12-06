@@ -611,7 +611,7 @@ def test_mcp_fetch_url_returns_text_and_the_sheet():
 
     with _youtube_net(_info()):
         result = asyncio.run(mcp_server.app.call_tool("fetch_url", {"url": YT}))
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image"]
     assert content[0].text.startswith("# Simulating Galaxies")
 
@@ -626,7 +626,7 @@ def test_mcp_fetch_frames_returns_a_span_sheet():
         result = asyncio.run(
             mcp_server.app.call_tool("fetch_frames", {"url": YT, "start": 0, "end": 20})
         )
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image"]
 
 
@@ -924,5 +924,5 @@ def test_mcp_fetch_url_shows_slides_at_full_size():
 
     with _carousel_net([_entry(1), _entry(2)]):
         result = asyncio.run(mcp_server.app.call_tool("fetch_url", {"url": POST}))
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image", "image"]

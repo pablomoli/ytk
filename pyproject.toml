@@ -16,7 +16,7 @@ dependencies = [
     "google-auth-oauthlib>=1.0",
     "chromadb==1.5.9",
     "sentence-transformers>=3.0",
-    "mcp>=1.0",
+    "mcp>=2,<3",
     "trafilatura>=1.6",
     "faster-whisper>=1.0",
     "av<19",  # faster-whisper 1.2 passes metadata_errors to av.open; PyAV 19 removed it

@@ -28,7 +28,32 @@ def distill(state: str, hot: str, budget: int = BUDGET) -> str:
     return "\n\n".join(parts)[:budget]
 
 
+def hub_notice(host: str, port: int, timeout: float = 0.5) -> str:
+    """The vault tools are served by the hub (#224); with it down they are
+    absent from the session, so the restart command has to arrive here."""
+    import socket
+
+    try:
+        socket.create_connection((host, port), timeout=timeout).close()
+    except OSError:
+        return (
+            f"# ytk hub is not answering at {host}:{port}: the vault, fetch and work "
+            "tools are unavailable.\nCheck `ytk ui status`, restart with "
+            "`launchctl kickstart -k gui/501/com.ytk.hub`, then reconnect with /mcp."
+        )
+    return ""
+
+
 def main() -> None:
+    try:
+        from ytk.config import load_config
+
+        hub = load_config().hub
+        notice = hub_notice(hub.host, hub.port)
+        if notice:
+            print(notice)
+    except Exception:
+        pass
     try:
         from ytk.vault import _get_brain_path, read_atom
 

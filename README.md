@@ -152,17 +152,17 @@ package reinstalls because it keys on the app's launcher stub.
 
 ## Claude Code integration
 
-`ytk` ships an MCP server through the `ytk-mcp` entry point. It exposes tools
-for vault reads, writes, semantic search, remembering facts, reindexing, and
-visual similarity.
+The hub serves ytk's MCP tools at `/mcp`: vault reads, writes, semantic
+search, remembering facts, reindexing, fetching a URL's content, and the
+curator and work-board verbs. Every Claude session connects to that one
+process, so the embedding model is loaded once however many sessions are open.
 
 ```bash
-# with the CLI installed globally
-claude mcp add --scope user ytk -- ytk-mcp
-
-# or from a checkout
-claude mcp add --scope user ytk -- uv run --directory /path/to/ytk ytk-mcp
+claude mcp add --transport http --scope user ytk http://127.0.0.1:6969/mcp
 ```
+
+The tools exist only while the hub runs (`ytk ui status`). The `ytk-mcp` stdio
+entry point still works without the hub, at the cost of one model per session.
 
 This lets a Claude Code session search everything you have saved and write
 decisions or memories back into the vault.
