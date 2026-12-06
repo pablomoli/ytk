@@ -1,6 +1,7 @@
 """Image views of every saved post, GPU side: each frame and slide through several encoders.
 
     python frame_views_gpu.py [--root /workspace/content] [--models siglip2,csd,radio,dinov3]
+    python frame_views_gpu.py --texts prompts.json     # SigLIP 2 text vectors, for naming frames
 
 Inputs per item, pushed by frame_views.py: frames/f-*.jpg and slide-*.webp. Writes
 items/<key>/views/<model>.npz with one row per image (float16) and the image names,
@@ -207,11 +208,37 @@ def encode(name: str, items: list[Path]) -> None:
     torch.cuda.empty_cache()
 
 
+def texts(root: Path, prompts: Path) -> None:
+    """SigLIP 2 text vectors for the prompts, plus the scale and bias that turn a cosine into a probability."""
+    from transformers import AutoModel, AutoProcessor
+
+    words = json.loads(prompts.read_text())
+    proc = AutoProcessor.from_pretrained(SIGLIP)
+    model = AutoModel.from_pretrained(SIGLIP, dtype=torch.float16).to("cuda").eval()
+    # SigLIP was trained on padded 64-token text; anything else shifts the vectors.
+    tok = proc(text=words, padding="max_length", max_length=64, return_tensors="pt").to("cuda")
+    with torch.inference_mode():
+        f = model.get_text_features(**tok)
+        f = getattr(f, "pooler_output", f)
+    np.savez(
+        root / "siglip2_texts.npz",
+        prompts=np.array(words),
+        text=torch.nn.functional.normalize(f.float(), dim=-1).cpu().numpy(),
+        scale=model.logit_scale.exp().float().item(),
+        bias=model.logit_bias.float().item(),
+    )
+    print(f"texts: {len(words)} prompts", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/workspace/content")
     ap.add_argument("--models", default="siglip2,csd,radio,dinov3")
+    ap.add_argument("--texts", help="a JSON list of prompts: write their SigLIP 2 vectors and stop")
     a = ap.parse_args()
+    if a.texts:
+        texts(Path(a.root), Path(a.texts))
+        return 0
     items = sorted(d for d in Path(a.root, "items").iterdir() if d.is_dir() and images(d))
     print(f"{len(items)} items, {sum(len(images(d)) for d in items)} images", flush=True)
     for name in a.models.split(","):
