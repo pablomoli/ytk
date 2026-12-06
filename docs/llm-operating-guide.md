@@ -15,7 +15,8 @@ paths the tools print back (`source:` lines in search results, "Memory
 stored", the similar-memories list), so a printed path can be passed to any
 tool unchanged. A path without the prefix is not guessed at: the vault root
 has its own `me/` and `projects/`, so `vault_read` fails and names the
-`second-brain/` path it found instead.
+`second-brain/` path it found instead. `vault_write` refuses any path outside
+`second-brain/`: the rest of the vault is hand-written notes.
 
 | Path | What goes there | What NEVER goes there |
 |---|---|---|

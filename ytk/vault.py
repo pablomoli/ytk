@@ -344,8 +344,14 @@ def list_index() -> str:
 
 
 def write_raw(rel_path: str, content: str) -> Path:
-    """Write or overwrite any note at rel_path (relative to vault root)."""
+    """Write or overwrite a note at rel_path (relative to vault root). Only
+    second-brain is writable: the rest of the vault is the owner's own notes."""
     note_path = _vault_file(rel_path)
+    if not note_path.is_relative_to(_get_brain_path().resolve()):
+        raise ValueError(
+            f"Refusing to write outside {BRAIN_DIR}/: {rel_path}. "
+            f"Paths start at the vault root, e.g. {BRAIN_DIR}/projects/..."
+        )
     note_path.parent.mkdir(parents=True, exist_ok=True)
     note_path.write_text(content, encoding="utf-8")
     return note_path
