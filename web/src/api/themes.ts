@@ -66,6 +66,7 @@ export type ArtsyStats = {
   seen: number;
   warmup: number;
   loading: boolean;
+  fit: { round: number; artsy: number; seen: number; seconds: number; at: string } | null;
   tested: number;
   tested_flags: number;
   score: number | null;

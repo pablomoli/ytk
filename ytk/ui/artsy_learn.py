@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import random
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +46,7 @@ class Views:
 _lock = threading.Lock()
 _views: Views | None = None
 _building = False
+_fit: dict[str, Any] = {"round": 0}  # the last retrain, shown on the page
 
 
 def _unit(x: Floats) -> Floats:
@@ -119,6 +121,8 @@ def reset() -> None:
     global _views, _building
     with _lock:
         _views, _building = None, False
+        _fit.clear()
+        _fit["round"] = 0
 
 
 def scores(v: Views, artsy: list[str], seen: list[str]) -> dict[str, Floats] | None:
@@ -181,7 +185,16 @@ def step(
     rng = rng or random.Random()
     done = set(artsy) | set(seen) | set(exclude)
     v = views(root)
+    t0 = time.perf_counter()
     s = scores(v, artsy, seen) if v is not None else None
+    if s is not None:
+        _fit.update(
+            round=_fit["round"] + 1,
+            artsy=len(artsy),
+            seen=len(seen),
+            seconds=round(time.perf_counter() - t0, 2),
+            at=datetime.now(UTC).isoformat(timespec="seconds"),
+        )
     index = v.index() if v is not None else {}
     cand = [k for k in index if k not in done]
     rows = np.array([index[k] for k in cand], dtype=int)
@@ -247,6 +260,7 @@ def stats(artsy: list[str], seen: list[str], root: Path = CONTENT) -> dict[str, 
         "seen": len(seen),
         "warmup": max(0, WARMUP - len(artsy)),
         "loading": views(root) is None,
+        "fit": dict(_fit) if _fit["round"] else None,
         "tested": len(tested),
         "tested_flags": len(pos),
         "score": score,

@@ -6,7 +6,7 @@ import { artsyStep, useArtsy, useThemes } from "../api/themes";
 import { PostMedia } from "../components/PostMedia";
 import { HubControls } from "../components/HubControls";
 import { Button } from "../components/ui/button";
-import { flag, refill, statsLine, turn } from "../lib/artsyStack";
+import { fitLine, flag, refill, statsLine, turn } from "../lib/artsyStack";
 import "../styles.css";
 
 export const Route = createFileRoute("/artsy")({ component: ArtsyPage });
@@ -24,6 +24,8 @@ function ArtsyPage() {
   const [stats, setStats] = useState<ArtsyStats | null>(null);
   const [live, setLive] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [flash, setFlash] = useState(false);
+  const round = stats?.fit?.round ?? 0;
   // The server is asked one step at a time, each with the labels as they stand then.
   const current = useRef<Snapshot | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -84,6 +86,14 @@ function ArtsyPage() {
     ask(0, (_, after) => after.page);
   };
 
+  // A new model landed: light the line for a moment.
+  useEffect(() => {
+    if (!round) return;
+    setFlash(true);
+    const t = window.setTimeout(() => setFlash(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [round]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -117,6 +127,18 @@ function ArtsyPage() {
           {notice ? ` · ${notice}` : ""}
         </span>
         {stats ? <span className="text-sm text-ink2">{statsLine(stats)}</span> : null}
+        {stats?.fit ? (
+          <span
+            aria-live="polite"
+            className={`flex items-center gap-1.5 text-sm transition-colors duration-700 ${flash ? "text-live" : "text-mute"}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-block size-2 rounded-full transition-all duration-700 ${flash ? "scale-150 bg-live" : "bg-line"}`}
+            />
+            {fitLine(stats)}
+          </span>
+        ) : null}
       </HubControls>
       <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-6">
         <div>

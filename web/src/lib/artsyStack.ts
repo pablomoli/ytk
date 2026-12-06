@@ -32,3 +32,10 @@ export function statsLine(s: ArtsyStats): string {
     (best ? ` · sharpest eye: ${best.name} ${pct(best.score)}` : "")
   );
 }
+
+/** What the last retrain learned from, or nothing before the first one. */
+export function fitLine(s: ArtsyStats): string {
+  if (!s.fit) return "";
+  const f = s.fit;
+  return `retrain ${f.round}: learned from ${f.artsy} artsy and ${f.seen} seen in ${f.seconds} s`;
+}

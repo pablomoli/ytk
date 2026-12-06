@@ -88,3 +88,14 @@ def test_score_counts_only_random_picks_and_names_the_space_that_sees_it(root):
 def test_auc_orders_pairs_and_counts_ties_half():
     assert al._auc([0.9, 0.8], [0.1, 0.2]) == 1.0
     assert al._auc([0.5], [0.5]) == 0.5
+
+
+def test_a_retrain_is_reported_with_its_round_and_labels(root):
+    al.views(root, wait=True)
+    order = keys(200)
+    assert al.stats([], [], root)["fit"] is None
+    artsy, seen = keys(40), keys(200)[100:140]
+    al.step(order, artsy, seen, [], 1, root, random.Random(4))
+    al.step(order, artsy, seen, [], 1, root, random.Random(5))
+    fit = al.stats(artsy, seen, root)["fit"]
+    assert fit["round"] == 2 and fit["artsy"] == 40 and fit["seen"] == 40

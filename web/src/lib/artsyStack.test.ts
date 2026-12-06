@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArtsyStats } from "../api/themes";
-import { flag, refill, statsLine, turn } from "./artsyStack";
+import { fitLine, flag, refill, statsLine, turn } from "./artsyStack";
 
 const empty = { artsy: [], seen: [] };
 const stats = (over: Partial<ArtsyStats>): ArtsyStats => ({
@@ -8,6 +8,7 @@ const stats = (over: Partial<ArtsyStats>): ArtsyStats => ({
   seen: 0,
   warmup: 0,
   loading: false,
+  fit: null,
   tested: 0,
   tested_flags: 0,
   score: null,
@@ -38,5 +39,12 @@ describe("artsy stack", () => {
     ).toBe(
       "picks your artsy one over a passed one 71% of the time (chance 50%), on 140 posts it had not learned from · sharpest eye: DINOv3 74%",
     );
+  });
+
+  it("names the last retrain, and nothing before the first", () => {
+    expect(fitLine(stats({}))).toBe("");
+    expect(
+      fitLine(stats({ fit: { round: 12, artsy: 34, seen: 210, seconds: 0.15, at: "" } })),
+    ).toBe("retrain 12: learned from 34 artsy and 210 seen in 0.15 s");
   });
 });
