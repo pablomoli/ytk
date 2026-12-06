@@ -56,6 +56,7 @@ Never leave anything uncommitted in this repo. Before ending a session, the work
 | 12 | done | Brain map — `scripts/build_map.py` (UMAP of all text embeddings, fitted params, theme-painted) + hub `/map` canvas page |
 | 13 | done | Packet page (#213) — `/packet` track (rose, field, waves) + `/packet/<id>` page; `station_at` reconstruction in `ytk/headless.py`; answering through the outbox path |
 | 14 | done | Fetch layer — `fetch_url` / `fetch_frames` MCP tools + `ytk add` show a URL's transcript, caption and contact sheet in seconds, no model calls; the curator adopts the cache. Plan for layer two: `docs/design/ingestion/README.md` |
+| 15 | done | MCP from the hub (#224) — the tools are served at `:6969/mcp` over streamable HTTP, one embedding model for every session; a tool change needs reinstall + hub restart; `ytk-mcp` stdio remains as a fallback |
 
 ## Project Structure
 

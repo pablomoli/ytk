@@ -65,7 +65,7 @@ def definition_costs() -> dict[str, int]:
     tools = asyncio.run(mcp_server.app.list_tools())
     out = {}
     for t in tools:
-        blob = t.name + (t.description or "") + json.dumps(t.inputSchema or {})
+        blob = t.name + (t.description or "") + json.dumps(t.input_schema or {})
         out[t.name] = round(len(blob) / 4)
     return out
 

@@ -13,22 +13,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Context, Image, MCPServer
 
 load_dotenv(Path.home() / ".ytk" / ".env")
 load_dotenv()
 
-app = FastMCP("ytk")
+app = MCPServer("ytk")
 
-# #96: one MCP server process serves one Claude session (stdio transport), so a
-# per-process id is the session id — it makes the agent actor split exact where
-# section 39 had to correlate timestamps against claude-mem windows.
+# Fallback session id for the stdio entry point, where one process is one
+# Claude session. Over HTTP the hub serves every session; see _session.
 _SESSION_ID = uuid.uuid4().hex[:12]
 
 _READ_LOG = Path.home() / ".ytk" / "logs" / "vault_read.jsonl"
 
 
-def _log_read(path: str) -> None:
+def _session(ctx: Context | None) -> str:
+    """The calling Claude session (#96 actor split). Over HTTP every session
+    shares this process, so the id is the connection's, not the process's."""
+    headers = ctx.headers if ctx is not None else None
+    sid = headers.get("mcp-session-id") if headers else None
+    return sid[:12] if sid else _SESSION_ID
+
+
+def _log_read(path: str, session: str | None = None) -> None:
     """Append one vault_read event. The agent's dominant access path was
     entirely unlogged (#96 section 40: 153 notes visible only via claude-mem
     exhaust). Instrumentation only — a failure must never break a read."""
@@ -44,7 +51,7 @@ def _log_read(path: str) -> None:
                         "ts": datetime.now(UTC).isoformat(timespec="seconds"),
                         "path": path,
                         "actor": "agent",
-                        "session": _SESSION_ID,
+                        "session": session or _SESSION_ID,
                     }
                 )
                 + "\n"
@@ -54,11 +61,11 @@ def _log_read(path: str) -> None:
 
 
 @app.tool()
-def vault_search(query: str, n: int = 5) -> str:
+def vault_search(query: str, n: int = 5, ctx: Context | None = None) -> str:
     """Semantic search across all vault content (videos and memories)."""
     from .store import search_all
 
-    results = search_all(query, n=n, actor="agent", session=_SESSION_ID)
+    results = search_all(query, n=n, actor="agent", session=_session(ctx))
     if not results:
         return "No results found."
 
@@ -70,13 +77,13 @@ def vault_search(query: str, n: int = 5) -> str:
 
 
 @app.tool()
-def vault_read(path: str) -> str:
+def vault_read(path: str, ctx: Context | None = None) -> str:
     """Read a vault note by relative path from the vault root (e.g.
     'projects/ytk/session-001-brief.md'). For the full vault index, read
     'wiki/index.md'."""
     from .vault import read_note
 
-    _log_read(path)
+    _log_read(path, _session(ctx))
     return read_note(path)
 
 
@@ -168,8 +175,8 @@ def vault_reindex(force: bool = False) -> str:
     `ytk reindex` CLI. Set force=True to bypass the hash cache."""
     from .vault import reindex_vault_report
 
-    # Each embed runs on the GPU inside this stdio process and blocks every
-    # other tool call until it returns; 20 notes is well under a minute.
+    # The embeds share the hub's one model with every other caller; 20 notes
+    # is well under a minute.
     report = reindex_vault_report(force=force, limit=20)
     out = report.summary()
     if report.deferred:
@@ -178,12 +185,12 @@ def vault_reindex(force: bool = False) -> str:
 
 
 @app.tool()
-def vault_search_index(query: str, n: int = 10) -> str:
+def vault_search_index(query: str, n: int = 10, ctx: Context | None = None) -> str:
     """Index-only semantic search: match%, type, doc id, capture date — no
     excerpts. Fetch full text for chosen ids with vault_fetch (E2/#149)."""
     from .store import memory_captured_at, search_all
 
-    results = search_all(query, n=n, actor="agent", session=_SESSION_ID)
+    results = search_all(query, n=n, actor="agent", session=_session(ctx))
     if not results:
         return "No results found."
     return "\n".join(

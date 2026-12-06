@@ -46,7 +46,10 @@ async def _lifespan(app: FastAPI):
     # The curator loop (#197 P5): single writer, hosted here behind the
     # hub singleton lock (#38).
     hub.start_loop()
-    yield
+    # A mounted route never runs its own lifespan; without this every /mcp
+    # request fails with "Task group is not initialized".
+    async with _mcp_sessions.run():
+        yield
     hub.stop_loop()
 
 
@@ -57,6 +60,16 @@ from datetime import UTC, datetime
 from fastapi.staticfiles import StaticFiles
 
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+# The MCP tools, served from this process so every Claude session shares its
+# one embedding model (#224). Registered before the page fallback, which
+# would otherwise swallow /mcp. No idle timeout: a session sits for hours.
+from ytk.mcp_server import app as _mcp
+
+app.router.routes.extend(_mcp.streamable_http_app(session_idle_timeout=None).routes)
+# Each streamable_http_app() call makes a new manager; hold the one these
+# routes use.
+_mcp_sessions = _mcp.session_manager
 
 
 # ---------------------------------------------------------------------------
