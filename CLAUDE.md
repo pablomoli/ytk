@@ -2,7 +2,10 @@
 
 ## Session start (do this first)
 
-The ytk MCP server is registered globally. At the start of every session:
+The ytk MCP tools are registered globally and served by the hub at
+`http://127.0.0.1:6969/mcp`. If they are missing, the hub is down: `ytk ui status`,
+then `launchctl kickstart -k gui/501/com.ytk.hub`, then `/mcp` to reconnect.
+At the start of every session:
 
 1. Call `vault_read("second-brain/wiki/hot.md")` — latest project state and commands
 2. Call `vault_read("second-brain/wiki/index.md")` — full vault index
@@ -56,7 +59,7 @@ Never leave anything uncommitted in this repo. Before ending a session, the work
 | 12 | done | Brain map — `scripts/build_map.py` (UMAP of all text embeddings, fitted params, theme-painted) + hub `/map` canvas page |
 | 13 | done | Packet page (#213) — `/packet` track (rose, field, waves) + `/packet/<id>` page; `station_at` reconstruction in `ytk/headless.py`; answering through the outbox path |
 | 14 | done | Fetch layer — `fetch_url` / `fetch_frames` MCP tools + `ytk add` show a URL's transcript, caption and contact sheet in seconds, no model calls; the curator adopts the cache. Plan for layer two: `docs/design/ingestion/README.md` |
-| 15 | done | MCP from the hub (#224) — the tools are served at `:6969/mcp` over streamable HTTP, one embedding model for every session; a tool change needs reinstall + hub restart; `ytk-mcp` stdio remains as a fallback |
+| 15 | done | MCP from the hub (#224) — the tools are served at `:6969/mcp` over streamable HTTP, one embedding model for every session; a tool change needs reinstall + hub restart; there is no per-session server |
 
 ## Project Structure
 
@@ -91,6 +94,8 @@ ytk/
     view.py            — the evidence packet (#212): one view per bundle, hashed, both readers get the same bytes
     attempt.py         — one round's record: findings in, draft out, verdict out
     writer_rules.py    — house rules in the writer's instructions + the lint the curator runs before the grade
+    mcp_server.py      — the MCP tools; the hub mounts them at /mcp (ui/server.py), no entry point of its own.
+                         Runs under launchd's bare PATH: resolve homebrew binaries, never call them by bare name
     headless.py        — `ytk item / ask / view / grade` and the MCP wrappers, no logic in the wrappers
                          also `station_at`, `track`, `packet`: where a packet is at any instant, served at /api/packet (#213)
     books_match.py     — stdlib epub fuzzy text-position matcher (audiobook tracker)

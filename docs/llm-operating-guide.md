@@ -26,6 +26,19 @@ asking for one.
 
 ## 2. Which MCP tool for which job
 
+The tools are served by the hub (`http://127.0.0.1:6969/mcp`), one process
+for every session. Three consequences:
+
+- **Tools missing from a session means the hub is down.** `ytk ui status`,
+  then `launchctl kickstart -k gui/501/com.ytk.hub`, then `/mcp` to
+  reconnect. A hub restart drops the tools for a few seconds; the session
+  reconnects on its next call.
+- **A tool change is not live until the hub runs it.** Editing
+  `ytk/mcp_server.py` needs `./scripts/post-merge-reinstall.sh` (reinstall
+  plus hub restart).
+- **A failed tool returns its reason** (`FileNotFoundError: Note not found:
+  ...`); the traceback is in `~/.ytk/logs/hub.log`.
+
 | Job | Tool | Not |
 |---|---|---|
 | Load context at session start | `vault_read` on hot.md, index.md, memory MOC | Globbing the vault filesystem |

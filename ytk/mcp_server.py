@@ -1,7 +1,8 @@
 # pyright: basic
 # Not strict-clean yet (#122). Delete these two lines once the module
 # passes strict — the list of files carrying them only shrinks.
-"""ytk MCP server for Codex and Claude Code sessions."""
+"""ytk's MCP tools. The hub mounts `app` at /mcp (ytk/ui/server.py); there is
+no entry point here, so no session can start a private copy of the model."""
 
 from __future__ import annotations
 
@@ -47,8 +48,8 @@ def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     return register
 
 
-# Fallback session id for the stdio entry point, where one process is one
-# Claude session. Over HTTP the hub serves every session; see _session.
+# Session id for calls made outside an MCP request (tests, direct call_tool).
+# A request's id comes from its connection; see _session.
 _SESSION_ID = uuid.uuid4().hex[:12]
 
 _READ_LOG = Path.home() / ".ytk" / "logs" / "vault_read.jsonl"
@@ -318,10 +319,6 @@ def work_set_fields(
         f"#{updated.number}: kind={updated.kind or '-'} priority={updated.priority or '-'} "
         f"area={updated.area or '-'} stage={updated.stage or '-'} order={updated.order:g}"
     )
-
-
-def main() -> None:
-    app.run()
 
 
 # --- headless verbs (#212): wrappers only, the logic is ytk/headless.py ----
