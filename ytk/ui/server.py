@@ -43,6 +43,10 @@ async def _lifespan(app: FastAPI):
     hub.probe_capture_health()
     hub.start_imessage_watcher()
     hub.warm_search()
+    # the field's first word and first reading otherwise wait 10 to 25 s after a restart
+    from ytk.ui import words
+
+    words.warm()
     # The curator loop (#197 P5): single writer, hosted here behind the
     # hub singleton lock (#38).
     hub.start_loop()
@@ -941,6 +945,22 @@ def field_atlas():
     if not f.is_file():
         raise HTTPException(status_code=404, detail="not baked")
     return FileResponse(f)
+
+
+@app.get("/api/field/tile/{key}.jpg")
+def field_tile(key: str):
+    """One post up close: its cover on the left half, its depth on the right."""
+    import re
+
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "tiles" / f"{key}.jpg"
+    if not re.fullmatch(r"[0-9a-f]{12}", key) or not f.is_file():
+        raise HTTPException(status_code=404, detail="no tile")
+    # a tile only changes with a bake: let the browser keep it for the day
+    return FileResponse(f, headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/api/words/{slug}/readback")

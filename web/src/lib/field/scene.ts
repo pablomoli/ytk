@@ -2,11 +2,15 @@ import {
   BufferAttribute,
   CanvasTexture,
   DataTexture,
+  DoubleSide,
+  DynamicDrawUsage,
   FloatType,
   GLSL3,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
   NearestFilter,
   NoColorSpace,
   PerspectiveCamera,
@@ -15,6 +19,7 @@ import {
   RGBAFormat,
   Scene,
   Texture,
+  Vector2,
   Vector3,
   VideoTexture,
   WebGLRenderer,
@@ -34,7 +39,10 @@ const FOV = 45;
 // posts big on screen are redrawn from their real covers with more points
 const SHARP_GRID: [number, number] = [56, 100];
 const SHARP_SLOTS: [number, number] = [10, 6];
-const SHARP_CELL: [number, number] = [204, 362];
+const SHARP_CELL: [number, number] = [408, 362]; // a tile: the cover, and its depth beside it
+const SHARP_RELIEF = 0.2; // how far a sharp cover's nearest point stands out, in cover heights
+// a post that is only dust keeps this many of its points: the frame is bound by how many are drawn
+const THIN = 240;
 const SHARP_FROM = 110; // a cover taller than this many device px is worth redrawing
 // the nearest posts of the one being read stand beside it, a column per model
 const KIN_ROWS = 5;
@@ -80,7 +88,8 @@ in vec3 position; // across 0..1, up 0..1, a random number
 in float iPost;
 uniform sampler2D uAtlas;
 uniform vec2 uGrid, uAtlasGrid;
-uniform float uHover, uHidden, uQuiet;
+uniform float uHover, uHidden, uQuiet, uThin, uRelief;
+${sharp ? "in float iBorn; // when this slot's cover arrived" : ""}
 out vec3 vColor;
 out float vForm;
 void main() {
@@ -105,22 +114,31 @@ void main() {
   vec2 size = vec2(uTile * sqrt(ar), uTile / sqrt(ar)) * scale;
   seat += n * (0.028 * st.z * step(0.5, f) * (called ? 0.0 : 1.0) + (held ? 0.03 : 0.0) + (hover ? (called ? 0.012 : 0.05) : 0.0));
   vec3 home = seat + e1 * (position.x - 0.5) * size.x + e2 * (position.y - 0.5) * size.y;
+  float slot = ${sharp ? "float(gl_InstanceID)" : "iPost"};
+  float col = mod(slot, uAtlasGrid.x), row = floor(slot / uAtlasGrid.x);
+${
+  sharp
+    ? `  // a tile is its cover on the left and its depth on the right; the sheet is not flipped
+  vec2 uv = vec2((col + position.x * 0.5) / uAtlasGrid.x, (row + 1.0 - position.y) / uAtlasGrid.y);
+  float deep = texture(uAtlas, uv + vec2(0.5 / uAtlasGrid.x, 0.0)).r;
+  home += n * (deep - 0.5) * uRelief * size.y * smoothstep(0.0, 0.7, uTime - iBorn);`
+    : `  vec2 uv = vec2((col + position.x) / uAtlasGrid.x, 1.0 - (row + 1.0 - position.y) / uAtlasGrid.y);`
+}
+  // dust needs few points: the rest of a post's points fade in as it starts to form
+  float keep = float(gl_VertexID) < uThin ? 1.0 : smoothstep(0.0, 0.3, f);
 
   float turn = 6.2831 * h2 + uTime * (0.04 + 0.22 * h3) * (h1 > 0.5 ? 1.0 : -1.0);
   float reach = uDust * sqrt(h3);
   vec3 loose = seat + (cos(turn) * e1 + sin(turn) * e2) * reach + n * (h2 - 1.0) * uDust * 0.7; // behind the seats, never over a picture
   vec3 p = mix(loose, home, fk);
-  if (abs(iPost - uHidden) < 0.5 || iPost < 0.0 || ${sharp ? "false" : "redrawn"}) p = vec3(1e6);
+  if (abs(iPost - uHidden) < 0.5 || iPost < 0.0 || keep <= 0.0 || ${sharp ? "false" : "redrawn"}) p = vec3(1e6);
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   float cell = max(size.x / uGrid.x, size.y / uGrid.y);
-  gl_PointSize = mix(clamp(cell * px * 0.55, 1.0, 2.0), max(1.0, cell * px * 1.12), fk);
+  gl_PointSize = mix(clamp(cell * px * 0.55, 1.0, 2.0), max(1.0, cell * px * 1.12), fk) * keep;
 
-  float slot = ${sharp ? "float(gl_InstanceID)" : "iPost"};
-  float col = mod(slot, uAtlasGrid.x), row = floor(slot / uAtlasGrid.x);
-  vec2 uv = vec2((col + position.x) / uAtlasGrid.x, 1.0 - (row + 1.0 - position.y) / uAtlasGrid.y);
   // the far side of a form reads as depth, not as a second picture
   float facing = dot(n, normalize(cameraPosition - seat));
   vColor = texture(uAtlas, uv).rgb * mix(0.5, 1.0, fk) * (called || held ? 1.0 : uQuiet) * mix(0.3, 1.0, smoothstep(-0.25, 0.3, facing));
@@ -138,12 +156,65 @@ void main() {
   outColor = vec4(vColor, 1.0);
 }`;
 
+// a settled picture drawn as one flat tile; it shows exactly what its points would
+const FLAT_VERT = /* glsl */ `${COMMON}
+in vec3 position; // a corner: across 0..1, up 0..1
+in float iPost;
+uniform vec2 uAtlasGrid;
+uniform float uHover, uHidden, uQuiet;
+out vec2 vAt;
+out vec2 vCell;
+out float vShade;
+void main() {
+  vec3 seat, n, e1, e2;
+  seatOf(iPost, seat, n);
+  basis(n, e1, e2);
+  vec4 st = texelFetch(tState, texel(iPost), 0);
+  float flags = floor(st.w / 4.0 + 1e-3);
+  bool called = mod(flags, 2.0) > 0.5;
+  bool redrawn = mod(floor(flags / 2.0), 2.0) > 0.5;
+  bool held = flags > 3.5;
+  bool hover = abs(iPost - uHover) < 0.5;
+  float ar = clamp(st.w - 4.0 * flags, 0.5, 1.9);
+  float scale = hover ? (called ? 1.12 : 1.45) : 1.0;
+  vec2 size = vec2(uTile * sqrt(ar), uTile / sqrt(ar)) * scale;
+  seat += n * (0.028 * st.z * (called ? 0.0 : 1.0) + (held ? 0.03 : 0.0) + (hover ? (called ? 0.012 : 0.05) : 0.0));
+  vec3 p = seat + e1 * (position.x - 0.5) * size.x + e2 * (position.y - 0.5) * size.y;
+  if (abs(iPost - uHidden) < 0.5 || redrawn) p = vec3(1e6);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  float facing = dot(n, normalize(cameraPosition - seat));
+  vShade = (called || held ? 1.0 : uQuiet) * mix(0.3, 1.0, smoothstep(-0.25, 0.3, facing));
+  vAt = position.xy;
+  vCell = vec2(mod(iPost, uAtlasGrid.x), floor(iPost / uAtlasGrid.x));
+}`;
+
+const FLAT_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uAtlas;
+uniform vec2 uGrid, uAtlasGrid;
+in vec2 vAt;
+in vec2 vCell;
+in float vShade;
+out vec4 outColor;
+vec2 inCell(vec2 at) {
+  return vec2((vCell.x + at.x) / uAtlasGrid.x, 1.0 - (vCell.y + 1.0 - at.y) / uAtlasGrid.y);
+}
+void main() {
+  // one color per point's place, as the points draw it ...
+  vec2 g = (min(floor(vAt * uGrid), uGrid - 1.0) + 0.5) / uGrid;
+  vec3 blocks = textureLod(uAtlas, inCell(g), 0.0).rgb;
+  // ... until a point is smaller than a pixel, where the smoothed picture does not shimmer
+  vec2 w = fwidth(vAt * uGrid);
+  vec3 smoothed = texture(uAtlas, inCell(clamp(vAt, 0.02, 0.98))).rgb;
+  outColor = vec4(mix(blocks, smoothed, smoothstep(0.8, 1.3, max(w.x, w.y))) * vShade, 1.0);
+}`;
+
 // the post being read: a dense cloud of its own cover or video, pushed forward by its light
 const HERO_VERT = /* glsl */ `${COMMON}
 in vec3 position;
-uniform sampler2D uCover;
+uniform sampler2D uCover, uDepth;
 uniform vec2 uGrid;
-uniform float uPost, uIn, uAspect, uRelief;
+uniform float uPost, uIn, uAspect, uRelief, uDeep;
 out vec3 vColor;
 out float vForm;
 void main() {
@@ -157,8 +228,10 @@ void main() {
   vec3 c = texture(uCover, position.xy).rgb;
   float light = dot(c, vec3(0.299, 0.587, 0.114));
   vec3 center = seat + n * ${HERO_LIFT} * uIn;
+  // real depth where the post has it (its tile's right half); its light stands in until then
+  float deep = texture(uDepth, vec2(0.5 + position.x * 0.5, 1.0 - position.y)).r;
   vec3 home = center + e1 * (position.x - 0.5) * size.x + e2 * (position.y - 0.5) * size.y
-            + n * (light - 0.4) * uRelief * size.y * fk;
+            + n * mix(light - 0.4, (deep - 0.45) * 1.7, uDeep) * uRelief * size.y * fk;
   float turn = 6.2831 * h2 + uTime * 0.3;
   vec3 loose = center + (cos(turn) * e1 + sin(turn) * e2) * uDust * 2.2 * sqrt(h1) + n * (h2 - 0.5) * uDust;
   vec4 mv = modelViewMatrix * vec4(mix(loose, home, fk), 1.0);
@@ -174,8 +247,8 @@ export type FieldInput = {
   aspect: ArrayLike<number>;
   atlas: HTMLImageElement;
   atlasGrid: [number, number];
-  /** Where a post's full cover can be fetched, once that is known. */
-  cover(i: number): string | undefined;
+  /** Where a post's tile is: its cover on the left half, its depth on the right. */
+  tile(i: number): string;
 };
 
 /** How a form is first seen: turned slowly from outside, or held flat to the eye. */
@@ -206,13 +279,20 @@ const floatTex = (data: Float32Array, h: number) => {
   return t;
 };
 
-function grid([gw, gh]: [number, number]): BufferAttribute {
-  const a = new Float32Array(gw * gh * 3);
-  for (let y = 0; y < gh; y++)
-    for (let x = 0; x < gw; x++) {
-      const k = y * gw + x;
-      a.set([(x + 0.5) / gw, (y + 0.5) / gh, (k * 0.61803398875) % 1], k * 3);
-    }
+function grid([gw, gh]: [number, number], mixed = false): BufferAttribute {
+  const count = gw * gh;
+  const a = new Float32Array(count * 3);
+  const order = Uint32Array.from({ length: count }, (_, k) => k);
+  // mixed, the first few points of a post are spread over all of it: dust draws only those
+  let seed = 9973;
+  for (let k = count - 1; mixed && k > 0; k--) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const j = seed % (k + 1);
+    [order[k], order[j]] = [order[j], order[k]];
+  }
+  order.forEach((k, at) => {
+    a.set([((k % gw) + 0.5) / gw, (Math.floor(k / gw) + 0.5) / gh, (k * 0.61803398875) % 1], at * 3);
+  });
   return new BufferAttribute(a, 3);
 }
 
@@ -247,8 +327,8 @@ export function mountField(
   };
   const atlas = new Texture(input.atlas);
   atlas.colorSpace = NoColorSpace; // raw shader, no output encode: bytes pass through
-  atlas.minFilter = atlas.magFilter = LinearFilter;
-  atlas.generateMipmaps = false;
+  atlas.magFilter = LinearFilter;
+  atlas.minFilter = LinearMipmapLinearFilter; // far tiles are smaller than their cells
   atlas.needsUpdate = true;
 
   const shared = {
@@ -259,42 +339,80 @@ export function mountField(
     uPx: { value: 1 }, uTile: { value: TILE }, uDust: { value: DUST },
   };
 
+  // every post is drawn by one of three: a flat tile once its picture has settled, a few points
+  // while it is only dust, all of its points while it is forming or half-formed
+  const list = () => {
+    const a = new InstancedBufferAttribute(new Float32Array(n), 1);
+    a.setUsage(DynamicDrawUsage);
+    return a;
+  };
+  const posts = { cloud: list(), dust: list(), flat: list() };
+  const points = grid(GRID, true);
   const geo = new InstancedBufferGeometry();
-  geo.setAttribute("position", grid(GRID));
-  geo.setAttribute("iPost", new InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1));
-  geo.instanceCount = n;
+  geo.setAttribute("position", points);
+  geo.setAttribute("iPost", posts.cloud);
+  geo.instanceCount = 0;
   const material = new RawShaderMaterial({
     glslVersion: GLSL3, vertexShader: vert(false), fragmentShader: FRAG,
     uniforms: {
       ...shared,
       uAtlas: { value: atlas }, uGrid: { value: GRID }, uAtlasGrid: { value: input.atlasGrid },
       uHover: { value: -1 }, uHidden: { value: -1 }, uQuiet: { value: 1 },
+      uThin: { value: THIN }, uRelief: { value: 0 },
     },
   });
   const cloud = new Points(geo, material);
   cloud.frustumCulled = false; // three sees only the base grid's bounds, not the seats
   scene.add(cloud);
+  const dustGeo = new InstancedBufferGeometry();
+  dustGeo.setAttribute("position", points);
+  dustGeo.setAttribute("iPost", posts.dust);
+  dustGeo.setDrawRange(0, THIN);
+  dustGeo.instanceCount = 0;
+  const dust = new Points(dustGeo, material);
+  dust.frustumCulled = false;
+  scene.add(dust);
+  const flatGeo = new InstancedBufferGeometry();
+  flatGeo.setAttribute("position", new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
+  flatGeo.setIndex([0, 1, 2, 2, 1, 3]);
+  flatGeo.setAttribute("iPost", posts.flat);
+  flatGeo.instanceCount = 0;
+  const flatMat = new RawShaderMaterial({
+    glslVersion: GLSL3, vertexShader: FLAT_VERT, fragmentShader: FLAT_FRAG, side: DoubleSide,
+    uniforms: {
+      ...shared,
+      uAtlas: { value: atlas }, uGrid: { value: GRID }, uAtlasGrid: { value: input.atlasGrid },
+      uHover: material.uniforms.uHover, uHidden: material.uniforms.uHidden, uQuiet: material.uniforms.uQuiet,
+    },
+  });
+  const flat = new Mesh(flatGeo, flatMat);
+  flat.frustumCulled = false;
+  scene.add(flat);
 
   const slots = SHARP_SLOTS[0] * SHARP_SLOTS[1];
   const sheet = document.createElement("canvas");
   sheet.width = SHARP_SLOTS[0] * SHARP_CELL[0];
   sheet.height = SHARP_SLOTS[1] * SHARP_CELL[1];
-  const pen = sheet.getContext("2d")!;
+  sheet.getContext("2d"); // an empty sheet on the card; tiles are then written into it one by one
   const sharpTex = new CanvasTexture(sheet);
   sharpTex.colorSpace = NoColorSpace;
   sharpTex.minFilter = sharpTex.magFilter = LinearFilter;
   sharpTex.generateMipmaps = false;
+  sharpTex.flipY = false; // a tile's bitmap is written as it is
   const sharpPost = new InstancedBufferAttribute(new Float32Array(slots).fill(-1), 1);
+  const sharpBorn = new InstancedBufferAttribute(new Float32Array(slots), 1);
   const sharpGeo = new InstancedBufferGeometry();
   sharpGeo.setAttribute("position", grid(SHARP_GRID));
   sharpGeo.setAttribute("iPost", sharpPost);
-  sharpGeo.instanceCount = slots;
+  sharpGeo.setAttribute("iBorn", sharpBorn);
+  sharpGeo.instanceCount = 0;
   const sharpMat = new RawShaderMaterial({
     glslVersion: GLSL3, vertexShader: vert(true), fragmentShader: FRAG,
     uniforms: {
       ...shared,
       uAtlas: { value: sharpTex }, uGrid: { value: SHARP_GRID }, uAtlasGrid: { value: SHARP_SLOTS },
       uHover: material.uniforms.uHover, uHidden: material.uniforms.uHidden, uQuiet: material.uniforms.uQuiet,
+      uThin: { value: 1e9 }, uRelief: { value: SHARP_RELIEF },
     },
   });
   const sharp = new Points(sharpGeo, sharpMat);
@@ -310,8 +428,8 @@ export function mountField(
     glslVersion: GLSL3, vertexShader: HERO_VERT, fragmentShader: FRAG,
     uniforms: {
       ...shared,
-      uCover: { value: blank }, uGrid: { value: HERO },
-      uPost: { value: 0 }, uIn: { value: 0 }, uAspect: { value: 0.5625 }, uRelief: { value: 0.16 },
+      uCover: { value: blank }, uDepth: { value: blank }, uGrid: { value: HERO },
+      uPost: { value: 0 }, uIn: { value: 0 }, uAspect: { value: 0.5625 }, uRelief: { value: 0.16 }, uDeep: { value: 0 },
     },
   });
   const hero = new Points(heroGeo, heroMat);
@@ -339,7 +457,9 @@ export function mountField(
   const view = { r: 2.9, shift: 0 };
   let video: HTMLVideoElement | null = null;
   let cover: Texture | null = null;
+  let depth: Texture | null = null;
   let disposed = false;
+  let unsorted = true;
 
   const dropCover = () => {
     // a paused video still holds its download's connection: empty it
@@ -347,6 +467,12 @@ export function mountField(
     cover?.dispose();
     cover = null;
     heroMat.uniforms.uCover.value = blank;
+    (depth?.image as ImageBitmap | undefined)?.close();
+    depth?.dispose();
+    depth = null;
+    heroMat.uniforms.uDepth.value = blank;
+    gsap.killTweensOf(heroMat.uniforms.uDeep);
+    heroMat.uniforms.uDeep.value = 0;
   };
 
   const aim = (i: number) => {
@@ -358,14 +484,35 @@ export function mountField(
   };
 
   const tween = (target: object, vars: gsap.TweenVars) => {
-    gsap.to(target, reducedMotion() ? { ...vars, duration: 0 } : vars);
+    // a newer move takes over the same value, or the older one would pull it back when it ends
+    gsap.to(target, { overwrite: "auto", ...vars, ...(reducedMotion() ? { duration: 0 } : {}) });
   };
 
   const flag = (i: number, bit: 1 | 2 | 4, on: boolean) => {
     const w = data.state[i * 4 + 3];
     const flags = Math.floor(w / 4 + 1e-3);
     const has = Math.floor(flags / bit) % 2 === 1;
-    if (has !== on) { data.state[i * 4 + 3] = w + (on ? 4 : -4) * bit; tex.state.needsUpdate = true; }
+    if (has !== on) { data.state[i * 4 + 3] = w + (on ? 4 : -4) * bit; tex.state.needsUpdate = true; unsorted = true; }
+  };
+
+  // which of the three draws each post: decided by how formed it is, and whether that is moving
+  const sort = () => {
+    const settled = shared.uFormMix.value >= 1;
+    const [c, d, f] = [posts.cloud.array, posts.dust.array, posts.flat.array];
+    let nc = 0, nd = 0, nf = 0;
+    for (let i = 0; i < n; i++) {
+      // hovered, called and gathered posts show their whole picture whatever the word says
+      const whole = i === hovered || Math.floor(data.state[i * 4 + 3] / 4 + 1e-3) % 2 === 1 || data.state[i * 4 + 3] >= 16;
+      const before = whole ? 1 : data.state[i * 4], now = whole ? 1 : data.state[i * 4 + 1];
+      if (!settled && before !== now) c[nc++] = i;
+      else if (now >= 1) f[nf++] = i;
+      else if (now <= 0) d[nd++] = i;
+      else c[nc++] = i;
+    }
+    geo.instanceCount = nc;
+    dustGeo.instanceCount = nd;
+    flatGeo.instanceCount = nf;
+    posts.cloud.needsUpdate = posts.dust.needsUpdate = posts.flat.needsUpdate = true;
   };
 
   // every post leaves for where it now belongs; what was the target becomes the start
@@ -400,7 +547,12 @@ export function mountField(
   const slotOf = new Map<number, number>();
   const held: (number | null)[] = Array.from({ length: slots }, () => null);
   const loading = new Set<number>();
-  let sheetDirty = false;
+  // empty slots at the end are not drawn at all
+  const trim = () => {
+    let top = slots;
+    while (top > 0 && held[top - 1] === null) top--;
+    sharpGeo.instanceCount = top;
+  };
   const release = (i: number) => {
     const k = slotOf.get(i);
     if (k === undefined) return;
@@ -409,29 +561,35 @@ export function mountField(
     sharpPost.setX(k, -1);
     sharpPost.needsUpdate = true;
     flag(i, 2, false);
+    trim();
   };
+  const corner = new Vector2();
   const sharpen = (i: number) => {
-    const src = input.cover(i);
-    if (!src || loading.has(i) || loading.size >= 6) return;
+    if (loading.has(i) || loading.size >= 8) return;
     loading.add(i);
-    const img = new Image();
-    const done = () => { loading.delete(i); };
-    img.onerror = done;
-    img.onload = () => {
-      done();
-      const k = held.indexOf(null);
-      if (disposed || !wanted.has(i) || slotOf.has(i) || k < 0) return;
-      const [cw, ch] = SHARP_CELL;
-      pen.drawImage(img, (k % SHARP_SLOTS[0]) * cw, Math.floor(k / SHARP_SLOTS[0]) * ch, cw, ch);
-      sheetDirty = true;
-      held[k] = i;
-      slotOf.set(i, k);
-      pending.push([i, k]);
-    };
-    img.src = src;
+    // decoded off the main thread; then only this slot's pixels go to the card
+    void fetch(input.tile(i))
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((blob) => createImageBitmap(blob))
+      .then((bitmap) => {
+        const k = held.indexOf(null);
+        const fits = bitmap.width === SHARP_CELL[0] && bitmap.height === SHARP_CELL[1];
+        if (!disposed && fits && wanted.has(i) && !slotOf.has(i) && k >= 0) {
+          corner.set((k % SHARP_SLOTS[0]) * SHARP_CELL[0], Math.floor(k / SHARP_SLOTS[0]) * SHARP_CELL[1]);
+          renderer.copyTextureToTexture(new Texture(bitmap), sharpTex, null, corner);
+          held[k] = i;
+          slotOf.set(i, k);
+          sharpPost.setX(k, i);
+          sharpBorn.setX(k, shared.uTime.value);
+          sharpPost.needsUpdate = sharpBorn.needsUpdate = true;
+          flag(i, 2, true);
+          trim();
+        }
+        bitmap.close();
+      })
+      .catch(() => undefined)
+      .finally(() => loading.delete(i));
   };
-  // a slot goes live only once its pixels are on the card, or it would flash the last cover
-  const pending: [number, number][] = [];
   let wanted = new Set<number>();
   const choose = () => {
     if (!seats) return;
@@ -458,7 +616,7 @@ export function mountField(
     for (const i of [...slotOf.keys()]) if (!wanted.has(i)) release(i);
     for (const i of wanted) if (!slotOf.has(i)) sharpen(i);
   };
-  let chooseIn = 0, sheetIn = 0;
+  let chooseIn = 0;
 
   const pick = (): number | null => {
     if (!seats || !pointer) return null;
@@ -567,21 +725,11 @@ export function mountField(
     if (!controls.dragging) {
       const hit = pick();
       const shown = hit === selected ? null : hit;
-      if (shown !== hovered) { hovered = shown; material.uniforms.uHover.value = shown ?? -1; cb.onHover(shown); }
+      if (shown !== hovered) { hovered = shown; material.uniforms.uHover.value = shown ?? -1; unsorted = true; cb.onHover(shown); }
     }
     if (video && cover && video.readyState >= 2) cover.needsUpdate = true;
     if ((chooseIn -= dt) <= 0) { chooseIn = 0.25; choose(); }
-    if ((sheetIn -= dt) <= 0 && sheetDirty) {
-      sheetIn = 0.12;
-      sheetDirty = false;
-      sharpTex.needsUpdate = true;
-      for (const [i, k] of pending.splice(0)) {
-        if (slotOf.get(i) !== k) continue;
-        sharpPost.setX(k, i);
-        sharpPost.needsUpdate = true;
-        flag(i, 2, true);
-      }
-    }
+    if (unsorted) { unsorted = false; sort(); }
     if (columns.length && cb.onColumns) {
       const v = new Vector3();
       columns.forEach((c, k) => {
@@ -634,7 +782,9 @@ export function mountField(
       tex.state.needsUpdate = true;
       gsap.killTweensOf(shared.uFormMix);
       shared.uFormMix.value = 0;
-      tween(shared.uFormMix, { value: 1, duration: 1.3, ease: "power2.out" });
+      unsorted = true;
+      // once the pictures have settled they are handed to the cheaper tiers
+      tween(shared.uFormMix, { value: 1, duration: 1.3, ease: "power2.out", onComplete: () => { unsorted = true; } });
     },
     select(next) {
       dropCover();
@@ -678,6 +828,22 @@ export function mountField(
         const img = new Image();
         img.onload = () => { const t = new Texture(img); t.needsUpdate = true; wear(t); };
         img.src = next.image;
+        // a still stands out by its real depth; a video keeps to its light, frame by frame
+        void fetch(input.tile(i))
+          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+          .then((blob) => createImageBitmap(blob))
+          .then((bitmap) => {
+            if (disposed || selected !== i || depth) { bitmap.close(); return; }
+            depth = new Texture(bitmap);
+            depth.colorSpace = NoColorSpace;
+            depth.minFilter = depth.magFilter = LinearFilter;
+            depth.generateMipmaps = false;
+            depth.flipY = false;
+            depth.needsUpdate = true;
+            heroMat.uniforms.uDepth.value = depth;
+            tween(heroMat.uniforms.uDeep, { value: 1, duration: 0.9, ease: "power2.out" });
+          })
+          .catch(() => undefined);
       }
       aim(i);
       const [x, y, z] = [seats.pos[i * 3], seats.pos[i * 3 + 1], seats.pos[i * 3 + 2]];
@@ -763,6 +929,9 @@ export function mountField(
       atlas.dispose();
       blank.dispose();
       geo.dispose();
+      dustGeo.dispose();
+      flatGeo.dispose();
+      flatMat.dispose();
       heroGeo.dispose();
       material.dispose();
       heroMat.dispose();

@@ -1,13 +1,16 @@
 """Bake what the /field page draws: one image of every cover, and a seat per post per image model.
 
-    uv run python scripts/field_bake.py
+    uv run python scripts/field_bake.py          # everything; needs umap, so the dev environment
+    uv run python scripts/field_bake.py tiles    # only the close-up tiles
 
-Writes ~/.ytk/content/field/atlas.jpg and field.json. Needs umap, so the dev environment.
+Writes ~/.ytk/content/field/: atlas.jpg and field.json, then tiles/<post>.jpg, which carry
+each cover's depth where scripts/field_depth.py has left one.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -19,6 +22,7 @@ from ytk.ui import words
 
 CELL = (40, 72)  # one cover's cell in the atlas, width by height
 COLS = 80
+TILE = (204, 362)  # a cover up close; its depth sits beside it in the same picture
 ARRANGE = {"subject": "siglip2", "structure": "dinov3", "style": "csd"}
 
 
@@ -61,10 +65,39 @@ def cover(post: Path) -> Path | None:
     return None
 
 
+def tiles(root: Path, keys: list[str]) -> None:
+    """One picture per post for the close-up tier: its cover on the left, its depth on the right."""
+    out = root / "field"
+    (out / "tiles").mkdir(exist_ok=True)
+    n = len(keys)
+    t, deep = time.perf_counter(), 0
+    for i, k in enumerate(keys):
+        f = cover(root / k)
+        if f is not None:
+            # a post with no depth stays flat: mid gray is no relief
+            tile = Image.new("RGB", (TILE[0] * 2, TILE[1]), (128, 128, 128))
+            with Image.open(f) as im:
+                tile.paste(im.convert("RGB").resize(TILE, Image.Resampling.LANCZOS), (0, 0))
+            d = out / "depth" / f"{k}.png"
+            if d.is_file():
+                with Image.open(d) as im:
+                    g = im.convert("L")
+                tile.paste(g.resize(TILE, Image.Resampling.BICUBIC), (TILE[0], 0))
+                deep += 1
+            tile.save(out / "tiles" / f"{k}.jpg", quality=88)
+        if i % 500 == 499 or i == n - 1:
+            rate = (i + 1) / (time.perf_counter() - t)
+            print(f"tiles {i + 1}/{n}, {rate:.0f}/s, {(n - i - 1) / rate:.0f} s left", flush=True)
+    print(f"wrote {n} tiles; {deep} posts have depth")
+
+
 def main() -> None:
     root = words.CONTENT
     out = root / "field"
     out.mkdir(exist_ok=True)
+    if sys.argv[1:] == ["tiles"]:
+        tiles(root, json.loads((out / "field.json").read_text())["keys"])
+        return
     v = words.views(root, wait=True)
     assert v is not None
     keys, n = v.keys, len(v.keys)
@@ -114,6 +147,7 @@ def main() -> None:
         )
     )
     print(f"wrote {out}/atlas.jpg ({atlas.width}x{atlas.height}) and field.json")
+    tiles(root, keys)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiGet, apiSend } from "./client";
+import { apiGet, apiSend, queryClient } from "./client";
 
 export type Space = "siglip2" | "dinov3" | "radio" | "csd" | "text";
 export type KinGroup = "subject" | "structure" | "style" | "words";
@@ -54,13 +54,19 @@ export function useKin() {
 
 export const scoresKey = (slug: string) => ["word-scores", slug];
 
+const scoresOf = (slug: string) => ({
+  queryKey: scoresKey(slug),
+  queryFn: () => apiGet<WordScores>(`/api/words/${slug}/scores`),
+  staleTime: Infinity,
+});
+
 export function useScores(slug: string | null) {
-  return useQuery({
-    queryKey: scoresKey(slug ?? ""),
-    queryFn: () => apiGet<WordScores>(`/api/words/${slug}/scores`),
-    enabled: slug !== null,
-    staleTime: Infinity,
-  });
+  return useQuery({ ...scoresOf(slug ?? ""), enabled: slug !== null });
+}
+
+/** Ask for every word's reading ahead of time, one after another, so lighting one does not wait. */
+export async function fetchScoresAhead(slugs: string[]) {
+  for (const slug of slugs) await queryClient.prefetchQuery(scoresOf(slug));
 }
 
 export const judge = (slug: string, key: string, verdict: Verdict) =>

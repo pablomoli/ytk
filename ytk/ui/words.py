@@ -176,6 +176,7 @@ def _write(
         d["seed"] = clean(list(seed), set())
     tmp.write_text(yaml.safe_dump(d, sort_keys=False))
     tmp.replace(f)
+    _scores.pop(str(f), None)
 
 
 def list_words(root: Path = CONTENT) -> list[dict[str, Any]]:
@@ -407,6 +408,7 @@ def reset() -> None:
         _views, _building, _kin = None, False, None
         _fits.clear()
         _texts.clear()
+        _scores.clear()
 
 
 # --- the model --------------------------------------------------------------
@@ -458,10 +460,19 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
     return Fit(proba, skill)
 
 
+# a word's reading, kept until its file or the vectors change; callers must not alter it
+_scores: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+
+
 def scores(s: str, root: Path = CONTENT) -> dict[str, Any]:
     """Every post's probability for a word, blended and per model, and what the model lacks."""
     w = load_word(s, root)
     v = views(root)
+    f = _dir(root) / f"{s}.yaml"
+    stamp = (f.stat().st_mtime_ns, id(v))
+    hit = _scores.get(str(f))
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
     model = fit(v, w["yes"], w["seen"], w["no"]) if v is not None else None
     out: dict[str, Any] = {
         "name": w["name"],
@@ -481,7 +492,24 @@ def scores(s: str, root: Path = CONTENT) -> dict[str, Any]:
     out["order"] = v.keys
     out["by"] = {f: np.round(model.proba[f], 2).tolist() for f in ALL_SPACES}
     out["skill"] = {f: round(a, 3) for f, a in model.skill.items()}
+    _scores[str(f)] = (stamp, out)
     return out
+
+
+def warm(root: Path = CONTENT) -> None:
+    """Read the vectors, the nearest posts and every word once, off the caller's thread."""
+
+    def run() -> None:
+        try:
+            if views(root) is None:
+                return
+            kin(root)
+            for w in list_words(root):
+                scores(w["slug"], root)
+        except Exception as exc:  # a cold page is slower, not broken
+            print(f"words.warm: {exc!r}", flush=True)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 # --- kin: each post's nearest posts, one list per model ------------------------

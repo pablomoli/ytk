@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { queryClient } from "../api/client";
 import type { Arrange, KinGroup, Space, Verdict, WordScores } from "../api/field";
-import { judge, keep, scoresKey, useField, useKin, useScores, useShared } from "../api/field";
+import { fetchScoresAhead, judge, keep, scoresKey, useField, useKin, useScores, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import { useWords } from "../api/words";
 import { poster } from "../components/PostMedia";
@@ -134,6 +134,7 @@ function FieldPage() {
   const data = field.data;
   const posts = themes.data?.posts;
   const list = useMemo(() => words.data?.words ?? [], [words.data]);
+  useEffect(() => void fetchScoresAhead(list.map((w) => w.slug)), [list]);
   const word = useScores(slug).data ?? null;
   // the lit word as one model alone reads it, or as all of them do together
   const read = useMemo(() => {
@@ -157,8 +158,6 @@ function FieldPage() {
       agree: data.keys.map((_, i) => kin.agree[fromField.get(i) ?? -1] ?? 1),
     };
   }, [data, kin]);
-  const postsRef = useRef(themes.data?.posts);
-  postsRef.current = themes.data?.posts;
   const against = useScores(form === "against" ? other : null).data ?? null;
 
   useEffect(() => {
@@ -168,10 +167,7 @@ function FieldPage() {
       canvas,
       {
         count: data.keys.length, aspect: data.aspect, atlas, atlasGrid: [data.cols, data.rows],
-        cover: (i) => {
-          const post = postsRef.current?.[data.keys[i]];
-          return post ? poster(data.keys[i], post) : undefined;
-        },
+        tile: (i) => `/api/field/tile/${data.keys[i]}.jpg`,
       },
       {
         onHover: setHovered,
