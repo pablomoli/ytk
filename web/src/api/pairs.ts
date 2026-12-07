@@ -1,0 +1,56 @@
+import { apiGet, apiSend } from "./client";
+
+export type Choice = "left" | "right" | "same" | "cant";
+export type Trial = { id: string; left: string; right: string; ask: boolean };
+export type PairsState = {
+  total: number;
+  done: number;
+  next: Trial | null;
+  first: number;
+  first_cant: number;
+  complete: boolean;
+};
+/** Whether each side's picture loaded and, for a video, played, when the answer was given. */
+export type Shown = Record<"left" | "right", { loaded: boolean; played: boolean }>;
+
+export type Tally = { more: number; of: number; p: number; subjects_more: number; subjects_less: number };
+export type Described = {
+  swatches: { hex: string; share: number }[];
+  neutral: number;
+  colors: number;
+  vivid: number;
+  light: number;
+  quiet: number;
+};
+export type Readout = {
+  answered: number;
+  choices: Partial<Record<Choice, number>>;
+  left_share: number;
+  repeats: { same: number; of: number };
+  subjects: number;
+  measures: {
+    measure: string;
+    more_label: string;
+    less_label: string;
+    all: Tally;
+    apart: Tally;
+    control: Tally;
+  }[];
+  model: { ready: boolean; trained_on?: number; wins?: number; of?: number; p?: number };
+  reasons: { trial: string; left: string; right: string; choice: Choice; reason: string }[];
+  pairs: { trial: string; left: string; right: string; choice: Choice; repeat: boolean }[];
+  described: Record<string, Described>;
+};
+
+export const pairsState = () => apiGet<PairsState>("/api/pairs");
+
+export const pairsAnswer = (body: {
+  trial?: string;
+  choice: Choice | "undone";
+  ms?: number;
+  reason?: string;
+  shown?: Shown;
+  session: string;
+}) => apiSend<PairsState>("/api/pairs/answer", "POST", body);
+
+export const pairsReadout = () => apiGet<Readout>("/api/pairs/readout");

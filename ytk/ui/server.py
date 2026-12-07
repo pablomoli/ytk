@@ -1002,6 +1002,41 @@ def field_video(key: str):
     return FileResponse(f, media_type="video/mp4")
 
 
+@app.get("/api/pairs")
+async def pairs_state():
+    """Where the pairs sitting is, and the next pair to show."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    return await run_in_threadpool(pairs.state)
+
+
+@app.post("/api/pairs/answer")
+async def pairs_answer(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    body = await request.json()
+    try:
+        return await run_in_threadpool(pairs.answer, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/pairs/readout")
+async def pairs_readout(early: bool = False):
+    """What the answers say; closed while the sitting runs, so it cannot steer the answers."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    if not early and not (await run_in_threadpool(pairs.state))["complete"]:
+        raise HTTPException(status_code=409, detail="the sitting is not finished")
+    return await run_in_threadpool(pairs.readout)
+
+
 @app.get("/api/words/{slug}/readback")
 async def words_readback(slug: str, top: int = 48):
     from starlette.concurrency import run_in_threadpool
@@ -1905,6 +1940,7 @@ _SPA_ROUTES = {
     "themes",
     "artsy",
     "words",
+    "pairs",
     "field",
 }
 

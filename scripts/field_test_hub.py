@@ -1,4 +1,4 @@
-"""A hub on another port whose taught-word labels are a copy, for trying /field without risk.
+"""A hub on another port whose taught-word labels are a copy, for trying /field and /pairs without risk.
 
     uv run python scripts/field_test_hub.py <dir for the label copy> [port]
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import uvicorn
 
-from ytk.ui import words
+from ytk.ui import pairs, words
 
 
 def main() -> None:
@@ -24,6 +24,9 @@ def main() -> None:
         if f.is_file() and not f.name.startswith("."):
             shutil.copy2(f, copy / f.name)
     words._dir = lambda root: copy  # type: ignore[assignment]
+    # the pairs queue and answers of this hub are its own too
+    (copy / "pairs").mkdir(exist_ok=True)
+    pairs._dir = lambda root: copy / "pairs"  # type: ignore[assignment]
     from ytk.ui.server import app
 
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

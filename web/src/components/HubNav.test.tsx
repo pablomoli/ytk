@@ -61,6 +61,8 @@ test("the registry preserves every existing deep link exactly once", () => {
     "/profile",
     "/themes",
     "/words",
+    "/pairs",
+    "/field",
     "/orb",
     "/galaxy",
     "/atlas",
@@ -70,7 +72,7 @@ test("the registry preserves every existing deep link exactly once", () => {
     "/tags",
     "/settings",
   ]);
-  expect(new Set(HUB_DESTINATIONS.map((item) => item.to)).size).toBe(18);
+  expect(new Set(HUB_DESTINATIONS.map((item) => item.to)).size).toBe(20);
 });
 
 test("More announces when a nested destination is current", () => {

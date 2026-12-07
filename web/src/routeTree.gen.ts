@@ -16,6 +16,7 @@ import { Route as TagsRouteImport } from './routes/tags'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as RecsRouteImport } from './routes/recs'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as PairsRouteImport } from './routes/pairs'
 import { Route as PacketRouteImport } from './routes/packet'
 import { Route as OrbRouteImport } from './routes/orb'
 import { Route as MapRouteImport } from './routes/map'
@@ -67,6 +68,11 @@ const RecsRoute = RecsRouteImport.update({
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PairsRoute = PairsRouteImport.update({
+  id: '/pairs',
+  path: '/pairs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PacketRoute = PacketRouteImport.update({
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
   '/packet': typeof PacketRouteWithChildren
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryRoute
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
@@ -221,6 +229,7 @@ export interface FileRoutesById {
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
   '/packet': typeof PacketRouteWithChildren
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
@@ -249,6 +258,7 @@ export interface FileRouteTypes {
     | '/map'
     | '/orb'
     | '/packet'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
@@ -274,6 +284,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/map'
     | '/orb'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
@@ -300,6 +311,7 @@ export interface FileRouteTypes {
     | '/map'
     | '/orb'
     | '/packet'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
@@ -327,6 +339,7 @@ export interface RootRouteChildren {
   MapRoute: typeof MapRoute
   OrbRoute: typeof OrbRoute
   PacketRoute: typeof PacketRouteWithChildren
+  PairsRoute: typeof PairsRoute
   ProfileRoute: typeof ProfileRoute
   RecsRoute: typeof RecsRoute
   SettingsRoute: typeof SettingsRoute
@@ -387,6 +400,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pairs': {
+      id: '/pairs'
+      path: '/pairs'
+      fullPath: '/pairs'
+      preLoaderRoute: typeof PairsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/packet': {
@@ -538,6 +558,7 @@ const rootRouteChildren: RootRouteChildren = {
   MapRoute: MapRoute,
   OrbRoute: OrbRoute,
   PacketRoute: PacketRouteWithChildren,
+  PairsRoute: PairsRoute,
   ProfileRoute: ProfileRoute,
   RecsRoute: RecsRoute,
   SettingsRoute: SettingsRoute,
