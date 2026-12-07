@@ -10,7 +10,7 @@ import { PostMedia } from "../components/PostMedia";
 import { HubControls } from "../components/HubControls";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/ui/icon-button";
-import { fitLine, flag, pct, refill, statsLine, turn } from "../lib/wordStack";
+import { fitLine, flag, pct, refill, statsLine, topUp, turn } from "../lib/wordStack";
 import "../styles.css";
 
 export const Route = createFileRoute("/words")({
@@ -192,7 +192,9 @@ function WordStack({
     if (!prev) return;
     setHistory((h) => h.slice(0, -1));
     commit(prev);
-    ask(0, (_, after) => after.page);
+    // The snapshot may hold a page that was still loading: fill what it lacks.
+    const missing = PAGE - prev.page.filter((k) => !k.startsWith(WAIT)).length;
+    ask(missing, (picks, after) => topUp(after.page, picks, PAGE, WAIT));
   };
 
   useEffect(() => {

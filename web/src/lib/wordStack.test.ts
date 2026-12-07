@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WordStats } from "../api/words";
-import { fitLine, flag, refill, statsLine, turn } from "./wordStack";
+import { fitLine, flag, refill, statsLine, topUp, turn } from "./wordStack";
 
 const empty = { yes: [], seen: [] };
 const stats = (over: Partial<WordStats>): WordStats => ({
@@ -26,6 +26,11 @@ describe("word stack", () => {
     expect(refill(["a", "b", "c"], "b", "d")).toEqual(["a", "d", "c"]);
     expect(refill(["a", "b"], "a", undefined)).toEqual(["b"]);
     expect(refill(["a", "b"], "a", "b")).toEqual(["b"]);
+  });
+
+  it("an undo that lands on a half-loaded page fills it back up", () => {
+    expect(topUp([], ["a", "b", "c"], 2)).toEqual(["a", "b"]);
+    expect(topUp(["x", "~y"], ["x", "b", "c"], 3)).toEqual(["x", "b", "c"]);
   });
 
   it("says where learning stands, in the word's own name", () => {

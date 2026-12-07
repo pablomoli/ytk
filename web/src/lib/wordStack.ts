@@ -17,6 +17,12 @@ export function refill(page: string[], key: string, pick: string | undefined): s
     : page.filter((k) => k !== key);
 }
 
+/** Keep the real posts on a page and fill it to `size` with new picks, in order. */
+export function topUp(page: string[], picks: string[], size: number, wait = "~"): string[] {
+  const kept = page.filter((k) => !k.startsWith(wait));
+  return [...kept, ...picks.filter((k) => !kept.includes(k))].slice(0, size);
+}
+
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 /** How well the stack predicts him, in his words. */
