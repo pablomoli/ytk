@@ -10,7 +10,7 @@ import { PostMedia } from "../components/PostMedia";
 import { HubControls } from "../components/HubControls";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/ui/icon-button";
-import { fitLine, flag, pct, refill, statsLine, topUp, turn } from "../lib/wordStack";
+import { fitLine, flag, judge, pct, refill, statsLine, topUp, turn } from "../lib/wordStack";
 import "../styles.css";
 
 export const Route = createFileRoute("/words")({
@@ -61,8 +61,9 @@ function WordsPage() {
           </h1>
           <p className="mt-2 max-w-3xl text-base leading-7 text-ink2 normal-case!">
             Teach a word by showing it. Click posts the word fits and they leave the stack; press
-            Space when nothing else on the page fits. After 30 it learns what you mean and picks
-            part of each page. Read it back to see what it thinks the word means.
+            Space to move on. What you skip counts as a light “probably not”, so going fast is
+            safe: skipped posts the model is sure about come back in the readback. After 30 it
+            learns what you mean and picks part of each page.
           </p>
         </div>
         <nav aria-label="Words" className="flex flex-wrap items-center gap-1.5">
@@ -154,7 +155,10 @@ function WordStack({
   useEffect(() => {
     if (started.current || !word.data) return;
     started.current = true;
-    commit({ labels: { yes: word.data.yes, seen: word.data.seen }, page: [] });
+    commit({
+      labels: { yes: word.data.yes, seen: word.data.seen, no: word.data.no ?? [] },
+      page: [],
+    });
     ask(PAGE, (picks) => picks);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the labels arrive
   }, [word.data]);
@@ -193,7 +197,7 @@ function WordStack({
     if (!now) return;
     remember();
     commit({
-      labels: yes ? flag(now.labels, key) : turn(now.labels, [key]),
+      labels: judge(now.labels, key, yes),
       page: now.page.filter((k) => k !== key),
     });
     ask(0, (_, after) => after.page);
@@ -222,13 +226,14 @@ function WordStack({
 
   if (word.error) return <p className="text-live">{String(word.error)}</p>;
   if (!state) return <p className="text-mute">Loading the stack…</p>;
-  const left = Object.keys(posts).length - state.labels.yes.length - state.labels.seen.length;
+  const { yes, seen, no } = state.labels;
+  const left = Object.keys(posts).length - yes.length - seen.length - no.length;
 
   return (
     <section aria-label={`Teach ${name}`} className="flex flex-col gap-3">
       <HubControls className="px-0 pt-0">
         <span className="text-sm text-mute">
-          {state.labels.yes.length} {name} · {state.labels.seen.length} seen · {left} left
+          {yes.length} {name} · {no.length} no · {seen.length} skipped · {left} left
           {notice ? ` · ${notice}` : ""}
         </span>
         {stats ? <span className="text-sm text-ink2">{statsLine(stats, name)}</span> : null}
@@ -304,20 +309,44 @@ function WordStack({
   );
 }
 
-function Thumbs({ keys, posts }: { keys: string[]; posts: Record<string, ThemePost> }) {
+type Verdict = { key: string; post: ThemePost; score?: number };
+
+/** Posts to rule on: a click says yes, the × says a firm no. */
+function Verdicts({
+  items,
+  name,
+  onJudge,
+}: {
+  items: Verdict[];
+  name: string;
+  onJudge: (key: string, yes: boolean) => void;
+}) {
   return (
-    <div className="grid grid-cols-6 gap-2">
-      {keys.map((k) => {
-        const p = posts[k];
-        return p ? (
-          <figure key={k} className="m-0 flex flex-col gap-1">
-            <div className="aspect-[9/16] w-full overflow-hidden rounded-card">
-              <PostMedia id={k} post={p} />
-            </div>
-            <figcaption className="truncate text-xs text-mute">{p.label}</figcaption>
-          </figure>
-        ) : null;
-      })}
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
+      {items.map(({ key, score, post }) => (
+        <figure key={key} className="relative m-0 flex flex-col gap-1">
+          <button
+            type="button"
+            className="block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-card border-0 p-0 hover:outline-2 hover:outline-live"
+            onClick={() => onJudge(key, true)}
+            aria-label={`${name}: ${post.label}`}
+          >
+            <PostMedia id={key} post={post} />
+          </button>
+          <button
+            type="button"
+            className="absolute top-1.5 right-1.5 grid size-7 cursor-pointer place-items-center rounded-full border-0 bg-bg0/80 text-ink"
+            onClick={() => onJudge(key, false)}
+            aria-label={`Not ${name}: ${post.label}`}
+          >
+            <XIcon />
+          </button>
+          <figcaption className="truncate text-xs text-mute">
+            {score === undefined ? "" : `${pct(score)} · `}
+            {post.label}
+          </figcaption>
+        </figure>
+      ))}
     </div>
   );
 }
@@ -364,10 +393,15 @@ function ReadbackPanel({
     return <p className="text-mute">The readback needs {data.need} more “{name}” posts.</p>;
 
   const h = "m-0 font-serif text-lg! font-normal text-ink! normal-case!";
-  const judged = new Set([...labels.yes, ...labels.seen]);
+  const judged = new Set([...labels.yes, ...labels.seen, ...labels.no]);
   const gallery = data.next.flatMap((key, i) => {
     const post = posts[key];
     return post && !judged.has(key) ? [{ key, post, score: data.next_scores[i] ?? 0 }] : [];
+  });
+  const skipped = new Set(labels.seen);
+  const rescue = data.near_misses.flatMap((key) => {
+    const post = posts[key];
+    return post && skipped.has(key) ? [{ key, post }] : [];
   });
   return (
     <section
@@ -379,34 +413,10 @@ function ReadbackPanel({
           <h2 className={h}>What it thinks is “{name}”</h2>
           <p className="m-0 text-sm text-ink2">
             About {data.likely} of the {data.unjudged} posts you have not judged lean “{name}”.
-            These are the ones it is surest of, surest first. Click one that fits; the × says
-            it does not, which teaches it the most.
+            These are the ones it is surest of, surest first. Click one that fits; the × is a
+            firm no, which teaches it the most.
           </p>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-            {gallery.map(({ key, score, post }) => (
-              <figure key={key} className="relative m-0 flex flex-col gap-1">
-                <button
-                  type="button"
-                  className="block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-card border-0 p-0 hover:outline-2 hover:outline-live"
-                  onClick={() => onJudge(key, true)}
-                  aria-label={`${name}: ${post.label}`}
-                >
-                  <PostMedia id={key} post={post} />
-                </button>
-                <button
-                  type="button"
-                  className="absolute top-1.5 right-1.5 grid size-7 cursor-pointer place-items-center rounded-full border-0 bg-bg0/80 text-ink"
-                  onClick={() => onJudge(key, false)}
-                  aria-label={`Not ${name}: ${post.label}`}
-                >
-                  <XIcon />
-                </button>
-                <figcaption className="truncate text-xs text-mute">
-                  {pct(score)} · {post.label}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
+          <Verdicts items={gallery} name={name} onJudge={onJudge} />
           <div className="flex items-center gap-2">
             <Button type="button" variant="secondary" onClick={() => setTop(top + GALLERY)}>
               Show more
@@ -416,6 +426,16 @@ function ReadbackPanel({
             </Button>
             {busy ? <span className="text-sm text-mute">reading…</span> : null}
           </div>
+        </div>
+      ) : null}
+      {rescue.length ? (
+        <div className="flex flex-col gap-2">
+          <h2 className={h}>Skipped, but it is sure</h2>
+          <p className="m-0 text-sm text-ink2">
+            You moved past these and the model still thinks they are “{name}”. Click to rescue
+            one; the × makes the no firm.
+          </p>
+          <Verdicts items={rescue} name={name} onJudge={onJudge} />
         </div>
       ) : null}
       <p className="m-0 text-sm text-ink2">
@@ -482,12 +502,6 @@ function ReadbackPanel({
               .map((c) => `${c.word} (${c.yes}/${c.seen})`)
               .join(" · ")}
           </p>
-        </div>
-      ) : null}
-      {data.near_misses.length ? (
-        <div className="flex flex-col gap-2">
-          <h2 className={h}>Near misses: it was sure, you passed</h2>
-          <Thumbs keys={data.near_misses} posts={posts} />
         </div>
       ) : null}
     </section>

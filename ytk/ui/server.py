@@ -779,7 +779,7 @@ async def words_step(slug: str, request: Request):
 
     body = await request.json()
     try:
-        labels = words.save_word(slug, body.get("yes"), body.get("seen"))
+        labels = words.save_word(slug, body.get("yes"), body.get("seen"), no=body.get("no"))
         n = max(0, min(int(body.get("n") or 0), 30))
         exclude = [str(k) for k in body.get("exclude") or []]
     except KeyError:
@@ -789,8 +789,9 @@ async def words_step(slug: str, request: Request):
 
     def run() -> dict[str, Any]:
         order = words.stack_order(list(themes.load()["posts"]))
-        picks = words.step(slug, order, labels["yes"], labels["seen"], exclude, n)
-        return {"picks": picks, "stats": words.stats(slug, labels["yes"], labels["seen"])}
+        yes, seen, no = labels["yes"], labels["seen"], labels["no"]
+        picks = words.step(slug, order, yes, seen, exclude, n, no=no)
+        return {"picks": picks, "stats": words.stats(slug, yes, seen, no=no)}
 
     return await run_in_threadpool(run)
 
@@ -809,7 +810,9 @@ async def words_readback(slug: str, top: int = 48):
     def run() -> dict[str, Any]:
         posts = themes.load()["posts"]
         labels = {k: str(p.get("label") or "") for k, p in posts.items()}
-        return words.readback(slug, w["yes"], w["seen"], labels, top=max(1, min(top, 600)))
+        return words.readback(
+            slug, w["yes"], w["seen"], labels, top=max(1, min(top, 600)), no=w["no"]
+        )
 
     return await run_in_threadpool(run)
 

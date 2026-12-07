@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { WordStats } from "../api/words";
-import { fitLine, flag, refill, statsLine, topUp, turn } from "./wordStack";
+import { fitLine, flag, judge, refill, statsLine, topUp, turn } from "./wordStack";
 
-const empty = { yes: [], seen: [] };
+const empty = { yes: [], seen: [], no: [] };
 const stats = (over: Partial<WordStats>): WordStats => ({
   yes: 0,
   seen: 0,
+  no: 0,
   warmup: 0,
   loading: false,
   fit: null,
@@ -19,7 +20,7 @@ const stats = (over: Partial<WordStats>): WordStats => ({
 describe("word stack", () => {
   it("a yes adds to the word and turning the page marks the rest seen", () => {
     expect(flag(empty, "a").yes).toEqual(["a"]);
-    expect(turn({ yes: ["b"], seen: [] }, ["a", "c"]).seen).toEqual(["a", "c"]);
+    expect(turn({ yes: ["b"], seen: [], no: [] }, ["a", "c"]).seen).toEqual(["a", "c"]);
   });
 
   it("a pick fills the flagged post's slot; none, or a repeat, shrinks the page", () => {
@@ -31,6 +32,13 @@ describe("word stack", () => {
   it("an undo that lands on a half-loaded page fills it back up", () => {
     expect(topUp([], ["a", "b", "c"], 2)).toEqual(["a", "b"]);
     expect(topUp(["x", "~y"], ["x", "b", "c"], 3)).toEqual(["x", "b", "c"]);
+  });
+
+  it("a verdict said outright replaces a skip, and can be reversed", () => {
+    const skipped = { yes: [], seen: ["a", "b"], no: [] };
+    expect(judge(skipped, "a", true)).toEqual({ yes: ["a"], seen: ["b"], no: [] });
+    expect(judge(skipped, "a", false)).toEqual({ yes: [], seen: ["b"], no: ["a"] });
+    expect(judge({ yes: ["a"], seen: [], no: [] }, "a", false).no).toEqual(["a"]);
   });
 
   it("says where learning stands, in the word's own name", () => {
@@ -50,6 +58,6 @@ describe("word stack", () => {
     expect(fitLine(stats({}), "artsy")).toBe("");
     expect(
       fitLine(stats({ fit: { round: 12, yes: 34, seen: 210, seconds: 0.15, at: "" } }), "artsy"),
-    ).toBe("retrain 12: learned from 34 artsy and 210 seen in 0.15 s");
+    ).toBe("retrain 12: learned from 34 artsy and 210 skipped in 0.15 s");
   });
 });

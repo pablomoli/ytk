@@ -58,6 +58,7 @@ def test_words_are_created_listed_and_saved_apart(root):
         "name": "Cozy Rooms",
         "yes": [key(1)],
         "seen": [key(2)],
+        "no": [],
     }
     assert [x["slug"] for x in w.list_words(root)] == ["cozy-rooms"]
     with pytest.raises(KeyError):
@@ -111,7 +112,7 @@ def test_readback_names_the_planted_traits_and_phrase(root):
     assert not any(p["clear"] and p["auc"] > 0.5 for p in r["phrases"][1:])
     assert r["unlike"] and r["unlike"][0]["phrase"] != "glowing light on a black background"
     assert {c["word"] for c in r["captions"][:3]} >= {"cozy", "neon"}
-    assert r["spaces"] and len(r["near_misses"]) == 6
+    assert r["spaces"] and len(r["near_misses"]) == 12
 
 
 def test_readback_on_random_labels_clears_at_about_the_null_rate(root):
@@ -145,3 +146,33 @@ def test_readback_ranks_as_many_next_posts_as_asked(root):
     assert 0 < r["likely"] <= r["unjudged"] == 160 - 110
     # The planted look is posts 0-49: the ten left unjudged lead the ranking.
     assert {key(i) for i in range(40, 50)} <= set(r["next"][:14])
+
+
+def test_a_firm_no_is_kept_apart_from_a_skip_and_outranked_by_a_yes(root):
+    w.create_word("cozy", root)
+    w.save_word("cozy", [key(1)], [key(2), key(3)], root, no=[key(1), key(3), key(4)])
+    d = w.load_word("cozy", root)
+    assert (d["yes"], d["seen"], d["no"]) == ([key(1)], [key(2)], [key(3), key(4)])
+    # A page that predates firm noes sends none: the stored ones stay.
+    w.save_word("cozy", [key(1)], [key(2)], root)
+    assert w.load_word("cozy", root)["no"] == [key(3), key(4)]
+
+
+def test_a_firm_no_weighs_more_than_a_skip(root):
+    v = w.views(root, wait=True)
+    yes = [key(i) for i in range(30)]
+    seen = [key(i) for i in range(100, 140)]
+    wrong = [key(i) for i in range(30, 40)]  # carry the planted look, judged not the word
+    rest = [v.index()[key(i)] for i in range(40, 50)]
+    skipped = w.fit(v, yes, seen + wrong)
+    firm = w.fit(v, yes, seen, wrong)
+    assert skipped is not None and firm is not None
+    assert firm.proba["all"][rest].mean() < skipped.proba["all"][rest].mean()
+
+
+def test_near_misses_are_skips_only_and_firm_noes_leave_the_ranking(root):
+    yes, seen = [key(i) for i in range(30)], [key(i) for i in range(100, 140)]
+    no = [key(i) for i in range(30, 36)]
+    r = w.readback("cozy", yes, seen + [key(36)], {}, root, top=200, no=no)
+    assert key(36) in r["near_misses"] and not set(no) & set(r["near_misses"])
+    assert not set(no) & set(r["next"])

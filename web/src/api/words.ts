@@ -2,15 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet, apiSend } from "./client";
 
 export type WordSummary = { slug: string; name: string; yes: number; seen: number };
-export type WordLabels = { name: string; yes: string[]; seen: string[] };
-export type Labels = { yes: string[]; seen: string[] };
+/** yes: fits the word. seen: skipped with the page, a light no. no: said outright. */
+export type Labels = { yes: string[]; seen: string[]; no: string[] };
+export type WordLabels = Labels & { name: string };
 
 export type WordStats = {
   yes: number;
   seen: number;
+  no: number;
   warmup: number;
   loading: boolean;
-  fit: { round: number; yes: number; seen: number; seconds: number; at: string } | null;
+  fit: { round: number; yes: number; seen: number; no?: number; seconds: number; at: string } | null;
   tested: number;
   tested_yes: number;
   score: number | null;

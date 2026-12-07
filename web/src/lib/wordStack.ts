@@ -5,7 +5,17 @@ export function flag(labels: Labels, key: string): Labels {
   return { ...labels, yes: [...labels.yes, key] };
 }
 
-/** Move past the page: what is left on it is marked seen. */
+/** A verdict said outright replaces whatever the post had: yes, or a firm no. */
+export function judge(labels: Labels, key: string, yes: boolean): Labels {
+  const without = (keys: string[]) => keys.filter((k) => k !== key);
+  return {
+    yes: yes ? [...without(labels.yes), key] : without(labels.yes),
+    seen: without(labels.seen),
+    no: yes ? without(labels.no) : [...without(labels.no), key],
+  };
+}
+
+/** Move past the page: what is left on it is skipped, a light no. */
 export function turn(labels: Labels, page: string[]): Labels {
   return { ...labels, seen: [...labels.seen, ...page] };
 }
@@ -42,5 +52,6 @@ export function statsLine(s: WordStats, word: string): string {
 export function fitLine(s: WordStats, word: string): string {
   if (!s.fit) return "";
   const f = s.fit;
-  return `retrain ${f.round}: learned from ${f.yes} ${word} and ${f.seen} seen in ${f.seconds} s`;
+  const firm = f.no ? `, ${f.no} no` : "";
+  return `retrain ${f.round}: learned from ${f.yes} ${word}${firm} and ${f.seen} skipped in ${f.seconds} s`;
 }

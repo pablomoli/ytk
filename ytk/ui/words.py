@@ -21,6 +21,7 @@ import random
 import re
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -55,6 +56,7 @@ TRAITS = {
 }
 DIMS = 128
 WARMUP = 30  # yes (and seen) posts before the model picks anything
+SOFT = 0.3  # a post skipped with the page weighs this much of a firm no
 MIX = (("random", 8), ("unsure", 4), ("sure", 2))  # share of a page, out of 14
 MIN_EVAL = 20  # tested posts before a score is shown
 MIN_READ = 8  # yes and seen posts before traits and phrases are read back
@@ -147,19 +149,27 @@ def _dir(root: Path) -> Path:
     old = root / "artsy.yaml"
     if old.exists() and not (d / "artsy.yaml").exists():
         a = cast(dict[str, Any], yaml.safe_load(old.read_text()) or {})
-        _write(d / "artsy.yaml", "artsy", a.get("artsy") or [], a.get("seen") or [])
+        _write(d / "artsy.yaml", "artsy", a.get("artsy") or [], a.get("seen") or [], [])
         if (root / "artsy_log.jsonl").exists():
             (root / "artsy_log.jsonl").rename(d / "artsy.log.jsonl")
     return d
 
 
-def _write(f: Path, name: str, yes: list[Any], seen: list[Any]) -> None:
+def _write(f: Path, name: str, yes: list[Any], seen: list[Any], no: list[Any]) -> None:
+    """One verdict per post: a yes outranks a firm no, which outranks a skip."""
     key = re.compile(r"^[0-9a-f]{12}$")
-    y = list(dict.fromkeys(str(k) for k in yes if key.match(str(k))))
-    s = [k for k in dict.fromkeys(str(k) for k in seen if key.match(str(k))) if k not in set(y)]
+
+    def clean(keys: list[Any], taken: set[str]) -> list[str]:
+        return [
+            k for k in dict.fromkeys(str(k) for k in keys if key.match(str(k))) if k not in taken
+        ]
+
+    y = clean(yes, set())
+    n = clean(no, set(y))
+    s = clean(seen, set(y) | set(n))
     tmp = f.with_suffix(".yaml.tmp")
     tmp.write_text(
-        yaml.safe_dump({"version": 1, "name": name, "yes": y, "seen": s}, sort_keys=False)
+        yaml.safe_dump({"version": 1, "name": name, "yes": y, "seen": s, "no": n}, sort_keys=False)
     )
     tmp.replace(f)
 
@@ -186,7 +196,7 @@ def create_word(name: str, root: Path = CONTENT) -> str:
         raise ValueError("a word needs letters or digits")
     f = _dir(root) / f"{s}.yaml"
     if not f.exists():
-        _write(f, name.strip(), [], [])
+        _write(f, name.strip(), [], [], [])
     return s
 
 
@@ -199,16 +209,21 @@ def load_word(s: str, root: Path = CONTENT) -> dict[str, Any]:
         "name": str(d.get("name") or s),
         "yes": [str(k) for k in cast(list[Any], d.get("yes") or [])],
         "seen": [str(k) for k in cast(list[Any], d.get("seen") or [])],
+        "no": [str(k) for k in cast(list[Any], d.get("no") or [])],
     }
 
 
-def save_word(s: str, yes: Any, seen: Any, root: Path = CONTENT) -> dict[str, list[str]]:
+def save_word(
+    s: str, yes: Any, seen: Any, root: Path = CONTENT, no: Any = None
+) -> dict[str, list[str]]:
     if not isinstance(yes, list) or not isinstance(seen, list):
         raise ValueError("yes and seen must be lists")
     w = load_word(s, root)
-    _write(_dir(root) / f"{s}.yaml", w["name"], cast(list[Any], yes), cast(list[Any], seen))
+    # A page loaded before firm noes existed does not send them: keep the stored ones.
+    firm = cast(list[Any], no) if isinstance(no, list) else w["no"]
+    _write(_dir(root) / f"{s}.yaml", w["name"], cast(list[Any], yes), cast(list[Any], seen), firm)
     d = load_word(s, root)
-    return {"yes": d["yes"], "seen": d["seen"]}
+    return {"yes": d["yes"], "seen": d["seen"], "no": d["no"]}
 
 
 # --- vectors and traits -----------------------------------------------------
@@ -389,7 +404,7 @@ class Fit:
     skill: dict[str, float]  # cross-validated AUC per space
 
 
-def fit(v: Views, yes: list[str], seen: list[str]) -> Fit | None:
+def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fit | None:
     """Every post's probability of a yes, per space and blended; None before WARMUP."""
     from sklearn.linear_model import LogisticRegression  # type: ignore[reportMissingTypeStubs]
     from sklearn.model_selection import (  # type: ignore[reportMissingTypeStubs]
@@ -398,19 +413,29 @@ def fit(v: Views, yes: list[str], seen: list[str]) -> Fit | None:
 
     index = v.index()
     pos = [index[k] for k in yes if k in index]
-    neg = [index[k] for k in seen if k in index]
+    soft = [index[k] for k in seen if k in index]
+    firm = [index[k] for k in no if k in index]
+    neg = soft + firm
     if len(pos) < WARMUP or len(neg) < WARMUP:
         return None
     rows = np.array(pos + neg)
     y = np.r_[np.ones(len(pos)), np.zeros(len(neg))]
+    # Yes and no carry equal total weight; within no, a skip counts SOFT of a firm one.
+    raw = np.r_[np.full(len(soft), SOFT), np.ones(len(firm))]
+    weight = np.r_[np.full(len(pos), 0.5 / len(pos)), 0.5 * raw / raw.sum()] * len(rows)
     proba: dict[str, Floats] = {}
     skill: dict[str, float] = {}
     for f in ALL_SPACES:
         x = v.spaces[f]
-        m = LogisticRegression(C=0.1, class_weight="balanced", max_iter=1000)
-        folds = cast(Floats, cross_val_score(m, x[rows], y, cv=5, scoring="roc_auc"))
+        m = LogisticRegression(C=0.1, max_iter=1000)
+        folds = cast(
+            Floats,
+            cross_val_score(
+                m, x[rows], y, cv=5, scoring="roc_auc", params={"sample_weight": weight}
+            ),
+        )
         skill[f] = float(np.mean(folds))
-        m.fit(x[rows], y)  # type: ignore[reportUnknownMemberType]
+        m.fit(x[rows], y, sample_weight=weight)  # type: ignore[reportUnknownMemberType]
         proba[f] = cast(Floats, m.predict_proba(x))[:, 1]  # type: ignore[reportUnknownMemberType]
     # A space no better than chance gets no say; the floor keeps the blend defined.
     weights = {f: max(s - 0.5, 0.0) + 1e-3 for f, s in skill.items()}
@@ -444,19 +469,21 @@ def step(
     n: int,
     root: Path = CONTENT,
     rng: random.Random | None = None,
+    no: Sequence[str] = (),
 ) -> list[str]:
     """The next `n` posts: random from `order`, or picked by the model once it has learned."""
     rng = rng or random.Random()
-    done = set(yes) | set(seen) | set(exclude)
+    done = set(yes) | set(seen) | set(no) | set(exclude)
     v = views(root)
     t0 = time.perf_counter()
-    model = fit(v, yes, seen) if v is not None and n else None
+    model = fit(v, yes, seen, no) if v is not None and n else None
     if model is not None:
         last = _fits.get(word, {"round": 0})
         _fits[word] = {
             "round": last["round"] + 1,
             "yes": len(yes),
             "seen": len(seen),
+            "no": len(no),
             "seconds": round(time.perf_counter() - t0, 2),
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
@@ -500,8 +527,10 @@ def _auc(pos: list[float], neg: list[float]) -> float:
     return float(((p > q).sum() + 0.5 * (p == q).sum()) / (len(pos) * len(neg)))
 
 
-def stats(word: str, yes: list[str], seen: list[str], root: Path = CONTENT) -> dict[str, Any]:
-    flagged, passed = set(yes), set(seen)
+def stats(
+    word: str, yes: list[str], seen: list[str], root: Path = CONTENT, no: Sequence[str] = ()
+) -> dict[str, Any]:
+    flagged, passed = set(yes), set(seen) | set(no)
     first: dict[str, dict[str, float]] = {}
     f = _log(root, word)
     if f.exists():
@@ -528,6 +557,7 @@ def stats(word: str, yes: list[str], seen: list[str], root: Path = CONTENT) -> d
     return {
         "yes": len(yes),
         "seen": len(seen),
+        "no": len(no),
         "warmup": max(0, WARMUP - len(yes)),
         "loading": views(root) is None,
         "fit": _fits.get(word),
@@ -619,6 +649,7 @@ def readback(
     labels: dict[str, str],
     root: Path = CONTENT,
     top: int = 6,
+    no: Sequence[str] = (),
 ) -> dict[str, Any]:
     """What the word seems to mean so far, in words, numbers and examples."""
     v = views(root)
@@ -629,7 +660,7 @@ def readback(
         "traits": [],
         "phrases": [],
         "unlike": [],
-        "captions": _caption_words(labels, yes, seen),
+        "captions": _caption_words(labels, yes, [*seen, *no]),
         "near_misses": [],
         "next": [],
         "next_scores": [],
@@ -642,7 +673,8 @@ def readback(
         return out
     index = v.index()
     pos = np.array([index[k] for k in yes if k in index], dtype=int)
-    neg = np.array([index[k] for k in seen if k in index], dtype=int)
+    skipped = np.array([index[k] for k in seen if k in index], dtype=int)
+    neg = np.r_[skipped, np.array([index[k] for k in no if k in index], dtype=int)].astype(int)
     if len(pos) < MIN_READ or len(neg) < MIN_READ:
         return out
     out["ready"] = True
@@ -682,16 +714,17 @@ def readback(
         out["phrases"] = [row(int(j)) for j in order[:10]]
         out["unlike"] = [row(int(j)) for j in order[::-1][:6]]
         out["null"] = round(0.5 + p_null, 3)
-    model = fit(v, yes, seen)
+    model = fit(v, yes, seen, no)
     if model is not None:
         out["spaces"] = [
             {"name": NAMES[s], "skill": round(a, 3)}
             for s, a in sorted(model.skill.items(), key=lambda t: -t[1])
         ]
         p = model.proba["all"]
-        seen_rows = neg[np.argsort(-p[neg])][:6]
+        # Only skips can be near misses: a firm no is settled.
+        seen_rows = skipped[np.argsort(-p[skipped])][:12]
         out["near_misses"] = [v.keys[i] for i in seen_rows]
-        labeled = set(yes) | set(seen)
+        labeled = set(yes) | set(seen) | set(no)
         ranked = [int(i) for i in np.argsort(-p) if v.keys[i] not in labeled]
         out["next"] = [v.keys[i] for i in ranked[:top]]
         out["next_scores"] = [round(float(p[i]), 3) for i in ranked[:top]]
