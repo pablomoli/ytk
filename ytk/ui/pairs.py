@@ -378,7 +378,7 @@ def moving(post: Path) -> tuple[float, float] | None:
     if video is None:
         return None
     out = subprocess.run(
-        [_ffmpeg(), "-v", "error", "-i", str(video), "-an"]
+        [_ffmpeg(), "-v", "error", "-threads", "1", "-i", str(video), "-an"]
         + ["-vf", "fps=6,scale=96:-2,select='gte(scene,0)',metadata=print:file=-"]
         + ["-f", "null", "-"],
         capture_output=True,
@@ -571,7 +571,8 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
         "choices": dict(Counter(r["choice"] for _, r in rows)),
         "left_share": round(sum(r["choice"] == "left" for _, r in chose) / max(len(chose), 1), 3),
         "repeats": {
-            "same": sum(a == flip.get(b) for a, b in repeats),
+            # a tie given twice is the same answer; a side is the same when it swapped with the sides
+            "same": sum(a == flip.get(b, b) for a, b in repeats),
             "of": len(repeats),
         },
         "subjects": len({t["subject"] for t, _ in firsts}),
