@@ -12,22 +12,25 @@ evenly; and the best single model of those. Skips count as "not", as they do liv
 from __future__ import annotations
 
 import numpy as np
+from scipy.stats import rankdata
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 from ytk.ui import words as w
 
 
-def centroid(v: w.Views, pos: list[int], neg: list[int], test: np.ndarray) -> dict[str, np.ndarray]:
+def centroid(v: w.Views, pos: list[int], neg: list[int]) -> dict[str, np.ndarray]:
+    """Every post's closeness to the mean yes post minus the mean not post, per model."""
     out = {}
     for f in w.ALL_SPACES:
         x = w._unit(v.spaces[f])
-        out[f] = x[test] @ (x[pos].mean(0) - x[neg].mean(0))
+        out[f] = x @ (x[pos].mean(0) - x[neg].mean(0))
     return out
 
 
 def rank(a: np.ndarray) -> np.ndarray:
-    return a.argsort().argsort() / max(len(a) - 1, 1)
+    """Place among every post in the archive, ties sharing a place: what the page would order."""
+    return rankdata(a, method="average") / len(a)
 
 
 def main() -> None:
@@ -52,8 +55,10 @@ def main() -> None:
             ("by creator", GroupKFold(5).split(keys, y, groups)),
         ):
             got: dict[str, list[float]] = {}
+            dropped = 0
             for tr, te in folds:
                 if len(set(y[te])) < 2:
+                    dropped += 1
                     continue
                 pick = lambda kd: [str(k) for k in keys[tr][kind[tr] == kd]]
                 test = np.array([index[k] for k in keys[te]])
@@ -64,15 +69,23 @@ def main() -> None:
                     got.setdefault(label, []).append(roc_auc_score(y[te], m.proba["all"][test]))
                 pos = [index[k] for k in pick("yes")]
                 neg = [index[k] for k in pick("soft") + pick("firm")]
-                c = centroid(v, pos, neg, test)
-                even = np.mean([rank(c[f]) for f in w.ALL_SPACES], axis=0)
+                c = centroid(v, pos, neg)
+                even = np.mean([rank(c[f]) for f in w.ALL_SPACES], axis=0)[test]
                 got.setdefault("even blend", []).append(roc_auc_score(y[te], even))
-                best = max(roc_auc_score(y[te], c[f]) for f in w.ALL_SPACES)
+                best = max(roc_auc_score(y[te], c[f][test]) for f in w.ALL_SPACES)
                 got.setdefault("best single (peeks)", []).append(best)
+                # the same two rankers on yes against firm no only, where a fold has both
+                hard = (kind[te] != "soft") & (len(set(y[te][kind[te] != "soft"])) == 2)
+                if hard.sum() >= 8:
+                    got.setdefault("firm: live", []).append(
+                        roc_auc_score(y[te][hard], m.proba["all"][test][hard])
+                    )
+                    got.setdefault("firm: even", []).append(roc_auc_score(y[te][hard], even[hard]))
             rows.append((d["name"], name, len(yes), len(soft) + len(firm), len(set(groups)), got))
             print(
                 f"{d['name']:<14}{name:<12}"
-                + "".join(f"{k} {np.mean(a):.3f}  " for k, a in got.items()),
+                + "".join(f"{k} {np.mean(a):.3f}  " for k, a in got.items())
+                + (f"({dropped} folds dropped)" if dropped else ""),
                 flush=True,
             )
     w.SPREAD = spread
@@ -81,7 +94,17 @@ def main() -> None:
         sel = [r for r in rows if r[1] == name]
         print(
             f"{name:<12} mean over {len(sel)} words: "
-            + ", ".join(f"{k} {np.mean([np.mean(r[5][k]) for r in sel]):.3f}" for k in sel[0][5])
+            + ", ".join(
+                f"{k} {np.mean([np.mean(r[5][k]) for r in sel if k in r[5]]):.3f}"
+                for k in (
+                    "live fit",
+                    "no push",
+                    "even blend",
+                    "best single (peeks)",
+                    "firm: live",
+                    "firm: even",
+                )
+            )
         )
 
 
