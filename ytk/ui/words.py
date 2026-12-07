@@ -167,7 +167,13 @@ def _write(f: Path, name: str, yes: list[Any], seen: list[Any]) -> None:
 def list_words(root: Path = CONTENT) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for f in sorted(_dir(root).glob("*.yaml")):
-        w = load_word(f.stem, root)
+        # The content drive is not Mac-formatted: Finder leaves ._<name> metadata files there.
+        if f.name.startswith("."):
+            continue
+        try:
+            w = load_word(f.stem, root)
+        except KeyError:
+            continue
         out.append(
             {"slug": f.stem, "name": w["name"], "yes": len(w["yes"]), "seen": len(w["seen"])}
         )

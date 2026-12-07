@@ -128,3 +128,9 @@ def test_readback_on_random_labels_clears_at_about_the_null_rate(root):
 def test_auc_orders_pairs_and_counts_ties_half():
     assert w._auc([0.9, 0.8], [0.1, 0.2]) == 1.0
     assert w._auc([0.5], [0.5]) == 0.5
+
+
+def test_list_skips_finder_metadata_files(tmp_path):
+    w.create_word("cozy", tmp_path)
+    (tmp_path / "words" / "._cozy.yaml").write_bytes(b"\x00\x05\x16\x07")
+    assert [x["slug"] for x in w.list_words(tmp_path)] == ["cozy"]
