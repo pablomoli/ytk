@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { coilSeats, forms, nextUnsure, planeSeats, PLANE_HALF, ranks, sphereSeats } from "./seats";
+import { coilSeats, forms, formsByRank, kinGroups, nextUnsure, planeSeats, PLANE_HALF, ranks, sphereSeats } from "./seats";
 
 test("ranks place values 0..1, nulls last", () => {
   expect(Array.from(ranks([30, null, 10, 20]), (v) => Math.round(v * 3))).toEqual([2, 3, 0, 1]);
@@ -33,4 +33,18 @@ test("the next post is the least sure of the nearest unjudged", () => {
   const p = [0.5, 0.95, 0.62, 0.6];
   expect(nextUnsure(s, 0, () => false, (i) => p[i], 0.6, 2)).toBe(2);
   expect(nextUnsure(s, 0, (i) => i === 2, (i) => p[i], 0.6, 2)).toBe(3);
+});
+
+test("each group of kin takes its nearest that no earlier group took", () => {
+  const near = [
+    [[1, 2, 3], [], [], []],
+    [[2, 1, 0, 3], [], [], []],
+  ];
+  expect(kinGroups(near, 0, 2)).toEqual([[1, 2], [3]]);
+});
+
+test("forming by rank forms the top share", () => {
+  const { form, formed } = formsByRank([0.1, 0.9, 0.5, 0.7, 0.3], 0.5);
+  expect(formed).toBe(2);
+  expect(Array.from(form, (f) => (f > 0.5 ? 1 : 0))).toEqual([0, 1, 0, 1, 0]);
 });

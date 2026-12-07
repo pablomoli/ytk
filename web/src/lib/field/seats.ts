@@ -116,3 +116,30 @@ export function nextUnsure(
     Math.abs((p(i) ?? sure) - sure) < Math.abs((p(best) ?? sure) - sure) ? i : best,
   );
 }
+
+/** Posts to stand beside `from`, a list per group: each group's nearest that no earlier group took. */
+export function kinGroups(near: number[][][], from: number, rows: number): number[][] {
+  const taken = new Set([from]);
+  return near.map((perPost) => {
+    const out: number[] = [];
+    for (const j of perPost[from] ?? []) {
+      if (out.length === rows) break;
+      if (j < 0 || taken.has(j)) continue;
+      taken.add(j);
+      out.push(j);
+    }
+    return out;
+  });
+}
+
+/** Form by rank: the top `1 - sure` of `values` form, the rest stay dust. */
+export function formsByRank(values: ArrayLike<number>, sure: number): { form: Float32Array; lift: Float32Array; formed: number } {
+  const r = ranks(values);
+  const form = new Float32Array(r.length);
+  let formed = 0;
+  for (let i = 0; i < r.length; i++) {
+    form[i] = smooth(sure - 0.04, sure + 0.04, r[i]);
+    if (form[i] > 0.5) formed++;
+  }
+  return { form, lift: new Float32Array(r.length), formed };
+}

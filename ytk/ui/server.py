@@ -888,6 +888,49 @@ def field_data():
     return FileResponse(f, media_type="application/json")
 
 
+@app.get("/api/field/kin")
+async def field_kin():
+    """Each post's nearest posts per model, and how far the image models agree about it."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    out = await run_in_threadpool(words.kin)
+    if out is None:
+        raise HTTPException(status_code=503, detail="vectors still loading")
+    return out
+
+
+@app.post("/api/field/shared")
+async def field_shared(request: Request):
+    """What a brushed handful of posts have in common that the rest do not."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import themes, words
+
+    keys = [str(k) for k in (await request.json()).get("keys") or []][:2000]
+
+    def run() -> dict[str, Any]:
+        posts = themes.load()["posts"]
+        return words.shared(keys, {k: str(p.get("label") or "") for k, p in posts.items()})
+
+    return await run_in_threadpool(run)
+
+
+@app.post("/api/field/keep")
+async def field_keep(request: Request):
+    """Keep a brushed handful as a new word: they are its first posts that fit."""
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        slug = words.create_word(str(body.get("name") or ""))
+        words.save_word(slug, [str(k) for k in body.get("keys") or []], [])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"slug": slug}
+
+
 @app.get("/api/field/atlas.jpg")
 def field_atlas():
     from fastapi.responses import FileResponse

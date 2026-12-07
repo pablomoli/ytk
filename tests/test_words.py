@@ -257,6 +257,32 @@ def test_scores_and_one_post_verdicts(root):
     w.judge(s, key(0), "clear", root)
     assert w.load_word(s, root)["seen"] == []
     out = w.scores(s, root)
-    assert out["p"] == {} and out["more_yes"] == w.WARMUP
+    assert out["p"] == {} and out["by"] == {} and out["more_yes"] == w.WARMUP
     with pytest.raises(ValueError):
         w.judge(s, key(0), "maybe", root)
+
+
+def test_scores_carry_each_model_and_kin_follows_the_planted_look(root):
+    s = w.create_word("planted", root)
+    w.save_word(s, [key(i) for i in range(35)], [key(i) for i in range(60, 100)], root)
+    out = w.scores(s, root)
+    assert out["order"] == [key(i) for i in range(N)]
+    assert set(out["by"]) == set(w.ALL_SPACES) and len(out["by"]["dinov3"]) == N
+    # the look was planted in DINOv3 and SigLIP only: those read it, the text model cannot
+    assert out["skill"]["dinov3"] > 0.9 > out["skill"]["text"]
+    k = w.kin(root, k=4, among=10)
+    assert k is not None and k["keys"] == out["order"]
+    assert set(k["near"]) == set(w.KIN) and len(k["near"]["style"][0]) == 4
+    planted = k["near"]["structure"][0]
+    assert all(j < PLANTED for j in planted) and 0 not in planted
+    assert all(0 <= a <= 1 for a in k["agree"])
+
+
+def test_a_handful_of_planted_posts_reads_back_what_was_planted(root):
+    out = w.shared([key(i) for i in range(12)], {}, root)
+    assert out["ready"] and out["n"] == 12
+    assert "glowing light on a black background" in out["phrases"]
+    assert "more of the frame near black" in out["traits"] and "brightness" in out["traits_less"]
+    # planted in the structure and subject models; the style and text vectors are noise
+    assert {r["by"] for r in out["held"][:2]} == {"structure", "subject"}
+    assert w.shared([key(0)], {}, root)["ready"] is False

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { queryClient } from "../api/client";
-import type { Arrange, Verdict, WordScores } from "../api/field";
-import { judge, scoresKey, useField, useScores } from "../api/field";
+import type { Arrange, KinGroup, Space, Verdict, WordScores } from "../api/field";
+import { judge, keep, scoresKey, useField, useKin, useScores, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import { useWords } from "../api/words";
 import { poster } from "../components/PostMedia";
 import { ErrorState } from "../components/StateViews";
 import type { FieldHandle } from "../lib/field/scene";
 import { mountField } from "../lib/field/scene";
-import { coilSeats, forms, nextUnsure, planeSeats, sphereSeats } from "../lib/field/seats";
+import { coilSeats, forms, formsByRank, kinGroups, nextUnsure, planeSeats, sphereSeats } from "../lib/field/seats";
 import besley from "../fonts/Besley-normal.woff2";
 import besleyItalic from "../fonts/Besley-italic.woff2";
 
@@ -24,6 +24,17 @@ const FORMS: { id: Form; label: string }[] = [
   { id: "against", label: "against" },
 ];
 const ROOM = 400;
+// each model, by what it looks at; the mixed one was trained to copy several of the others
+const READERS: { id: Space | "all"; label: string }[] = [
+  { id: "all", label: "all together" },
+  { id: "siglip2", label: "subject" },
+  { id: "dinov3", label: "structure" },
+  { id: "csd", label: "style" },
+  { id: "radio", label: "mixed" },
+  { id: "text", label: "words" },
+];
+const KIN: KinGroup[] = ["subject", "structure", "style", "words"];
+const KIN_ROWS = 5;
 const FACE = '"Besley", Georgia, serif';
 
 function useFace() {
@@ -111,12 +122,43 @@ function FieldPage() {
   const [hovered, setHovered] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [sound, setSound] = useState(false);
+  const [reader, setReader] = useState<Space | "all">("all");
+  const [parted, setParted] = useState(false);
+  const [kinOn, setKinOn] = useState(true);
+  const kin = useKin().data;
+  const columnRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [patch, setPatch] = useState<number[]>([]);
+  const [naming, setNaming] = useState("");
   const [mounted, setMounted] = useState(false);
   const [fps, setFps] = useState<number | null>(null);
   const data = field.data;
   const posts = themes.data?.posts;
-  const list = words.data?.words ?? [];
+  const list = useMemo(() => words.data?.words ?? [], [words.data]);
   const word = useScores(slug).data ?? null;
+  // the lit word as one model alone reads it, or as all of them do together
+  const read = useMemo(() => {
+    const col = word && reader !== "all" ? word.by[reader] : undefined;
+    if (!word || !col) return word;
+    const p: Record<string, number> = {};
+    word.order.forEach((k, i) => { p[k] = col[i]; });
+    return { ...word, p };
+  }, [word, reader]);
+  const orderAt = useMemo(() => new Map(word?.order.map((k, i) => [k, i])), [word?.order]);
+  // the kin table speaks in its own post order; bring it into the field's
+  const family = useMemo(() => {
+    if (!data || !kin) return null;
+    const at = new Map(data.keys.map((k, i) => [k, i]));
+    const toField = kin.keys.map((k) => at.get(k) ?? -1);
+    const fromField = new Map(kin.keys.map((k, j) => [at.get(k) ?? -1, j]));
+    const rows = (g: KinGroup) =>
+      data.keys.map((_, i) => (kin.near[g][fromField.get(i) ?? -1] ?? []).map((j) => toField[j]));
+    return {
+      near: KIN.map(rows),
+      agree: data.keys.map((_, i) => kin.agree[fromField.get(i) ?? -1] ?? 1),
+    };
+  }, [data, kin]);
+  const postsRef = useRef(themes.data?.posts);
+  postsRef.current = themes.data?.posts;
   const against = useScores(form === "against" ? other : null).data ?? null;
 
   useEffect(() => {
@@ -124,8 +166,25 @@ function FieldPage() {
     if (!canvas || !data || !atlas) return;
     const h = mountField(
       canvas,
-      { count: data.keys.length, aspect: data.aspect, atlas, atlasGrid: [data.cols, data.rows] },
-      { onHover: setHovered, onPick: setSelected },
+      {
+        count: data.keys.length, aspect: data.aspect, atlas, atlasGrid: [data.cols, data.rows],
+        cover: (i) => {
+          const post = postsRef.current?.[data.keys[i]];
+          return post ? poster(data.keys[i], post) : undefined;
+        },
+      },
+      {
+        onHover: setHovered,
+        onPick: setSelected,
+        onGather: setPatch,
+        // labels ride the camera: placed here each frame, never through React state
+        onColumns: (xy) =>
+          columnRefs.current.forEach((el, k) => {
+            if (!el) return;
+            el.style.opacity = xy ? "1" : "0";
+            if (xy) el.style.transform = `translate(${xy[k * 2]}px, ${xy[k * 2 + 1]}px) translate(-50%, -100%)`;
+          }),
+      },
     );
     handle.current = h;
     setMounted(true);
@@ -152,7 +211,8 @@ function FieldPage() {
 
   const shape = useMemo(() => {
     if (!data) return null;
-    const one = forms(data.keys, slug ? word : null, sure);
+    if (parted && family) return formsByRank(family.agree.map((a) => 1 - a), sure);
+    const one = forms(data.keys, slug ? read : null, sure);
     if (form !== "against" || !against) return one;
     // set against each other, a picture forms for either word: the corner holds what is both
     const two = forms(data.keys, against, sure);
@@ -162,7 +222,7 @@ function FieldPage() {
       if (one.form[i] > 0.5) one.formed++;
     });
     return one;
-  }, [data, slug, word, sure, form, against]);
+  }, [data, slug, read, sure, form, against, parted, family]);
   useEffect(() => {
     if (mounted && shape && (!slug || word)) handle.current?.setForms(shape.form, shape.lift);
   }, [mounted, shape, slug, word]);
@@ -181,6 +241,10 @@ function FieldPage() {
     });
   }, [mounted, selected, data, posts]);
   useEffect(() => handle.current?.setSound(sound), [sound, selected]);
+  useEffect(() => {
+    if (!mounted || selected === null) return;
+    handle.current?.call(kinOn && family ? kinGroups(family.near, selected, KIN_ROWS) : null);
+  }, [mounted, selected, kinOn, family, seats]);
 
   const verdictOf = (w: WordScores | null, key: string): Verdict | null =>
     !w ? null : w.yes.includes(key) ? "yes" : w.no.includes(key) ? "no" : w.seen.includes(key) ? "seen" : null;
@@ -200,18 +264,34 @@ function FieldPage() {
       });
       if (verdict === "clear" || !live.current) return;
       const done = new Set([...now.yes, ...now.no, ...now.seen]);
-      const next = nextUnsure(live.current, selected, (i) => done.has(data.keys[i]), (i) => word.p[data.keys[i]], sure);
+      const p = (read ?? word).p;
+      const next = nextUnsure(live.current, selected, (i) => done.has(data.keys[i]), (i) => p[data.keys[i]], sure);
       if (next !== null) setSelected(next);
     },
-    [slug, word, selected, data, sure],
+    [slug, word, read, selected, data, sure],
   );
+
+  const patchKeys = useMemo(() => (data && patch.length ? patch.map((i) => data.keys[i]) : null), [data, patch]);
+  const shared = useShared(patchKeys);
+  const letGo = useCallback(() => { handle.current?.release(); setPatch([]); setNaming(""); }, []);
+  const keepPatch = () => {
+    if (!patchKeys || !naming.trim()) return;
+    void keep(naming, patchKeys).then(({ slug: made }) => {
+      void queryClient.invalidateQueries({ queryKey: ["words"] });
+      letGo();
+      setParted(false);
+      setSlug(made);
+    });
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea")) return;
-      if (e.key === "Escape") setSelected(null);
-      else if (e.key === "0") setSlug(null);
-      else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) setSlug(list[Number(e.key) - 1].slug);
+      if (e.key === "Escape") { if (selected === null) letGo(); setSelected(null); }
+      else if (e.key === "0") { setSlug(null); setParted(false); }
+      else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) { setSlug(list[Number(e.key) - 1].slug); setParted(false); }
+      else if (e.key.toLowerCase() === "p") { setParted((v) => !v); setSlug(null); }
+      else if (selected !== null && e.key.toLowerCase() === "k") setKinOn((v) => !v);
       else if (selected !== null && e.key.toLowerCase() === "y") say("yes");
       else if (selected !== null && e.key.toLowerCase() === "n") say("no");
       else if (selected !== null && e.key.toLowerCase() === "s") say("seen");
@@ -219,7 +299,7 @@ function FieldPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [list, selected, say]);
+  }, [list, selected, say, letGo]);
 
   if (field.isError) return <ErrorState error={field.error} onRetry={() => void field.refetch()} />;
 
@@ -236,7 +316,9 @@ function FieldPage() {
     setOther(others[(i + 1) % others.length].slug);
   };
   const caption = hovered !== null && data ? posts?.[data.keys[hovered]]?.label : undefined;
-  const hoverP = hovered !== null && data && word ? word.p[data.keys[hovered]] : undefined;
+  const hoverP = hovered !== null && data && read ? read.p[data.keys[hovered]] : undefined;
+  const hoverAgree = parted && hovered !== null && family ? family.agree[hovered] : undefined;
+  const mine = key && word ? orderAt.get(key) : undefined;
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a0c]" style={{ fontFamily: FACE }}>
@@ -282,6 +364,9 @@ function FieldPage() {
               : "both words must have learned before they can be set against each other"}
           </div>
         ) : null}
+        {form !== "against" && form !== "date" ? (
+          <div className="text-[12px] italic text-ink2/50">hold shift and drag over posts to gather them and see what they share</div>
+        ) : null}
         {form === "date" ? (
           <div className="text-[12px] italic text-ink2/70">oldest post at the foot, by the day it was posted</div>
         ) : null}
@@ -291,14 +376,30 @@ function FieldPage() {
         <div className="mb-1 text-[12px] italic text-ink2/70">light a word</div>
         <div className="pointer-events-auto flex flex-col items-start gap-1.5">
           {list.slice(0, 9).map((w, i) => (
-            <Word key={w.slug} on={slug === w.slug} hint={String(i + 1)} onClick={() => setSlug(slug === w.slug ? null : w.slug)}>
+            <Word key={w.slug} on={slug === w.slug} hint={String(i + 1)} onClick={() => { setSlug(slug === w.slug ? null : w.slug); setParted(false); }}>
               {w.name}
             </Word>
           ))}
-          <Word on={slug === null} hint="0" onClick={() => setSlug(null)}>
+          <Word on={slug === null && !parted} hint="0" onClick={() => { setSlug(null); setParted(false); }}>
             every cover
           </Word>
+          <Word on={parted} hint="P" onClick={() => { setParted(!parted); setSlug(null); }}>
+            where the models part
+          </Word>
         </div>
+        {parted ? (
+          <div className="pointer-events-auto mt-4 flex flex-col gap-1">
+            <div className="max-w-[34ch] text-[12px] italic text-ink2/70">
+              formed: the posts whose nearest posts differ most between subject, structure and style
+            </div>
+            <Sure value={sure} onChange={setSure} />
+            {shape ? (
+              <div className="text-[13px] text-ink2">
+                {shape.formed.toLocaleString()} formed of {data?.keys.length.toLocaleString()}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {slug ? (
           <div className="pointer-events-auto mt-4 flex flex-col gap-1">
             <div className="text-[12px] italic text-ink2/70">
@@ -307,6 +408,27 @@ function FieldPage() {
                 : `how sure before a picture forms: ${Math.round(sure * 100)}%`}
             </div>
             {learning ? null : <Sure value={sure} onChange={setSure} />}
+            {learning || !word ? null : (
+              <>
+                <div className="mt-2 text-[12px] italic text-ink2/70">as read by, with how well each tells yes from no</div>
+                <div className="flex max-w-[17rem] flex-wrap items-baseline gap-x-4 gap-y-1">
+                  {READERS.map((r) => {
+                    const skill = r.id === "all" ? undefined : word.skill[r.id];
+                    return (
+                      <Word
+                        key={r.id}
+                        on={reader === r.id}
+                        size="text-[14px]"
+                        {...(skill === undefined ? {} : { hint: String(Math.round(skill * 100)) })}
+                        onClick={() => setReader(r.id)}
+                      >
+                        {r.label}
+                      </Word>
+                    );
+                  })}
+                </div>
+              </>
+            )}
             {word && shape ? (
               <div className="text-[13px] text-ink2">
                 {shape.formed.toLocaleString()} formed of {data?.keys.length.toLocaleString()} · {word.yes.length} taught
@@ -316,12 +438,27 @@ function FieldPage() {
         ) : null}
       </div>
 
-      {caption && selected === null ? (
+      {KIN.map((g, k) => (
+        <div
+          key={g}
+          ref={(el) => { columnRefs.current[k] = el; }}
+          className="pointer-events-none absolute left-0 top-0 whitespace-nowrap text-[12px] italic text-ink2 opacity-0 transition-opacity duration-500 [text-shadow:0_1px_10px_#000]"
+        >
+          alike in {g}
+        </div>
+      ))}
+
+      {caption ? (
         <div className="pointer-events-none absolute bottom-7 left-1/2 max-w-[46ch] -translate-x-1/2 text-center text-[14px] leading-snug text-ink [text-shadow:0_1px_12px_#000,0_0_3px_#000]">
           <span className="line-clamp-2">{caption}</span>
           {hoverP !== undefined ? (
             <span className="text-[12px] italic text-accent">
               {name(slug)} {Math.round(hoverP * 100)}%
+            </span>
+          ) : null}
+          {hoverAgree !== undefined ? (
+            <span className="text-[12px] italic text-accent">
+              the models share {Math.round(hoverAgree * 100)}% of its nearest posts
             </span>
           ) : null}
         </div>
@@ -350,6 +487,23 @@ function FieldPage() {
               {said ? (
                 <Word on={false} size="text-[13px]" onClick={() => say("clear")}>take it back</Word>
               ) : null}
+              {mine !== undefined ? (
+                <div className="mt-3 flex flex-col gap-1">
+                  {READERS.filter((r) => r.id !== "all").map((r) => {
+                    const v = word?.by[r.id as Space]?.[mine];
+                    return v === undefined ? null : (
+                      <div key={r.id} className="flex items-center gap-3 text-[12px] italic text-ink2">
+                        <span className="w-16">{r.label}</span>
+                        <span className="relative h-px w-28 bg-ink2/30">
+                          <span className="absolute left-0 top-0 h-px bg-accent" style={{ width: `${v * 100}%` }} />
+                          <span className="absolute -top-1 h-2 w-px bg-accent" style={{ left: `${v * 100}%` }} />
+                        </span>
+                        <span>{Math.round(v * 100)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="text-[13px] italic text-ink2">light a word on the left to teach it from here</div>
@@ -363,7 +517,60 @@ function FieldPage() {
                 open the post
               </a>
             ) : null}
+            <Word on={kinOn} hint="K" size="text-[13px]" onClick={() => setKinOn(!kinOn)}>its nearest</Word>
             <Word on={false} hint="esc" size="text-[13px]" onClick={() => setSelected(null)}>back</Word>
+          </div>
+        </div>
+      ) : null}
+
+      {patch.length && !key ? (
+        <div
+          className="absolute bottom-0 right-0 top-0 flex flex-col justify-center gap-4 pl-16 pr-9"
+          style={{ width: ROOM, background: "linear-gradient(to right, transparent, #0a0a0cdd 38%)" }}
+        >
+          <div className="text-[30px] leading-none tracking-[-0.02em] text-ink" style={{ fontWeight: 620 }}>
+            {patch.length} gathered
+          </div>
+          {!shared.data ? (
+            <div className="text-[13px] italic text-ink2">reading what they share</div>
+          ) : !shared.data.ready ? (
+            <div className="text-[13px] italic text-ink2">gather at least eight for a reading</div>
+          ) : (
+            <div className="flex flex-col gap-3 text-[14px] leading-snug text-ink">
+              <div className="text-[12px] italic text-ink2/70">against 400 of the rest, they are</div>
+              {[
+                ["more like", shared.data.phrases.join(", ")],
+                ["measured", [...shared.data.traits, ...shared.data.traits_less.map((t) => `less ${t}`)].join(", ")],
+                ["their captions say", shared.data.captions.join(", ")],
+              ].map(([label, text]) => (
+                <div key={label}>
+                  <span className="text-[12px] italic text-ink2">{label} </span>
+                  {text || <span className="text-ink2/60">nothing that stands clear of chance</span>}
+                </div>
+              ))}
+              <div>
+                <span className="text-[12px] italic text-ink2">held together by </span>
+                {shared.data.held.map((r, i) => (
+                  <span key={r.by} className={i === 0 ? "text-accent" : "text-ink2"}>
+                    {i ? " · " : ""}{r.by} {Math.round(r.auc * 100)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="mt-2 flex items-baseline gap-4">
+            <input
+              value={naming}
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") keepPatch(); }}
+              placeholder="name what this is"
+              className="w-44 border-0 border-b border-ink2/40 bg-transparent pb-1 text-[16px] text-ink outline-none placeholder:italic placeholder:text-ink2/50 focus:border-accent"
+              style={{ fontFamily: FACE }}
+            />
+            <Word on={false} size="text-[14px]" onClick={keepPatch}>keep as a word</Word>
+          </div>
+          <div className="flex items-baseline gap-5">
+            <Word on={false} hint="esc" size="text-[13px]" onClick={letGo}>let go</Word>
           </div>
         </div>
       ) : null}

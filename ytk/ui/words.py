@@ -402,9 +402,9 @@ def views(root: Path = CONTENT, wait: bool = False) -> Views | None:
 
 
 def reset() -> None:
-    global _views, _building
+    global _views, _building, _kin
     with _lock:
-        _views, _building = None, False
+        _views, _building, _kin = None, False, None
         _fits.clear()
         _texts.clear()
 
@@ -459,24 +459,73 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
 
 
 def scores(s: str, root: Path = CONTENT) -> dict[str, Any]:
-    """Every post's blended probability for a word, and what the model still lacks."""
+    """Every post's probability for a word, blended and per model, and what the model lacks."""
     w = load_word(s, root)
     v = views(root)
     model = fit(v, w["yes"], w["seen"], w["no"]) if v is not None else None
-    p = (
-        {}
-        if model is None or v is None
-        else dict(zip(v.keys, np.round(model.proba["all"], 3).tolist(), strict=True))
-    )
-    return {
+    out: dict[str, Any] = {
         "name": w["name"],
         "yes": w["yes"],
         "seen": w["seen"],
         "no": w["no"],
-        "p": p,
+        "p": {},
+        "order": [],
+        "by": {},
+        "skill": {},
         "more_yes": max(0, WARMUP - len(w["yes"])),
         "more_not": max(0, WARMUP - len(w["seen"]) - len(w["no"])),
     }
+    if model is None or v is None:
+        return out
+    out["p"] = dict(zip(v.keys, np.round(model.proba["all"], 3).tolist(), strict=True))
+    out["order"] = v.keys
+    out["by"] = {f: np.round(model.proba[f], 2).tolist() for f in ALL_SPACES}
+    out["skill"] = {f: round(a, 3) for f, a in model.skill.items()}
+    return out
+
+
+# --- kin: each post's nearest posts, one list per model ------------------------
+
+KIN = {"subject": "siglip2", "structure": "dinov3", "style": "csd", "words": "text"}
+_kin: tuple[int, dict[str, Any]] | None = None
+
+
+def kin(root: Path = CONTENT, k: int = 12, among: int = 20) -> dict[str, Any] | None:
+    """Each post's k nearest posts as each model sees them, and how far the image models agree.
+
+    `agree` is the share of a post's `among` nearest that two image models have in common,
+    averaged over the three pairs: 1 when they pick the same neighbors, 0 when none are shared.
+    """
+    global _kin
+    v = views(root)
+    if v is None:
+        return None
+    if _kin is not None and _kin[0] == id(v):
+        return _kin[1]
+    near: dict[str, NDArray[np.intp]] = {}
+    for name, space in KIN.items():
+        x = _unit(v.spaces[space])
+        sim = x @ x.T
+        np.fill_diagonal(sim, -np.inf)
+        top = np.argpartition(-sim, among, axis=1)[:, :among]
+        near[name] = np.take_along_axis(
+            top, np.argsort(-np.take_along_axis(sim, top, axis=1), axis=1), axis=1
+        )
+    sets = {
+        name: [set(r.tolist()) for r in near[name]] for name in ("subject", "structure", "style")
+    }
+    pairs = (("subject", "structure"), ("subject", "style"), ("structure", "style"))
+    agree = [
+        float(np.mean([len(sets[a][i] & sets[b][i]) / among for a, b in pairs]))
+        for i in range(len(v.keys))
+    ]
+    out = {
+        "keys": v.keys,
+        "near": {name: rows[:, :k].tolist() for name, rows in near.items()},
+        "agree": np.round(agree, 3).tolist(),
+    }
+    _kin = (id(v), out)
+    return out
 
 
 def judge(s: str, key: str, verdict: str, root: Path = CONTENT) -> None:
@@ -922,4 +971,52 @@ def readback(
         # Above even odds under balanced classes: a size for the word, not a calibrated count.
         out["likely"] = sum(1 for i in ranked if p[i] > 0.5)
         out["unjudged"] = len(ranked)
+    return out
+
+
+# --- a patch of the field: what a handful of posts share -----------------------
+
+
+def shared(
+    keys: Sequence[str], labels: dict[str, str], root: Path = CONTENT, rest: int = 400
+) -> dict[str, Any]:
+    """What a handful of posts have in common that a sample of the others does not.
+
+    Phrases, traits and caption words are the readback's, with the handful as yes and the
+    sample as not. `held` says which model keeps them together: how well nearness to their
+    middle (each member measured against the middle of the others) tells them from the rest.
+    """
+    v = views(root)
+    out: dict[str, Any] = {"n": 0, "ready": False, "phrases": [], "captions": [], "held": []}
+    out.update(traits=[], traits_less=[])
+    if v is None:
+        return out
+    index = v.index()
+    mine = sorted({index[k] for k in keys if k in index})
+    out["n"] = len(mine)
+    if len(mine) < MIN_READ:
+        return out
+    inside = set(mine)
+    pool = np.array([i for i in range(len(v.keys)) if i not in inside])
+    others = np.random.default_rng(0).choice(pool, min(rest, len(pool)), replace=False)
+    read = readback(
+        "", [v.keys[i] for i in mine], [v.keys[int(i)] for i in others], labels, root, top=1
+    )
+    rows = np.array(mine)
+    held: list[dict[str, Any]] = []
+    for name, space in KIN.items():
+        x = _unit(v.spaces[space])
+        total = x[rows].sum(0)
+        # a member is measured against the others' middle, or it would vouch for itself
+        own = (x[rows] * _unit(total - x[rows])).sum(1)
+        far = x[others] @ _unit(total[None])[0]
+        held.append({"by": name, "auc": round(_auc(own.tolist(), far.tolist()), 3)})
+    out.update(
+        ready=True,
+        phrases=[r["phrase"] for r in read["phrases"] if r["clear"]][:6],
+        traits=[r["more"] for r in read["traits"] if r["clear"] and r["auc"] > 0.5],
+        traits_less=[r["trait"] for r in read["traits"] if r["clear"] and r["auc"] < 0.5],
+        captions=[r["word"] for r in read["captions"] if r["z"] > 1.5][:8],
+        held=sorted(held, key=lambda r: -r["auc"]),
+    )
     return out
