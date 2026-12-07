@@ -25,6 +25,9 @@ export type Readback = {
   ready: boolean;
   loading?: boolean;
   need: number;
+  /** Posts still missing before the model learns: ones that fit, ones that do not. */
+  more_yes?: number;
+  more_not?: number;
   spaces: { name: string; skill: number }[];
   traits: { trait: string; more: string; auc: number; yes: number; seen: number; clear: boolean }[];
   phrases: { phrase: string; auc: number; clear: boolean }[];

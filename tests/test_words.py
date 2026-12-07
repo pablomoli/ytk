@@ -201,3 +201,9 @@ def test_rank_like_puts_the_planted_look_first(root):
     among = [key(i) for i in range(160)]
     top = w.rank_like(v, ["glowing light on a black background"], among, root)[:30]
     assert sum(int(k, 16) < PLANTED for k in top) >= 27
+
+
+def test_readback_says_what_the_model_still_needs(root):
+    yes = [key(i) for i in range(30)]
+    r = w.readback("cozy", yes, [key(i) for i in range(100, 114)], {}, root)
+    assert (r["more_yes"], r["more_not"], r["next"]) == (0, 16, [])

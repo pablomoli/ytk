@@ -408,6 +408,18 @@ function ReadbackPanel({
       aria-label={`What ${name} means so far`}
       className="flex flex-col gap-5 rounded-card border border-line bg-bg1 p-4"
     >
+      {data.more_yes || data.more_not ? (
+        <p className="m-0 text-ink">
+          It has not learned “{name}” yet, so it cannot rank posts: it still needs{" "}
+          {[
+            data.more_yes ? `${data.more_yes} more that fit` : "",
+            data.more_not ? `${data.more_not} more that do not (skip past them with Space)` : "",
+          ]
+            .filter(Boolean)
+            .join(" and ")}
+          . What follows only compares the posts you have judged.
+        </p>
+      ) : null}
       {gallery.length ? (
         <div className="flex flex-col gap-2">
           <h2 className={h}>What it thinks is “{name}”</h2>

@@ -713,6 +713,9 @@ def readback(
     if len(pos) < MIN_READ or len(neg) < MIN_READ:
         return out
     out["ready"] = True
+    # The model needs WARMUP of each; until then there is no ranking to show.
+    out["more_yes"] = max(0, WARMUP - len(yes))
+    out["more_not"] = max(0, WARMUP - len(seen) - len(no))
     names = list(TRAITS)
     t_auc, t_null = _rank_auc(v.traits, pos, neg, SHUFFLES, 0)
     yes_med = np.nanmedian(v.traits[pos], 0)
