@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { queryClient } from "../api/client";
 import type { Arrange, KinGroup, Space, Verdict, WordScores } from "../api/field";
-import { fetchScoresAhead, judge, keep, scoresKey, useField, useKin, useMoving, useScores, useShared } from "../api/field";
+import { fetchScoresAhead, judge, keep, keepCreator, scoresKey, useCreators, useField, useKin, useMoving, useScores, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import { useWords } from "../api/words";
 import { poster } from "../components/PostMedia";
@@ -112,6 +112,7 @@ function FieldPage() {
   const field = useField();
   const themes = useThemes();
   const words = useWords();
+  const by = useCreators().data?.by;
   const atlas = useAtlas();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handle = useRef<FieldHandle | null>(null);
@@ -311,6 +312,15 @@ function FieldPage() {
   const name = (s: string | null) => list.find((w) => w.slug === s)?.name ?? "";
   const key = data && selected !== null ? data.keys[selected] : null;
   const post = key ? posts?.[key] : undefined;
+  const who = key ? by?.[key] : undefined;
+  const theirs = who && by ? Object.values(by).filter((a) => a === who).length : 0;
+  const keepWho = () => {
+    if (!who) return;
+    void keepCreator(who).then(({ slug: made }) => {
+      void queryClient.invalidateQueries({ queryKey: ["words"] });
+      setSlug(made);
+    });
+  };
   const said = key ? verdictOf(word, key) : null;
   const p = key && word ? word.p[key] : undefined;
   const learning = slug && word && !Object.keys(word.p).length;
@@ -513,6 +523,14 @@ function FieldPage() {
           ) : (
             <div className="text-[13px] italic text-ink2">light a word on the left to teach it from here</div>
           )}
+          {who && theirs > 1 ? (
+            <div className="text-[13px] whitespace-nowrap">
+              <Word on={false} size="text-[13px]" onClick={keepWho}>
+                keep @{who} as a word
+              </Word>
+              <span className="ml-3 italic text-ink2/60">{theirs} saved</span>
+            </div>
+          ) : null}
           <div className="flex items-baseline gap-5 text-[13px]">
             {post?.video ? (
               <Word on={sound} hint="M" size="text-[13px]" onClick={() => setSound(!sound)}>sound</Word>

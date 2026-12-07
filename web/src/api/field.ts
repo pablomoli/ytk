@@ -108,3 +108,15 @@ export function useShared(keys: string[] | null) {
 
 export const keep = (name: string, keys: string[]) =>
   apiSend<{ slug: string }>("/api/field/keep", "POST", { name, keys });
+
+/** Each post's creator handle. */
+export function useCreators() {
+  return useQuery({
+    queryKey: ["field-creators"],
+    queryFn: () => apiGet<{ by: Record<string, string> }>("/api/field/creators"),
+    staleTime: Infinity,
+  });
+}
+
+export const keepCreator = (who: string) =>
+  apiSend<{ slug: string }>("/api/field/creator", "POST", { who });

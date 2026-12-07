@@ -302,3 +302,17 @@ def test_an_answer_pushes_its_unanswered_neighbors_and_never_an_answered_post(ro
     many = np.array([index[key(i)] for i in [*range(30), *range(100, 130)]])
     _, _, thin = w._spread(v, many, np.r_[np.ones(30), np.zeros(30)], np.ones(60))
     assert thin.max() <= w.SPREAD * w.FADE / 30 + 1e-9
+
+
+def test_a_creator_kept_as_a_word_gains_their_posts_and_keeps_earlier_answers(root):
+    for i, who in ((0, "ana"), (1, "ana"), (2, "ana"), (3, "bo")):
+        (root / key(i) / "read.json").write_text(json.dumps({"author": who}))
+    w.reset()
+    s = w.keep_creator("ana", root)
+    assert w.load_word(s, root)["yes"] == [key(0), key(1), key(2)]
+    w.judge(s, key(1), "no", root)
+    assert w.keep_creator("ana", root) == s
+    d = w.load_word(s, root)
+    assert d["yes"] == [key(0), key(2)] and d["no"] == [key(1)]
+    with pytest.raises(ValueError):
+        w.keep_creator("nobody", root)

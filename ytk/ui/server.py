@@ -935,6 +935,28 @@ async def field_keep(request: Request):
     return {"slug": slug}
 
 
+@app.get("/api/field/creators")
+async def field_creators():
+    """Who made each post, so the page can gather a creator's posts."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    return {"by": await run_in_threadpool(words.creators)}
+
+
+@app.post("/api/field/creator")
+async def field_creator(request: Request):
+    """Keep a creator as a word: their saved posts are its first posts that fit."""
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        return {"slug": words.keep_creator(str(body.get("who") or ""))}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @app.get("/api/field/atlas.jpg")
 def field_atlas():
     from fastapi.responses import FileResponse

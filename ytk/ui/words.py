@@ -245,6 +245,35 @@ def save_word(
     return {"yes": d["yes"], "seen": d["seen"], "no": d["no"]}
 
 
+_creators: dict[str, dict[str, str]] = {}
+
+
+def creators(root: Path = CONTENT) -> dict[str, str]:
+    """Each post's creator handle, read once from what the download recorded."""
+    hit = _creators.get(str(root))
+    if hit is None:
+        hit = {}
+        for f in root.glob("*/read.json"):
+            if not f.name.startswith("._"):
+                who = str(cast(dict[str, Any], json.loads(f.read_text())).get("author") or "")
+                if who:
+                    hit[f.parent.name] = who
+        _creators[str(root)] = hit
+    return hit
+
+
+def keep_creator(who: str, root: Path = CONTENT) -> str:
+    """A creator as a word: their posts fit it. An existing one gains their unanswered posts."""
+    theirs = sorted(k for k, a in creators(root).items() if a == who)
+    if not theirs:
+        raise ValueError(f"no saved posts by {who!r}")
+    s = create_word(f"@{who}", root)
+    w = load_word(s, root)
+    judged = {*w["yes"], *w["seen"], *w["no"]}
+    save_word(s, w["yes"] + [k for k in theirs if k not in judged], w["seen"], root)
+    return s
+
+
 # --- vectors and traits -----------------------------------------------------
 
 
@@ -413,6 +442,7 @@ def reset() -> None:
         _views, _building, _kin = None, False, None
         _fits.clear()
         _texts.clear()
+        _creators.clear()
         _scores.clear()
 
 
