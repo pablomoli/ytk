@@ -755,7 +755,9 @@ async def words_create(request: Request):
     from ytk.ui import words
 
     try:
-        return {"slug": words.create_word(str((await request.json()).get("name") or ""))}
+        body = await request.json()
+        seed = [str(k) for k in body.get("seed") or []]
+        return {"slug": words.create_word(str(body.get("name") or ""), seed=seed)}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -790,7 +792,8 @@ async def words_step(slug: str, request: Request):
     def run() -> dict[str, Any]:
         order = words.stack_order(list(themes.load()["posts"]))
         yes, seen, no = labels["yes"], labels["seen"], labels["no"]
-        picks = words.step(slug, order, yes, seen, exclude, n, no=no)
+        seed = words.load_word(slug)["seed"]
+        picks = words.step(slug, order, yes, seen, exclude, n, no=no, seed=seed)
         return {"picks": picks, "stats": words.stats(slug, yes, seen, no=no)}
 
     return await run_in_threadpool(run)

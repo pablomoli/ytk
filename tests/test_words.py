@@ -59,6 +59,7 @@ def test_words_are_created_listed_and_saved_apart(root):
         "yes": [key(1)],
         "seen": [key(2)],
         "no": [],
+        "seed": [],
     }
     assert [x["slug"] for x in w.list_words(root)] == ["cozy-rooms"]
     with pytest.raises(KeyError):
@@ -176,3 +177,27 @@ def test_near_misses_are_skips_only_and_firm_noes_leave_the_ranking(root):
     r = w.readback("cozy", yes, seen + [key(36)], {}, root, top=200, no=no)
     assert key(36) in r["near_misses"] and not set(no) & set(r["near_misses"])
     assert not set(no) & set(r["next"])
+
+
+def test_a_seeded_word_serves_its_seed_first_then_forgets_it(root):
+    seed = [key(i) for i in (140, 7, 99)]
+    assert w.create_word("nodes", root, seed) == "nodes"
+    w.save_word("nodes", [], [key(99)], root)
+    d = w.load_word("nodes", root)
+    assert d["seed"] == seed  # saving labels keeps the seed
+    order = [key(i) for i in range(160)]
+    first = w.step("nodes", order, [], d["seen"], [], 4, root, random.Random(0), seed=seed)
+    assert set(first) == {key(140), key(7), key(0), key(1)}
+    # Once it has learned, the posts drawn at random come from the plain order.
+    yes, seen = [key(i) for i in range(30)], [key(i) for i in range(100, 130)]
+    for trial in range(5):
+        w.step("nodes", order, yes, seen, [], 14, root, random.Random(trial), seed=seed)
+    rows = [json.loads(x) for x in (root / "words" / "nodes.log.jsonl").read_text().splitlines()]
+    assert not [r for r in rows if r["kind"] == "random" and r["key"] == key(140)]
+
+
+def test_rank_like_puts_the_planted_look_first(root):
+    v = w.views(root, wait=True)
+    among = [key(i) for i in range(160)]
+    top = w.rank_like(v, ["glowing light on a black background"], among, root)[:30]
+    assert sum(int(k, 16) < PLANTED for k in top) >= 27

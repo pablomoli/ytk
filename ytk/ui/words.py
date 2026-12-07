@@ -155,7 +155,9 @@ def _dir(root: Path) -> Path:
     return d
 
 
-def _write(f: Path, name: str, yes: list[Any], seen: list[Any], no: list[Any]) -> None:
+def _write(
+    f: Path, name: str, yes: list[Any], seen: list[Any], no: list[Any], seed: Sequence[Any] = ()
+) -> None:
     """One verdict per post: a yes outranks a firm no, which outranks a skip."""
     key = re.compile(r"^[0-9a-f]{12}$")
 
@@ -168,9 +170,10 @@ def _write(f: Path, name: str, yes: list[Any], seen: list[Any], no: list[Any]) -
     n = clean(no, set(y))
     s = clean(seen, set(y) | set(n))
     tmp = f.with_suffix(".yaml.tmp")
-    tmp.write_text(
-        yaml.safe_dump({"version": 1, "name": name, "yes": y, "seen": s, "no": n}, sort_keys=False)
-    )
+    d: dict[str, Any] = {"version": 1, "name": name, "yes": y, "seen": s, "no": n}
+    if seed:
+        d["seed"] = clean(list(seed), set())
+    tmp.write_text(yaml.safe_dump(d, sort_keys=False))
     tmp.replace(f)
 
 
@@ -190,13 +193,14 @@ def list_words(root: Path = CONTENT) -> list[dict[str, Any]]:
     return out
 
 
-def create_word(name: str, root: Path = CONTENT) -> str:
+def create_word(name: str, root: Path = CONTENT, seed: Sequence[str] = ()) -> str:
+    """A new word; `seed` is the order its stack starts in, until it has learned."""
     s = slug(name)
     if not s:
         raise ValueError("a word needs letters or digits")
     f = _dir(root) / f"{s}.yaml"
     if not f.exists():
-        _write(f, name.strip(), [], [], [])
+        _write(f, name.strip(), [], [], [], seed)
     return s
 
 
@@ -210,6 +214,7 @@ def load_word(s: str, root: Path = CONTENT) -> dict[str, Any]:
         "yes": [str(k) for k in cast(list[Any], d.get("yes") or [])],
         "seen": [str(k) for k in cast(list[Any], d.get("seen") or [])],
         "no": [str(k) for k in cast(list[Any], d.get("no") or [])],
+        "seed": [str(k) for k in cast(list[Any], d.get("seed") or [])],
     }
 
 
@@ -221,7 +226,14 @@ def save_word(
     w = load_word(s, root)
     # A page loaded before firm noes existed does not send them: keep the stored ones.
     firm = cast(list[Any], no) if isinstance(no, list) else w["no"]
-    _write(_dir(root) / f"{s}.yaml", w["name"], cast(list[Any], yes), cast(list[Any], seen), firm)
+    _write(
+        _dir(root) / f"{s}.yaml",
+        w["name"],
+        cast(list[Any], yes),
+        cast(list[Any], seen),
+        firm,
+        w["seed"],
+    )
     d = load_word(s, root)
     return {"yes": d["yes"], "seen": d["seen"], "no": d["no"]}
 
@@ -470,8 +482,13 @@ def step(
     root: Path = CONTENT,
     rng: random.Random | None = None,
     no: Sequence[str] = (),
+    seed: Sequence[str] = (),
 ) -> list[str]:
-    """The next `n` posts: random from `order`, or picked by the model once it has learned."""
+    """The next `n` posts: random from `order`, or picked by the model once it has learned.
+
+    Until then a seeded word serves its seed first. Afterwards the seed is ignored, so the
+    posts that test the model stay a fair draw.
+    """
     rng = rng or random.Random()
     done = set(yes) | set(seen) | set(no) | set(exclude)
     v = views(root)
@@ -487,6 +504,7 @@ def step(
             "seconds": round(time.perf_counter() - t0, 2),
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
+    pool = [*seed, *order] if model is None else order
     index = v.index() if v is not None else {}
     cand = [k for k in index if k not in done]
     rows = np.array([index[k] for k in cand], dtype=int)
@@ -503,7 +521,7 @@ def step(
             key = next((cand[j] for j in ranked if cand[j] not in taken), None)
         if key is None:
             kind = "random"
-            key = next((k for k in order if k not in done and k not in taken), None)
+            key = next((k for k in pool if k not in done and k not in taken), None)
         if key is None:
             break
         taken.add(key)
@@ -615,6 +633,23 @@ def _phrases(root: Path) -> tuple[list[str], Floats] | None:
         return None
     z = np.load(f)
     return [str(p) for p in z["prompts"]], np.asarray(z["text"], dtype=np.float64)
+
+
+def rank_like(
+    v: Views, phrases: Sequence[str], among: Sequence[str], root: Path = CONTENT
+) -> list[str]:
+    """`among`, the posts most like the look phrases first: a starting order for a new word."""
+    ph = _phrases(root)
+    if ph is None:
+        raise FileNotFoundError("no look phrase vectors")
+    prompts, text = ph
+    cols = [prompts.index(p) for p in phrases]
+    index = v.index()
+    keys = [k for k in among if k in index]
+    sims = v.siglip[[index[k] for k in keys]] @ _unit(text).T
+    # Against the post's own mean, as in the readback: a busy frame is close to every phrase.
+    score = (sims - sims.mean(1, keepdims=True))[:, cols].mean(1)
+    return [keys[int(i)] for i in np.argsort(-score)]
 
 
 def _caption_words(labels: dict[str, str], yes: list[str], seen: list[str]) -> list[dict[str, Any]]:
