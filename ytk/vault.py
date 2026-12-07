@@ -344,8 +344,14 @@ def list_index() -> str:
 
 
 def write_raw(rel_path: str, content: str) -> Path:
-    """Write or overwrite any note at rel_path (relative to vault root)."""
+    """Write or overwrite a note at rel_path (relative to vault root). Only
+    second-brain is writable: the rest of the vault is the owner's own notes."""
     note_path = _vault_file(rel_path)
+    if not note_path.is_relative_to(_get_brain_path().resolve()):
+        raise ValueError(
+            f"Refusing to write outside {BRAIN_DIR}/: {rel_path}. "
+            f"Paths start at the vault root, e.g. {BRAIN_DIR}/projects/..."
+        )
     note_path.parent.mkdir(parents=True, exist_ok=True)
     note_path.write_text(content, encoding="utf-8")
     return note_path
@@ -1437,6 +1443,8 @@ class ReindexReport:
     empty: int = 0
     deferred: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
+    # Notes the filesystem would not hand over, as vault paths.
+    unreadable: list[str] = field(default_factory=list)
     total_md: int = 0
 
     @property
@@ -1451,7 +1459,12 @@ class ReindexReport:
             parts.append(f"{self.deferred} changed but deferred (over the limit)")
         for reason, n in sorted(self.excluded.items()):
             parts.append(f"{n} {reason}")
-        return f"{self.total_md} notes under the vault: " + ", ".join(parts)
+        out = f"{self.total_md} notes under the vault: " + ", ".join(parts)
+        if self.unreadable:
+            shown = ", ".join(self.unreadable[:5])
+            more = f" and {len(self.unreadable) - 5} more" if len(self.unreadable) > 5 else ""
+            out += f"\n{len(self.unreadable)} could not be read and were skipped: {shown}{more}"
+        return out
 
 
 def reindex_vault_report(force: bool = False, limit: int | None = None) -> ReindexReport:
@@ -1481,20 +1494,25 @@ def reindex_vault_report(force: bool = False, limit: int | None = None) -> Reind
             continue
 
         str_path = str(md_file)
-        if not force and cache.get(str_path) == file_hash(md_file):
-            report.unchanged += 1
-            continue
+        # iCloud can refuse one file (errno 11 while it syncs); that must not
+        # cost the pass every note sorted after it.
+        try:
+            if not force and cache.get(str_path) == file_hash(md_file):
+                report.unchanged += 1
+                continue
 
-        if limit is not None and report.indexed >= limit:
-            report.deferred += 1
-            continue
+            if limit is not None and report.indexed >= limit:
+                report.deferred += 1
+                continue
 
-        if not index_vault_note(md_file, brain):
+            if not index_vault_note(md_file, brain):
+                update_cache_entry(md_file, cache)
+                report.empty += 1
+                continue
             update_cache_entry(md_file, cache)
-            report.empty += 1
-            continue
-        update_cache_entry(md_file, cache)
-        report.indexed += 1
+            report.indexed += 1
+        except OSError:
+            report.unreadable.append(vault_rel(md_file))
 
     # Remove stale entries for deleted files
     stale = [p for p in list(cache) if not Path(p).exists()]

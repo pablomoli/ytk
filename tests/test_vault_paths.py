@@ -63,3 +63,12 @@ def test_paths_outside_the_vault_are_refused(vault):
         read_note("../outside.md")
     with pytest.raises(ValueError):
         write_raw("/etc/ytk-test.md", "x")
+
+
+def test_writes_stay_inside_second_brain(vault):
+    from ytk.vault import write_raw
+
+    # The 2026-12 read log found two briefs written to the vault root this way.
+    with pytest.raises(ValueError, match="outside second-brain/"):
+        write_raw("projects/ytk/session-051-brief.md", "x")
+    assert not (vault / "projects").exists()

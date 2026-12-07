@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import os
 import re
 import uuid
@@ -24,6 +25,7 @@ load_dotenv(Path.home() / ".ytk" / ".env")
 load_dotenv()
 
 app = MCPServer("ytk")
+_log = logging.getLogger("ytk.mcp")
 
 
 def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -40,6 +42,8 @@ def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
             except ToolError:
                 raise
             except Exception as exc:
+                # The caller gets one line; where it failed goes to hub.log.
+                _log.exception("tool %s failed", fn.__name__)
                 raise ToolError(f"{type(exc).__name__}: {exc}") from exc
 
         app.tool(**options)(reported)
