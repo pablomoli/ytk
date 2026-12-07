@@ -792,11 +792,43 @@ async def words_step(slug: str, request: Request):
     def run() -> dict[str, Any]:
         order = words.stack_order(list(themes.load()["posts"]))
         yes, seen, no = labels["yes"], labels["seen"], labels["no"]
-        seed = words.load_word(slug)["seed"]
+        w = words.load_word(slug)
+        seed = w["seed"]
+        if n and not seed and len(yes) < words.WARMUP:
+            # Nothing taught yet: start from a search for the word instead of random pages.
+            from ytk import store
+
+            posts = themes.load()["posts"]
+            captions = {k: str(p.get("label") or "") for k, p in posts.items()}
+            seed = words.seed_by_search(slug, store._embed_query(w["name"]), captions)
         picks = words.step(slug, order, yes, seen, exclude, n, no=no, seed=seed)
         return {"picks": picks, "stats": words.stats(slug, yes, seen, no=no)}
 
     return await run_in_threadpool(run)
+
+
+@app.get("/api/words/{slug}/looks")
+async def words_looks(slug: str):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    try:
+        return await run_in_threadpool(words.looks, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/words/{slug}/looks/note")
+async def words_look_note(slug: str, request: Request):
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.save_look_note(slug, str(body.get("look") or ""), body.get("agree"), body.get("note"))
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="no such look")
+    return {"ok": True}
 
 
 @app.get("/api/words/{slug}/readback")

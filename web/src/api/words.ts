@@ -63,3 +63,24 @@ export const wordStep = (slug: string, labels: Labels, exclude: string[], n: num
 
 export const readback = (slug: string, top: number) =>
   apiGet<Readback>(`/api/words/${slug}/readback?top=${top}`);
+
+export type Look = {
+  name: string;
+  /** Posts said to fit the word, closest to this look first. */
+  fits: string[];
+  /** Skipped posts with the same look. */
+  skipped: string[];
+  note: { agree?: boolean | null; note?: string };
+};
+export type Looks = { question: string; looks: Look[] };
+
+export function useLooks(slug: string) {
+  return useQuery({
+    queryKey: ["word-looks", slug],
+    queryFn: () => apiGet<Looks>(`/api/words/${slug}/looks`),
+    staleTime: Infinity,
+  });
+}
+
+export const saveLookNote = (slug: string, look: string, agree: boolean | null, note: string) =>
+  apiSend<{ ok: boolean }>(`/api/words/${slug}/looks/note`, "POST", { look, agree, note });

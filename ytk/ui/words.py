@@ -405,6 +405,7 @@ def reset() -> None:
     with _lock:
         _views, _building = None, False
         _fits.clear()
+        _texts.clear()
 
 
 # --- the model --------------------------------------------------------------
@@ -650,6 +651,108 @@ def rank_like(
     # Against the post's own mean, as in the readback: a busy frame is close to every phrase.
     score = (sims - sims.mean(1, keepdims=True))[:, cols].mean(1)
     return [keys[int(i)] for i in np.argsort(-score)]
+
+
+# --- a starting order found by searching for the word ------------------------
+
+_KEY = re.compile(r"^[0-9a-f]{12}$")
+_texts: dict[Path, tuple[list[str], Floats]] = {}
+
+
+def _content(root: Path) -> tuple[list[str], Floats]:
+    """Every post's unit content vector (speech, captions, frame descriptions), full width."""
+    if root not in _texts:
+        keys = sorted(
+            p.name for p in root.iterdir() if _KEY.match(p.name) and (p / "vectors.npz").exists()
+        )
+        rows = [np.asarray(np.load(root / k / "vectors.npz")["content"], np.float64) for k in keys]
+        _texts[root] = (keys, _unit(np.stack(rows)))
+    return _texts[root]
+
+
+def seed_by_search(
+    s: str, query: Sequence[float], labels: dict[str, str], root: Path = CONTENT
+) -> list[str]:
+    """Store, as the word's seed, all posts ranked by how well their content matches `query`.
+
+    `query` is the word embedded as a search query by the model that embedded the posts.
+    Posts whose caption contains the word go first.
+    """
+    w = load_word(s, root)
+    keys, x = _content(root)
+    q = np.asarray(query, np.float64)
+    score = x @ (q / np.linalg.norm(q))
+    order = [keys[int(i)] for i in np.argsort(-score)]
+    name = w["name"].lower()
+    named = [k for k in order if name in labels.get(k, "").lower()]
+    first = set(named)
+    order = [*named, *(k for k in order if k not in first)]
+    _write(_dir(root) / f"{s}.yaml", w["name"], w["yes"], w["seen"], w["no"], order)
+    return order
+
+
+# --- looks: the lights a word comes in ---------------------------------------
+
+
+def _looks_file(s: str, root: Path) -> Path:
+    return _dir(root) / f"{s}.looks.json"
+
+
+def _look_only(v: Views) -> Floats:
+    """Unit style vectors with what the subject predicts of them taken out."""
+    subject, style = v.spaces["siglip2"], v.spaces["csd"]
+    # Ridge by hand; both spaces are standardized, so no intercept is needed.
+    gram = subject.T @ subject + 10.0 * np.eye(subject.shape[1], dtype=subject.dtype)
+    return _unit(style - subject @ np.linalg.solve(gram, subject.T @ style))
+
+
+def looks(s: str, root: Path = CONTENT, n: int = 12) -> dict[str, Any]:
+    """Each named look of a word: posts that fit it, beside skipped posts with the same look."""
+    f = _looks_file(s, root)
+    v = views(root)
+    if not f.exists() or v is None:
+        return {"question": "", "looks": []}
+    d = cast(dict[str, Any], json.loads(f.read_text()))
+    w = load_word(s, root)
+    index = v.index()
+    u = _look_only(v)
+    skipped = [k for k in w["seen"] if k in index]
+    notes = cast(dict[str, Any], d.get("notes") or {})
+    out: list[dict[str, Any]] = []
+    for name, members in cast(dict[str, list[str]], d["looks"]).items():
+        keys = [k for k in members if k in index]
+        if not keys:
+            continue
+        center = u[[index[k] for k in keys]].mean(0)
+
+        def nearest(among: list[str], center: Floats = center) -> list[str]:
+            return sorted(among, key=lambda k: -float(u[index[k]] @ center))[:n]
+
+        out.append(
+            {
+                "name": name,
+                "fits": nearest(keys),
+                "skipped": nearest(skipped),
+                "note": notes.get(name) or {},
+            }
+        )
+    return {"question": str(d.get("question") or ""), "looks": out}
+
+
+def save_look_note(s: str, look: str, agree: Any, note: Any, root: Path = CONTENT) -> None:
+    """The owner's answer on one look: whether the question holds, and what else is true."""
+    f = _looks_file(s, root)
+    d = cast(dict[str, Any], json.loads(f.read_text()))
+    if look not in d["looks"]:
+        raise KeyError(look)
+    d.setdefault("notes", {})[look] = {
+        "agree": agree if isinstance(agree, bool) else None,
+        "note": str(note or "")[:2000],
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+    tmp.replace(f)
 
 
 def _caption_words(labels: dict[str, str], yes: list[str], seen: list[str]) -> list[dict[str, Any]]:

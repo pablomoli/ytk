@@ -4,13 +4,31 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, SpeakerHighIcon, XIcon } from "@phosphor-icons/react";
 import type { ThemePost } from "../api/themes";
 import { useThemes } from "../api/themes";
-import type { Labels, Readback, WordStats } from "../api/words";
-import { createWord, readback, useWord, useWords, wordStep } from "../api/words";
+import type { Labels, Look, Looks, Readback, WordStats } from "../api/words";
+import {
+  createWord,
+  readback,
+  saveLookNote,
+  useLooks,
+  useWord,
+  useWords,
+  wordStep,
+} from "../api/words";
 import { PostMedia } from "../components/PostMedia";
 import { HubControls } from "../components/HubControls";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/ui/icon-button";
-import { fitLine, flag, judge, pct, refill, statsLine, topUp, turn } from "../lib/wordStack";
+import {
+  fitLine,
+  flag,
+  judge,
+  pct,
+  refill,
+  statsLine,
+  topUp,
+  turn,
+  unjudge,
+} from "../lib/wordStack";
 import "../styles.css";
 
 export const Route = createFileRoute("/words")({
@@ -118,6 +136,8 @@ function WordStack({
   posts: Record<string, ThemePost>;
 }) {
   const word = useWord(slug);
+  const looks = useLooks(slug);
+  const [comparing, setComparing] = useState(false);
   const qc = useQueryClient();
   const [state, setState] = useState<Snapshot | null>(null);
   const [history, setHistory] = useState<Snapshot[]>([]);
@@ -200,6 +220,14 @@ function WordStack({
       labels: judge(now.labels, key, yes),
       page: now.page.filter((k) => k !== key),
     });
+    ask(0, (_, after) => after.page);
+  };
+  // A verdict taken back from the looks: the post is a skip again.
+  const onUnjudge = (key: string) => {
+    const now = current.current;
+    if (!now) return;
+    remember();
+    commit({ labels: unjudge(now.labels, key), page: now.page });
     ask(0, (_, after) => after.page);
   };
   const undo = () => {
@@ -294,7 +322,23 @@ function WordStack({
         <Button type="button" variant="secondary" onClick={() => setReading(!reading)}>
           {reading ? "Hide the readback" : `Read back “${name}”`}
         </Button>
+        {looks.data?.looks.length ? (
+          <Button type="button" variant="secondary" onClick={() => setComparing(!comparing)}>
+            {comparing ? "Hide the looks" : `Go through the looks of “${name}”`}
+          </Button>
+        ) : null}
       </div>
+      {comparing && looks.data ? (
+        <LooksPanel
+          slug={slug}
+          name={name}
+          posts={posts}
+          data={looks.data}
+          labels={state.labels}
+          onJudge={onJudge}
+          onUnjudge={onUnjudge}
+        />
+      ) : null}
       {reading ? (
         <ReadbackPanel
           slug={slug}
@@ -306,6 +350,202 @@ function WordStack({
         />
       ) : null}
     </section>
+  );
+}
+
+/** One look at a time: the posts that fit beside skipped posts of the same look. */
+function LooksPanel({
+  slug,
+  name,
+  posts,
+  data,
+  labels,
+  onJudge,
+  onUnjudge,
+}: {
+  slug: string;
+  name: string;
+  posts: Record<string, ThemePost>;
+  data: Looks;
+  labels: Labels;
+  onJudge: (key: string, yes: boolean) => void;
+  onUnjudge: (key: string) => void;
+}) {
+  const [at, setAt] = useState(0);
+  const look = data.looks[Math.min(at, data.looks.length - 1)];
+  if (!look) return null;
+  const yes = new Set(labels.yes);
+  return (
+    <section
+      aria-label={`The looks of ${name}`}
+      className="flex flex-col gap-4 rounded-card border border-line bg-bg1 p-4"
+    >
+      <nav aria-label="Looks" className="flex flex-wrap gap-1.5">
+        {data.looks.map((l, i) => (
+          <Button
+            key={l.name}
+            type="button"
+            variant={l.name === look.name ? "default" : "secondary"}
+            aria-current={l.name === look.name ? "page" : undefined}
+            onClick={() => setAt(i)}
+          >
+            {l.name}
+          </Button>
+        ))}
+      </nav>
+      <p className="m-0 text-sm text-ink2">
+        Both rows have this look. Click any post that is in the wrong row; click it again to put it
+        back. Hover a post to play it.
+      </p>
+      <LookRow
+        title={`You said “${name}”`}
+        keys={look.fits}
+        posts={posts}
+        moved={(k) => !yes.has(k)}
+        mark={`not ${name}`}
+        onClick={(k) => onJudge(k, !yes.has(k))}
+      />
+      <LookRow
+        title="Same look, you skipped"
+        keys={look.skipped}
+        posts={posts}
+        moved={(k) => yes.has(k)}
+        mark={name}
+        onClick={(k) => (yes.has(k) ? onUnjudge(k) : onJudge(k, true))}
+      />
+      <LookNote key={look.name} slug={slug} look={look} question={data.question} />
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" disabled={at === 0} onClick={() => setAt(at - 1)}>
+          Previous look
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={at >= data.looks.length - 1}
+          onClick={() => setAt(at + 1)}
+        >
+          Next look
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function LookRow({
+  title,
+  keys,
+  posts,
+  moved,
+  mark,
+  onClick,
+}: {
+  title: string;
+  keys: string[];
+  posts: Record<string, ThemePost>;
+  moved: (key: string) => boolean;
+  mark: string;
+  onClick: (key: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h2 className="m-0 font-serif text-lg! font-normal text-ink! normal-case!">{title}</h2>
+      <div className="grid grid-cols-6 gap-1.5 xl:grid-cols-12">
+        {keys.map((k) => {
+          const post = posts[k];
+          if (!post) return null;
+          const out = moved(k);
+          return (
+            <button
+              key={k}
+              type="button"
+              className={`relative block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-card border-0 p-0 hover:outline-2 hover:outline-live ${out ? "outline-2 outline-live" : ""}`}
+              onClick={() => onClick(k)}
+              aria-pressed={out}
+              aria-label={`${out ? `Marked ${mark}` : "In the right row"}: ${post.label}`}
+              title={post.label}
+            >
+              <span className={out ? "block size-full opacity-40" : "block size-full"}>
+                <PostMedia id={k} post={post} />
+              </span>
+              {out ? (
+                <span className="absolute inset-x-0 bottom-0 bg-bg0/85 px-1 py-1 text-xs text-live">
+                  {mark}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The question for one look, and room for what the question misses. */
+function LookNote({ slug, look, question }: { slug: string; look: Look; question: string }) {
+  const [agree, setAgree] = useState<boolean | null>(look.note.agree ?? null);
+  const [note, setNote] = useState(look.note.note ?? "");
+  const [saved, setSaved] = useState("");
+  const qc = useQueryClient();
+  const save = (a: boolean | null, n: string) => {
+    setSaved("saving…");
+    saveLookNote(slug, look.name, a, n)
+      .then(() => {
+        setSaved("saved");
+        // Patch the note in place: refetching would reorder the rows under the pointer.
+        qc.setQueryData<Looks>(["word-looks", slug], (d) =>
+          d && {
+            ...d,
+            looks: d.looks.map((l) => (l.name === look.name ? { ...l, note: { agree: a, note: n } } : l)),
+          },
+        );
+      })
+      .catch((e: unknown) => setSaved(`not saved: ${String(e)}`));
+  };
+  const pick = (a: boolean) => {
+    const next = agree === a ? null : a;
+    setAgree(next);
+    save(next, note);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {question ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-ink">{question}</span>
+          <Button
+            type="button"
+            variant={agree === true ? "default" : "secondary"}
+            aria-pressed={agree === true}
+            onClick={() => pick(true)}
+          >
+            Yes
+          </Button>
+          <Button
+            type="button"
+            variant={agree === false ? "default" : "secondary"}
+            aria-pressed={agree === false}
+            onClick={() => pick(false)}
+          >
+            No
+          </Button>
+        </div>
+      ) : null}
+      <label className="flex flex-col gap-1 text-sm text-ink2">
+        What else separates the two rows?
+        <input
+          type="text"
+          className="rounded-card border border-line bg-bg0 px-3 py-2 font-serif text-base text-ink"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => save(agree, note)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+      </label>
+      <span className="text-xs text-mute" aria-live="polite">
+        {saved}
+      </span>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WordStats } from "../api/words";
-import { fitLine, flag, judge, refill, statsLine, topUp, turn } from "./wordStack";
+import { fitLine, flag, judge, unjudge, refill, statsLine, topUp, turn } from "./wordStack";
 
 const empty = { yes: [], seen: [], no: [] };
 const stats = (over: Partial<WordStats>): WordStats => ({
@@ -39,6 +39,10 @@ describe("word stack", () => {
     expect(judge(skipped, "a", true)).toEqual({ yes: ["a"], seen: ["b"], no: [] });
     expect(judge(skipped, "a", false)).toEqual({ yes: [], seen: ["b"], no: ["a"] });
     expect(judge({ yes: ["a"], seen: [], no: [] }, "a", false).no).toEqual(["a"]);
+  });
+
+  it("a verdict can be taken back to a skip", () => {
+    expect(unjudge({ yes: ["a"], seen: ["b"], no: [] }, "a")).toEqual({ yes: [], seen: ["b", "a"], no: [] });
   });
 
   it("says where learning stands, in the word's own name", () => {

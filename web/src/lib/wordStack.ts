@@ -15,6 +15,12 @@ export function judge(labels: Labels, key: string, yes: boolean): Labels {
   };
 }
 
+/** Put a post back among the skipped, undoing a verdict said outright. */
+export function unjudge(labels: Labels, key: string): Labels {
+  const without = (keys: string[]) => keys.filter((k) => k !== key);
+  return { yes: without(labels.yes), seen: [...without(labels.seen), key], no: without(labels.no) };
+}
+
 /** Move past the page: what is left on it is skipped, a light no. */
 export function turn(labels: Labels, page: string[]): Labels {
   return { ...labels, seen: [...labels.seen, ...page] };

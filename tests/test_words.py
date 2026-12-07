@@ -207,3 +207,33 @@ def test_readback_says_what_the_model_still_needs(root):
     yes = [key(i) for i in range(30)]
     r = w.readback("cozy", yes, [key(i) for i in range(100, 114)], {}, root)
     assert (r["more_yes"], r["more_not"], r["next"]) == (0, 16, [])
+
+
+def test_looks_pair_posts_that_fit_with_skips_of_the_same_look_and_keep_notes(root):
+    w.create_word("cozy", root)
+    assert w.looks("cozy", root) == {"question": "", "looks": []}
+    w.save_word("cozy", [key(i) for i in range(20)], [key(i) for i in range(100, 130)], root)
+    file = root / "words" / "cozy.looks.json"
+    file.write_text(
+        json.dumps({"question": "Is it the light?", "looks": {"glow": [key(i) for i in range(8)]}})
+    )
+    d = w.looks("cozy", root, n=5)
+    (look,) = d["looks"]
+    assert d["question"] == "Is it the light?" and look["name"] == "glow"
+    assert len(look["fits"]) == 5 and set(look["fits"]) <= {key(i) for i in range(8)}
+    assert len(look["skipped"]) == 5 and set(look["skipped"]) <= {key(i) for i in range(100, 130)}
+    w.save_look_note("cozy", "glow", False, "it is the object, not the light", root)
+    note = w.looks("cozy", root)["looks"][0]["note"]
+    assert (note["agree"], note["note"]) == (False, "it is the object, not the light")
+    with pytest.raises(KeyError):
+        w.save_look_note("cozy", "nope", True, "", root)
+
+
+def test_a_word_can_start_from_a_search_for_its_name(root):
+    w.create_word("neon", root)
+    w.save_word("neon", [key(3)], [key(4)], root)
+    target = np.asarray(np.load(root / key(77) / "vectors.npz")["content"], np.float64)
+    order = w.seed_by_search("neon", list(target), {key(120): "a NEON sign at night"}, root)
+    assert order[:2] == [key(120), key(77)] and len(order) == N
+    d = w.load_word("neon", root)
+    assert d["seed"] == order and (d["yes"], d["seen"]) == ([key(3)], [key(4)])
