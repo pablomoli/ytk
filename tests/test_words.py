@@ -316,3 +316,6 @@ def test_a_creator_kept_as_a_word_gains_their_posts_and_keeps_earlier_answers(ro
     assert d["yes"] == [key(0), key(2)] and d["no"] == [key(1)]
     with pytest.raises(ValueError):
         w.keep_creator("nobody", root)
+    # two handles listed by hand under one person count as one creator
+    (root / "creators.yaml").write_text("Ana B: [ana, bo]\n")
+    assert set(w.creators(root).values()) == {"Ana B"}

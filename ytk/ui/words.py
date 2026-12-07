@@ -248,18 +248,28 @@ def save_word(
 _creators: dict[str, dict[str, str]] = {}
 
 
+def _people(root: Path) -> dict[str, str]:
+    """handle -> person, from the hand-written creators.yaml (person: [handles, on any site])."""
+    f = root / "creators.yaml"
+    if not f.is_file():
+        return {}
+    listed = cast(dict[str, Any], yaml.safe_load(f.read_text()) or {})
+    return {str(h): str(person) for person, hs in listed.items() for h in cast(list[Any], hs or [])}
+
+
 def creators(root: Path = CONTENT) -> dict[str, str]:
-    """Each post's creator handle, read once from what the download recorded."""
-    hit = _creators.get(str(root))
-    if hit is None:
-        hit = {}
+    """Each post's creator: the handle the download recorded, or the person it is listed under."""
+    handles = _creators.get(str(root))
+    if handles is None:
+        handles = {}
         for f in root.glob("*/read.json"):
             if not f.name.startswith("._"):
                 who = str(cast(dict[str, Any], json.loads(f.read_text())).get("author") or "")
                 if who:
-                    hit[f.parent.name] = who
-        _creators[str(root)] = hit
-    return hit
+                    handles[f.parent.name] = who
+        _creators[str(root)] = handles
+    people = _people(root)
+    return {k: people.get(h, h) for k, h in handles.items()}
 
 
 def keep_creator(who: str, root: Path = CONTENT) -> str:
