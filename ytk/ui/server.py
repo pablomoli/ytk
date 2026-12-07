@@ -845,6 +845,61 @@ async def words_look_note(slug: str, request: Request):
     return {"ok": True}
 
 
+@app.get("/api/words/{slug}/scores")
+async def words_scores(slug: str):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    try:
+        return await run_in_threadpool(words.scores, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/words/{slug}/judge")
+async def words_judge(slug: str, request: Request):
+    """One verdict from the field, then the scores as the model now reads them."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.judge(slug, str(body.get("key") or ""), str(body.get("verdict") or ""))
+        return await run_in_threadpool(words.scores, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/field")
+def field_data():
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "field.json"
+    if not f.is_file():
+        raise HTTPException(
+            status_code=404, detail="not baked: uv run python scripts/field_bake.py"
+        )
+    return FileResponse(f, media_type="application/json")
+
+
+@app.get("/api/field/atlas.jpg")
+def field_atlas():
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "atlas.jpg"
+    if not f.is_file():
+        raise HTTPException(status_code=404, detail="not baked")
+    return FileResponse(f)
+
+
 @app.get("/api/words/{slug}/readback")
 async def words_readback(slug: str, top: int = 48):
     from starlette.concurrency import run_in_threadpool
@@ -1748,6 +1803,7 @@ _SPA_ROUTES = {
     "themes",
     "artsy",
     "words",
+    "field",
 }
 
 # /docs/<NN-slug> section pages; /docs/settings never reaches the catch-all

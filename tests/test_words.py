@@ -245,3 +245,18 @@ def test_a_word_can_start_from_a_search_for_its_name(root):
     assert order[:2] == [key(120), key(77)] and len(order) == N
     d = w.load_word("neon", root)
     assert d["seed"] == order and (d["yes"], d["seen"]) == ([key(3)], [key(4)])
+
+
+def test_scores_and_one_post_verdicts(root):
+    s = w.create_word("planted", root)
+    w.judge(s, key(0), "yes", root)
+    w.judge(s, key(1), "no", root)
+    w.judge(s, key(0), "seen", root)
+    d = w.load_word(s, root)
+    assert (d["yes"], d["seen"], d["no"]) == ([], [key(0)], [key(1)])
+    w.judge(s, key(0), "clear", root)
+    assert w.load_word(s, root)["seen"] == []
+    out = w.scores(s, root)
+    assert out["p"] == {} and out["more_yes"] == w.WARMUP
+    with pytest.raises(ValueError):
+        w.judge(s, key(0), "maybe", root)

@@ -134,6 +134,7 @@ _STOP = {
     "many",
 }
 _SLUG = re.compile(r"[^a-z0-9]+")
+_KEY = re.compile(r"^[0-9a-f]{12}$")
 
 
 def slug(name: str) -> str:
@@ -457,6 +458,38 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
     return Fit(proba, skill)
 
 
+def scores(s: str, root: Path = CONTENT) -> dict[str, Any]:
+    """Every post's blended probability for a word, and what the model still lacks."""
+    w = load_word(s, root)
+    v = views(root)
+    model = fit(v, w["yes"], w["seen"], w["no"]) if v is not None else None
+    p = (
+        {}
+        if model is None or v is None
+        else dict(zip(v.keys, np.round(model.proba["all"], 3).tolist(), strict=True))
+    )
+    return {
+        "name": w["name"],
+        "yes": w["yes"],
+        "seen": w["seen"],
+        "no": w["no"],
+        "p": p,
+        "more_yes": max(0, WARMUP - len(w["yes"])),
+        "more_not": max(0, WARMUP - len(w["seen"]) - len(w["no"])),
+    }
+
+
+def judge(s: str, key: str, verdict: str, root: Path = CONTENT) -> None:
+    """One post's verdict for a word: yes, no, seen (a skip) or clear."""
+    if verdict not in ("yes", "no", "seen", "clear") or not _KEY.match(key):
+        raise ValueError("bad verdict or post")
+    w = load_word(s, root)
+    kept = {name: [k for k in w[name] if k != key] for name in ("yes", "seen", "no")}
+    if verdict != "clear":
+        kept[verdict].append(key)
+    save_word(s, kept["yes"], kept["seen"], root, no=kept["no"])
+
+
 def _log(root: Path, s: str) -> Path:
     return _dir(root) / f"{s}.log.jsonl"
 
@@ -655,7 +688,6 @@ def rank_like(
 
 # --- a starting order found by searching for the word ------------------------
 
-_KEY = re.compile(r"^[0-9a-f]{12}$")
 _texts: dict[Path, tuple[list[str], Floats]] = {}
 
 
