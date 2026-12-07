@@ -374,9 +374,19 @@ function ReadbackPanel({
               {p.phrase} <span className="text-mute">{pct(p.auc)}</span>
             </p>
           ))}
+          {data.unlike.some((p) => p.clear) ? (
+            <p className="m-0 text-sm text-ink2">
+              Unlike:{" "}
+              {data.unlike
+                .filter((p) => p.clear)
+                .map((p) => p.phrase)
+                .join(" · ")}
+            </p>
+          ) : null}
           {data.null ? (
             <p className="m-0 text-xs text-mute">
-              Shuffled labels reach {pct(data.null)} on their best phrase.
+              Each phrase is scored against the post's fit to every phrase; shuffled labels
+              reach {pct(data.null)} on their best one.
             </p>
           ) : null}
         </div>

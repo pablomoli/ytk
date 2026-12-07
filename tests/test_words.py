@@ -107,7 +107,9 @@ def test_readback_names_the_planted_traits_and_phrase(root):
     assert top["trait"] in {"dark", "brightness"} and top["clear"]
     assert r["phrases"][0]["phrase"] == "glowing light on a black background"
     assert r["phrases"][0]["clear"]
-    assert not any(p["clear"] for p in r["phrases"][1:])
+    # Relative scores sum to zero across phrases: the others may clear, but only as "unlike".
+    assert not any(p["clear"] and p["auc"] > 0.5 for p in r["phrases"][1:])
+    assert r["unlike"] and r["unlike"][0]["phrase"] != "glowing light on a black background"
     assert {c["word"] for c in r["captions"][:3]} >= {"cozy", "neon"}
     assert r["spaces"] and len(r["near_misses"]) == 6
 

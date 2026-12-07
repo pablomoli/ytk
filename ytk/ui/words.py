@@ -59,6 +59,78 @@ MIX = (("random", 8), ("unsure", 4), ("sure", 2))  # share of a page, out of 14
 MIN_EVAL = 20  # tested posts before a score is shown
 MIN_READ = 8  # yes and seen posts before traits and phrases are read back
 SHUFFLES = 200
+# Caption filler that would otherwise top any word's lean.
+_STOP = {
+    "the",
+    "and",
+    "for",
+    "you",
+    "your",
+    "this",
+    "that",
+    "with",
+    "what",
+    "how",
+    "from",
+    "have",
+    "just",
+    "like",
+    "are",
+    "was",
+    "not",
+    "but",
+    "all",
+    "can",
+    "its",
+    "it's",
+    "out",
+    "now",
+    "new",
+    "get",
+    "got",
+    "one",
+    "make",
+    "made",
+    "when",
+    "here",
+    "there",
+    "they",
+    "them",
+    "their",
+    "our",
+    "about",
+    "into",
+    "more",
+    "most",
+    "some",
+    "will",
+    "would",
+    "should",
+    "could",
+    "been",
+    "being",
+    "has",
+    "had",
+    "did",
+    "does",
+    "don't",
+    "i'm",
+    "you're",
+    "next",
+    "who",
+    "why",
+    "which",
+    "then",
+    "than",
+    "also",
+    "very",
+    "too",
+    "only",
+    "even",
+    "really",
+    "much",
+    "many",
+}
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
@@ -205,7 +277,16 @@ def build_views(root: Path = CONTENT) -> Views:
     keys: list[str] = []
     rows: dict[str, list[Floats]] = {f: [] for f in ALL_SPACES}
     traits: list[list[float]] = []
-    for d in sorted(root.glob("*/views")):
+    posts = sorted(root.glob("*/views"))
+    t0 = time.monotonic()
+    for n, d in enumerate(posts, 1):
+        if n % 200 == 0 or n == len(posts):
+            rate = n / max(time.monotonic() - t0, 1e-9)
+            left = (len(posts) - n) / rate / 60
+            print(
+                f"words cache: {n}/{len(posts)} posts, {rate:.1f}/s, {left:.0f} min left",
+                flush=True,
+            )
         post = d.parent
         if not (post / "vectors.npz").exists() or not all(
             (d / f"{f}.npz").exists() for f in SPACES
@@ -516,7 +597,7 @@ def _caption_words(labels: dict[str, str], yes: list[str], seen: list[str]) -> l
     na, nb, n0 = sum(a.values()), sum(b.values()), sum(prior.values())
     out: list[dict[str, Any]] = []
     for w, p in prior.items():
-        if p < 3:
+        if p < 3 or w in _STOP:
             continue
         ya, yb = a.get(w, 0) + p, b.get(w, 0) + p
         delta = np.log(ya / (na + n0 - ya)) - np.log(yb / (nb + n0 - yb))
@@ -536,6 +617,7 @@ def readback(
         "spaces": [],
         "traits": [],
         "phrases": [],
+        "unlike": [],
         "captions": _caption_words(labels, yes, seen),
         "near_misses": [],
         "next": [],
@@ -573,16 +655,18 @@ def readback(
     if ph is not None:
         prompts, text = ph
         sims = v.siglip @ _unit(text).T
-        p_auc, p_null = _rank_auc(sims, pos, neg, SHUFFLES, 1)
+        # A full-frame picture sits closer to every phrase than a talking head does; scoring
+        # against the post's own mean keeps that lift from clearing most of the vocabulary.
+        rel = sims - sims.mean(1, keepdims=True)
+        p_auc, p_null = _rank_auc(rel, pos, neg, SHUFFLES, 1)
         order = np.argsort(-p_auc)
-        out["phrases"] = [
-            {
-                "phrase": prompts[j],
-                "auc": round(float(p_auc[j]), 3),
-                "clear": bool(p_auc[j] - 0.5 > p_null),
-            }
-            for j in order[:10]
-        ]
+
+        def row(j: int) -> dict[str, Any]:
+            clear = abs(p_auc[j] - 0.5) > p_null
+            return {"phrase": prompts[j], "auc": round(float(p_auc[j]), 3), "clear": bool(clear)}
+
+        out["phrases"] = [row(int(j)) for j in order[:10]]
+        out["unlike"] = [row(int(j)) for j in order[::-1][:6]]
         out["null"] = round(0.5 + p_null, 3)
     model = fit(v, yes, seen)
     if model is not None:

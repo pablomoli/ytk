@@ -26,6 +26,7 @@ export type Readback = {
   spaces: { name: string; skill: number }[];
   traits: { trait: string; more: string; auc: number; yes: number; seen: number; clear: boolean }[];
   phrases: { phrase: string; auc: number; clear: boolean }[];
+  unlike: { phrase: string; auc: number; clear: boolean }[];
   null: number | null;
   captions: { word: string; z: number; yes: number; seen: number }[];
   near_misses: string[];
