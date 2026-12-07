@@ -9,6 +9,9 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
+import shutil
+import subprocess
 import time
 import uuid
 import warnings
@@ -44,7 +47,11 @@ MEASURES = {
     "vivid": ("more vivid color", "less vivid color"),
     "light": ("lighter", "darker"),
     "quiet": ("more flat, low-detail area", "less flat, low-detail area"),
+    # added after his first reasons named editing; videos only
+    "cuts": ("more cuts a minute", "fewer cuts a minute"),
+    "motion": ("more movement within a shot", "less movement within a shot"),
 }
+CUT = 0.3  # ffmpeg scene score above which two frames are different shots
 
 
 def _kmeans(x: Floats, k: int, tries: int, seed: int) -> tuple[NDArray[np.intp], Floats]:
@@ -360,6 +367,35 @@ def _frames(post: Path, most: int = 6) -> list[Floats]:
     return out
 
 
+def _ffmpeg() -> str:
+    # the hub runs under launchd's bare PATH
+    return shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+
+
+def moving(post: Path) -> tuple[float, float] | None:
+    """Cuts a minute and the usual frame-to-frame change inside a shot; None with no video."""
+    video = next(iter(sorted(post.glob("video.*"))), None)
+    if video is None:
+        return None
+    out = subprocess.run(
+        [_ffmpeg(), "-v", "error", "-i", str(video), "-an"]
+        + ["-vf", "fps=6,scale=96:-2,select='gte(scene,0)',metadata=print:file=-"]
+        + ["-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    score = np.array([float(x) for x in re.findall(r"scene_score=([0-9.]+)", out)][1:])
+    if len(score) < 6:
+        return None
+    cuts = score > CUT
+    within = score[~cuts]
+    return (
+        round(float(cuts.sum() / (len(score) / 6 / 60)), 2),
+        round(float(np.median(within)) if len(within) else 0.0, 5),
+    )
+
+
 def describe(post: Path) -> dict[str, Any] | None:
     """Palette and quiet area for one post, measured on its frames with the bars cut off.
 
@@ -401,7 +437,10 @@ def describe(post: Path) -> dict[str, Any] | None:
             continue
         blocks = g[:h, :w].reshape(h // 8, 8, w // 8, 8).mean((1, 3))
         quiet.append(float((blocks < 0.012).mean()))
+    moves = moving(post)
     return {
+        "cuts": moves and moves[0],
+        "motion": moves and moves[1],
         "swatches": swatches,
         "neutral": round(float((chroma < 10).mean()), 3),
         "colors": round(float(np.exp(-(p * np.log(p.clip(1e-9))).sum())), 3),
@@ -454,7 +493,10 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
     ]
     flip = {"left": "right", "right": "left"}
     desc = described(root)
-    spread = {m: float(np.std([d[m] for d in desc.values()])) if desc else 0.0 for m in MEASURES}
+    spread = {
+        m: float(np.std([d[m] for d in desc.values() if d.get(m) is not None] or [0.0]))
+        for m in MEASURES
+    }
 
     def tally(m: str, picked: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, Any]:
         more = n = 0
@@ -463,7 +505,7 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
             win, lose = (
                 (t["left"], t["right"]) if r["choice"] == "left" else (t["right"], t["left"])
             )
-            if win not in desc or lose not in desc:
+            if desc.get(win, {}).get(m) is None or desc.get(lose, {}).get(m) is None:
                 continue
             gap = desc[win][m] - desc[lose][m]
             # a pair speaks for a measure only where the two posts clearly differ on it

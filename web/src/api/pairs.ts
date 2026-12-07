@@ -23,6 +23,8 @@ export type Described = {
   vivid: number;
   light: number;
   quiet: number;
+  cuts: number | null;
+  motion: number | null;
 };
 export type Readout = {
   answered: number;

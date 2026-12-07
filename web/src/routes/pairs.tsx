@@ -302,7 +302,8 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
         </h2>
         <p className="mb-4 max-w-3xl text-ink2">
           Each line counts only pairs where the two posts clearly differed on that measure. Read
-          these as leads, not findings: five measures were tried on one sitting.
+          these as leads, not findings: seven measures were tried on one sitting, and the last two
+          (cuts and movement) were added after your first reasons named editing.
         </p>
         <table className="w-full border-collapse text-left text-base">
           <thead className="text-sm text-mute">
