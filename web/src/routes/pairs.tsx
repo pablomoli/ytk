@@ -151,7 +151,7 @@ function PairsPage() {
       }
       if (e.key === "Backspace") return void send("undone");
       const choice = (
-        { ArrowLeft: "left", ArrowRight: "right", ArrowDown: "same", ArrowUp: "cant" } as const
+        { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "both", ArrowDown: "neither", " ": "cant" } as const
       )[e.key];
       if (!choice || !trial) return;
       e.preventDefault();
@@ -237,8 +237,9 @@ function PairsPage() {
             <span className={ready ? "" : "text-mute"}>
               {ready ? "← → keep that one" : "loading both…"}
             </span>
-            <span>↓ no preference</span>
-            <span>↑ can’t compare</span>
+            <span>↑ both</span>
+            <span>↓ neither</span>
+            <span>Space can’t compare</span>
             <span>Shift with an arrow to say why</span>
             <span>Backspace takes the last one back</span>
             <span className="text-mute">
@@ -277,8 +278,9 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
           What your choices say
         </h1>
         <p>
-          You answered {r.answered} pairs across {r.subjects} subjects: chose one in {picked}, had no
-          preference in {r.choices.same ?? 0}, and could not compare {r.choices.cant ?? 0}. You
+          You answered {r.answered} pairs across {r.subjects} subjects: chose one in {picked}, would keep
+          both in {r.choices.both ?? 0}, neither in {r.choices.neither ?? 0}, had no preference in{" "}
+          {r.choices.same ?? 0}, and could not compare {r.choices.cant ?? 0}. You
           picked the left one {Math.round(r.left_share * 100)}% of the time.
         </p>
         <p className="mt-3">

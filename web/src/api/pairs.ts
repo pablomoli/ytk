@@ -1,6 +1,6 @@
 import { apiGet, apiSend } from "./client";
 
-export type Choice = "left" | "right" | "same" | "cant";
+export type Choice = "left" | "right" | "both" | "neither" | "same" | "cant";
 export type Trial = { id: string; left: string; right: string; ask: boolean };
 export type PairsState = {
   queue: string;

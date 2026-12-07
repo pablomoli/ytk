@@ -114,7 +114,7 @@ def test_answers_append_undo_takes_the_last_back_and_the_state_tells_nothing(roo
     s = p.answer({"trial": first, "queue": "q1", "choice": "cant"}, root)
     assert s["done"] == 1 and s["first_cant"] == 1
     assert len((root / "pairs" / "answers.jsonl").read_text().splitlines()) == 3
-    for bad in ({"choice": "both"}, {"choice": "left"}, {"choice": "left", "queue": "old"}):
+    for bad in ({"choice": "maybe"}, {"choice": "left"}, {"choice": "left", "queue": "old"}):
         with pytest.raises(ValueError):
             p.answer(
                 {"trial": first, "queue": "q1", **bad}

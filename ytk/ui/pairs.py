@@ -35,7 +35,8 @@ SUBJECTS = 60
 PER_SUBJECT = 2  # pairs of one arm drawn from one subject
 PER_MAKER = 2
 HELD = 0.3  # share of the matched pairs whose subjects are kept for the test
-CHOICES = ("left", "right", "same", "cant")
+# both and neither are a tie that also says how much the two are liked; same is an older tie
+CHOICES = ("left", "right", "both", "neither", "same", "cant")
 IMAGE = ("siglip2", "dinov3", "radio", "csd")
 MEASURES = {
     "neutral": ("more gray, black and white", "more color"),
