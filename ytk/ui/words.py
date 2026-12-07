@@ -55,7 +55,12 @@ TRAITS = {
     "motion": "more change between frames",
 }
 DIMS = 128
-WARMUP = 30  # yes (and seen) posts before the model picks anything
+WARMUP = 10  # yes (and seen) posts before the model picks anything
+# An answer also counts, faintly, for the posts two or more models place among its NEAR nearest.
+# scripts/words_spread.py: +0.030 AUC at 5 answers a side, +0.015 at 10, nothing from 20 up.
+SPREAD = 0.3  # of the answer's own weight, at four models agreeing
+NEAR = 10
+FADE = 10  # answers a side up to which the push is whole; it thins as 1/n past that
 SOFT = 0.3  # a post skipped with the page weighs this much of a firm no
 MIX = (("random", 8), ("unsure", 4), ("sure", 2))  # share of a page, out of 14
 MIN_EVAL = 20  # tested posts before a score is shown
@@ -441,9 +446,11 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
     weight = np.r_[np.full(len(pos), 0.5 / len(pos)), 0.5 * raw / raw.sum()] * len(rows)
     proba: dict[str, Floats] = {}
     skill: dict[str, float] = {}
+    more, more_y, more_w = _spread(v, rows, y, weight)
     for f in ALL_SPACES:
         x = v.spaces[f]
         m = LogisticRegression(C=0.1, max_iter=1000)
+        # skill is measured on real answers alone; pushed neighbors only join the final fit
         folds = cast(
             Floats,
             cross_val_score(
@@ -451,13 +458,41 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
             ),
         )
         skill[f] = float(np.mean(folds))
-        m.fit(x[rows], y, sample_weight=weight)  # type: ignore[reportUnknownMemberType]
+        m.fit(  # type: ignore[reportUnknownMemberType]
+            x[np.r_[rows, more]], np.r_[y, more_y], sample_weight=np.r_[weight, more_w]
+        )
         proba[f] = cast(Floats, m.predict_proba(x))[:, 1]  # type: ignore[reportUnknownMemberType]
     # A space no better than chance gets no say; the floor keeps the blend defined.
     weights = {f: max(s - 0.5, 0.0) + 1e-3 for f, s in skill.items()}
     total = sum(weights.values())
     proba["all"] = np.sum([w * proba[f] for f, w in weights.items()], axis=0) / total
     return Fit(proba, skill)
+
+
+def _spread(
+    v: Views, rows: NDArray[np.intp], y: Floats, weight: Floats
+) -> tuple[NDArray[np.intp], Floats, Floats]:
+    """The unanswered posts near each answer, with the answer's label at a fraction of its weight."""
+    table = _kin_of(v)
+    sides = min(int(y.sum()), int(len(y) - y.sum()))
+    if table is None or sides == 0:
+        return np.zeros(0, dtype=np.intp), np.zeros(0), np.zeros(0)
+    scale = SPREAD * min(1.0, FADE / sides) / len(KIN)
+    taken = set(rows.tolist())
+    at: list[int] = []
+    label: list[float] = []
+    share: list[float] = []
+    for i, yi, wi in zip(rows.tolist(), y.tolist(), weight.tolist(), strict=True):
+        votes: dict[int, int] = {}
+        for near in table["near"].values():
+            for j in near[i][:NEAR]:
+                votes[j] = votes.get(j, 0) + 1
+        for j, n in votes.items():
+            if n >= 2 and j not in taken:
+                at.append(j)
+                label.append(yi)
+                share.append(wi * scale * n)
+    return np.array(at, dtype=np.intp), np.array(label), np.array(share)
 
 
 # a word's reading, kept until its file or the vectors change; callers must not alter it
@@ -515,7 +550,7 @@ def warm(root: Path = CONTENT) -> None:
 # --- kin: each post's nearest posts, one list per model ------------------------
 
 KIN = {"subject": "siglip2", "structure": "dinov3", "style": "csd", "words": "text"}
-_kin: tuple[int, dict[str, Any]] | None = None
+_kin: tuple[tuple[int, int, int], dict[str, Any]] | None = None
 
 
 def kin(root: Path = CONTENT, k: int = 12, among: int = 20) -> dict[str, Any] | None:
@@ -524,11 +559,15 @@ def kin(root: Path = CONTENT, k: int = 12, among: int = 20) -> dict[str, Any] | 
     `agree` is the share of a post's `among` nearest that two image models have in common,
     averaged over the three pairs: 1 when they pick the same neighbors, 0 when none are shared.
     """
-    global _kin
     v = views(root)
-    if v is None:
+    return None if v is None else _kin_of(v, k, among)
+
+
+def _kin_of(v: Views, k: int = 12, among: int = 20) -> dict[str, Any] | None:
+    global _kin
+    if len(v.keys) <= among:
         return None
-    if _kin is not None and _kin[0] == id(v):
+    if _kin is not None and _kin[0] == (id(v), k, among):
         return _kin[1]
     near: dict[str, NDArray[np.intp]] = {}
     for name, space in KIN.items():
@@ -552,7 +591,7 @@ def kin(root: Path = CONTENT, k: int = 12, among: int = 20) -> dict[str, Any] | 
         "near": {name: rows[:, :k].tolist() for name, rows in near.items()},
         "agree": np.round(agree, 3).tolist(),
     }
-    _kin = (id(v), out)
+    _kin = ((id(v), k, among), out)
     return out
 
 

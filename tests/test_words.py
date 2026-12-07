@@ -205,8 +205,8 @@ def test_rank_like_puts_the_planted_look_first(root):
 
 def test_readback_says_what_the_model_still_needs(root):
     yes = [key(i) for i in range(30)]
-    r = w.readback("cozy", yes, [key(i) for i in range(100, 114)], {}, root)
-    assert (r["more_yes"], r["more_not"], r["next"]) == (0, 16, [])
+    r = w.readback("cozy", yes, [key(i) for i in range(100, 108)], {}, root)
+    assert (r["more_yes"], r["more_not"], r["next"]) == (0, w.WARMUP - 8, [])
 
 
 def test_looks_pair_posts_that_fit_with_skips_of_the_same_look_and_keep_notes(root):
@@ -286,3 +286,19 @@ def test_a_handful_of_planted_posts_reads_back_what_was_planted(root):
     # planted in the structure and subject models; the style and text vectors are noise
     assert {r["by"] for r in out["held"][:2]} == {"structure", "subject"}
     assert w.shared([key(0)], {}, root)["ready"] is False
+
+
+def test_an_answer_pushes_its_unanswered_neighbors_and_never_an_answered_post(root):
+    v = w.views(root, wait=True)
+    index = v.index()
+    yes = [key(i) for i in range(10)]
+    seen = [key(i) for i in range(100, 110)]
+    rows = np.array([index[k] for k in yes + seen])
+    y = np.r_[np.ones(10), np.zeros(10)]
+    at, label, share = w._spread(v, rows, y, np.ones(20))
+    assert len(at) and not set(at.tolist()) & set(rows.tolist())
+    assert share.max() <= w.SPREAD and set(label.tolist()) <= {0.0, 1.0}
+    # the push thins once a word has more answers than FADE a side
+    many = np.array([index[key(i)] for i in [*range(30), *range(100, 130)]])
+    _, _, thin = w._spread(v, many, np.r_[np.ones(30), np.zeros(30)], np.ones(60))
+    assert thin.max() <= w.SPREAD * w.FADE / 30 + 1e-9
