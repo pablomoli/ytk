@@ -10,6 +10,7 @@ import json
 import math
 import random
 import time
+import uuid
 import warnings
 from collections import Counter
 from collections.abc import Sequence
@@ -38,10 +39,10 @@ CHOICES = ("left", "right", "same", "cant")
 IMAGE = ("siglip2", "dinov3", "radio", "csd")
 MEASURES = {
     "neutral": ("more gray, black and white", "more color"),
-    "colors": ("more distinct colors", "fewer distinct colors"),
+    "colors": ("a wider spread of colors", "a narrower spread of colors"),
     "vivid": ("more vivid color", "less vivid color"),
     "light": ("lighter", "darker"),
-    "quiet": ("more quiet area", "more detail everywhere"),
+    "quiet": ("more flat, low-detail area", "less flat, low-detail area"),
 }
 
 
@@ -223,6 +224,7 @@ def queue(root: Path = words.CONTENT, seed: int = 0) -> dict[str, Any]:
         seed,
     )
     q = {
+        "id": uuid.uuid4().hex[:12],
         "version": VERSION,
         "seed": seed,
         "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -246,7 +248,11 @@ def _log(root: Path) -> list[dict[str, Any]]:
 def standing(root: Path = words.CONTENT) -> dict[str, dict[str, Any]]:
     """Each trial's answer as it stands: the last line written for it, unless that undid it."""
     last: dict[str, dict[str, Any]] = {}
+    drawn = queue(root)["id"]
     for row in _log(root):
+        # answers given to an earlier drawing of the queue are about other pairs
+        if row.get("queue") != drawn:
+            continue
         if row["choice"] == "undone":
             last.pop(row["trial"], None)
         else:
@@ -263,6 +269,7 @@ def state(root: Path = words.CONTENT) -> dict[str, Any]:
     n = len(trials) - len(todo)
     first = [done[t["id"]] for t in trials[:FIRST] if t["id"] in done]
     return {
+        "queue": queue(root)["id"],
         "total": len(trials),
         "done": n,
         "next": nxt and {k: nxt[k] for k in ("id", "left", "right", "ask")},
@@ -285,8 +292,13 @@ def answer(body: dict[str, Any], root: Path = words.CONTENT) -> dict[str, Any]:
         trial = str(body.get("trial") or "")
         if trial not in trials or choice not in CHOICES:
             raise ValueError("unknown trial or choice")
+        # only the pair on screen can be answered: a late or repeated send is dropped
+        showing = cast(dict[str, Any], state(root)["next"] or {})
+        if trial != showing.get("id") or body.get("queue") != queue(root)["id"]:
+            raise ValueError("that pair is not the one being shown")
     t = trials[trial]
     row: dict[str, Any] = {
+        "queue": queue(root)["id"],
         "trial": trial,
         "seq": len(_log(root)),
         "choice": choice,
@@ -454,7 +466,7 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
                 continue
             gap = desc[win][m] - desc[lose][m]
             # a pair speaks for a measure only where the two posts clearly differ on it
-            if abs(gap) < 0.5 * spread[m]:
+            if gap == 0 or abs(gap) < 0.5 * spread[m]:
                 continue
             n += 1
             more += gap > 0
@@ -504,6 +516,7 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
             model = {
                 "ready": True,
                 "trained_on": len(ytr),
+                "held": sum(t["split"] == "test" and t["repeat_of"] is None for t in trials),
                 "wins": wins,
                 "of": len(yte),
                 "p": round(_binom(wins, len(yte)), 4),

@@ -77,7 +77,7 @@ def root(tmp_path, monkeypatch):
     keys, spaces, full, by, _ = archive()
     trials = p.draw(keys, spaces, full, by, ["video"] * N, 0, SIZES)
     (tmp_path / "pairs").mkdir()
-    (tmp_path / "pairs" / "queue.json").write_text(json.dumps({"trials": trials}))
+    (tmp_path / "pairs" / "queue.json").write_text(json.dumps({"id": "q1", "trials": trials}))
     rng = np.random.default_rng(1)
     for t in trials:
         for side, gray in (
@@ -105,15 +105,28 @@ def test_answers_append_undo_takes_the_last_back_and_the_state_tells_nothing(roo
     s = p.state(root)
     assert s["done"] == 0 and set(s["next"]) == {"id", "left", "right", "ask"}
     first = s["next"]["id"]
-    s = p.answer({"trial": first, "choice": "left", "ms": 900, "reason": " calmer "}, root)
+    s = p.answer(
+        {"trial": first, "queue": "q1", "choice": "left", "ms": 900, "reason": " calmer "}, root
+    )
     assert s["done"] == 1 and s["next"]["id"] != first
     assert p.standing(root)[first]["reason"] == "calmer"
     assert p.answer({"choice": "undone"}, root)["next"]["id"] == first
-    s = p.answer({"trial": first, "choice": "cant"}, root)
+    s = p.answer({"trial": first, "queue": "q1", "choice": "cant"}, root)
     assert s["done"] == 1 and s["first_cant"] == 1
     assert len((root / "pairs" / "answers.jsonl").read_text().splitlines()) == 3
-    with pytest.raises(ValueError):
-        p.answer({"trial": first, "choice": "both"}, root)
+    for bad in ({"choice": "both"}, {"choice": "left"}, {"choice": "left", "queue": "old"}):
+        with pytest.raises(ValueError):
+            p.answer(
+                {"trial": first, "queue": "q1", **bad}
+                if "queue" not in bad
+                else {"trial": s["next"]["id"], **bad},
+                root,
+            )
+    # a new drawing of the queue starts clean: old answers are about other pairs
+    (root / "pairs" / "queue.json").write_text(
+        json.dumps({"id": "q2", "trials": p.queue(root)["trials"]})
+    )
+    assert p.state(root)["done"] == 0
 
 
 def test_the_measures_tell_a_gray_flat_picture_from_a_colorful_busy_one(root):
@@ -134,7 +147,7 @@ def test_the_readout_counts_what_the_kept_one_had_more_of(root):
     trials = p.queue(root)["trials"]
     for t in trials:
         gray_side = "left" if t["repeat_of"] is None else "right"
-        p.answer({"trial": t["id"], "choice": gray_side}, root)
+        p.answer({"trial": t["id"], "queue": "q1", "choice": gray_side}, root)
     r = p.readout(root)
     assert r["complete"] and r["answered"] == 30 and r["repeats"] == {"same": 2, "of": 2}
     by = {m["measure"]: m for m in r["measures"]}

@@ -3,6 +3,7 @@ import { apiGet, apiSend } from "./client";
 export type Choice = "left" | "right" | "same" | "cant";
 export type Trial = { id: string; left: string; right: string; ask: boolean };
 export type PairsState = {
+  queue: string;
   total: number;
   done: number;
   next: Trial | null;
@@ -11,7 +12,8 @@ export type PairsState = {
   complete: boolean;
 };
 /** Whether each side's picture loaded and, for a video, played, when the answer was given. */
-export type Shown = Record<"left" | "right", { loaded: boolean; played: boolean }>;
+export type Seen = { key: string; loaded: boolean; played: boolean; at: number };
+export type Shown = Record<"left" | "right", Seen>;
 
 export type Tally = { more: number; of: number; p: number; subjects_more: number; subjects_less: number };
 export type Described = {
@@ -36,7 +38,7 @@ export type Readout = {
     apart: Tally;
     control: Tally;
   }[];
-  model: { ready: boolean; trained_on?: number; wins?: number; of?: number; p?: number };
+  model: { ready: boolean; trained_on?: number; held?: number; wins?: number; of?: number; p?: number };
   reasons: { trial: string; left: string; right: string; choice: Choice; reason: string }[];
   pairs: { trial: string; left: string; right: string; choice: Choice; repeat: boolean }[];
   described: Record<string, Described>;
@@ -51,6 +53,7 @@ export const pairsAnswer = (body: {
   reason?: string;
   shown?: Shown;
   session: string;
+  queue: string;
 }) => apiSend<PairsState>("/api/pairs/answer", "POST", body);
 
 export const pairsReadout = () => apiGet<Readout>("/api/pairs/readout");

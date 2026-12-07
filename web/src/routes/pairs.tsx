@@ -3,17 +3,30 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ThemePost } from "../api/themes";
 import { mediaUrl, useThemes } from "../api/themes";
-import type { Choice, PairsState, Readout, Shown, Tally } from "../api/pairs";
+import type { Choice, PairsState, Readout, Seen, Shown, Tally } from "../api/pairs";
 import { pairsAnswer, pairsReadout, pairsState } from "../api/pairs";
 import "../styles.css";
 
 export const Route = createFileRoute("/pairs")({ component: PairsPage });
 
 const SESSION = Math.random().toString(36).slice(2, 12);
-type Seen = { loaded: boolean; played: boolean };
 
 /** One post, large: a video plays muted on a loop, photos step through on their own. */
-function Side({ id, post, seen }: { id: string; post: ThemePost | undefined; seen: Seen }) {
+function Side({
+  id,
+  post,
+  seen,
+  onReady,
+}: {
+  id: string;
+  post: ThemePost | undefined;
+  seen: Seen;
+  onReady: () => void;
+}) {
+  const loaded = () => {
+    seen.loaded = true;
+    onReady();
+  };
   const ref = useRef<HTMLVideoElement>(null);
   const [broken, setBroken] = useState(false);
   const [slide, setSlide] = useState(1);
@@ -50,14 +63,15 @@ function Side({ id, post, seen }: { id: string; post: ThemePost | undefined; see
         muted
         loop
         playsInline
-        onLoadedData={() => (seen.loaded = true)}
+        onLoadedData={loaded}
         onPlaying={() => (seen.played = true)}
+        onTimeUpdate={(e) => (seen.at = Math.round(e.currentTarget.currentTime * 10) / 10)}
         onError={() => setBroken(true)}
       />
     );
   }
   return still ? (
-    <img className={box} src={still} alt="" onLoad={() => (seen.loaded = true)} />
+    <img className={box} src={still} alt="" onLoad={loaded} />
   ) : (
     <div className="grid h-full place-items-center text-mute">no picture</div>
   );
@@ -70,10 +84,10 @@ function PairsPage() {
   const [pending, setPending] = useState<Choice | null>(null);
   const [reason, setReason] = useState("");
   const [passed, setPassed] = useState(false);
-  const shown = useRef<Shown>({
-    left: { loaded: false, played: false },
-    right: { loaded: false, played: false },
-  });
+  // one record per pair, made when the pair is first drawn, so the pictures and the answer
+  // write to the same one
+  const records = useRef(new Map<string, Shown>());
+  const [, redraw] = useState(0);
   const since = useRef(performance.now());
   const busy = useRef(false);
 
@@ -81,10 +95,24 @@ function PairsPage() {
     pairsState().then(setState, (e) => setError(String(e)));
   }, []);
   const trial = state?.next ?? null;
+  let shown: Shown | null = null;
+  if (trial) {
+    const fresh = (key: string) => ({ key, loaded: false, played: false, at: 0 });
+    shown = records.current.get(trial.id) ?? { left: fresh(trial.left), right: fresh(trial.right) };
+    records.current.set(trial.id, shown);
+  }
+  // a picture that never arrives must not hold the sitting: after a wait the keys open
+  // anyway, and the log still says it did not load
+  const [late, setLate] = useState<string | null>(null);
   useEffect(() => {
-    shown.current = { left: { loaded: false, played: false }, right: { loaded: false, played: false } };
+    if (!trial) return;
+    const t = window.setTimeout(() => setLate(trial.id), 8000);
+    return () => window.clearTimeout(t);
+  }, [trial]);
+  const ready = Boolean((shown?.left.loaded && shown.right.loaded) || (trial && late === trial.id));
+  useEffect(() => {
     since.current = performance.now();
-  }, [trial?.id]);
+  }, [trial?.id, ready]);
 
   const send = useCallback(
     async (choice: Choice | "undone", why = "") => {
@@ -96,9 +124,11 @@ function PairsPage() {
           choice,
           ms: Math.round(performance.now() - since.current),
           reason: why,
-          shown: shown.current,
+          ...(shown ? { shown } : {}),
           session: SESSION,
+          queue: state?.queue ?? "",
         });
+        if (trial) records.current.delete(trial.id);
         setState(next);
         setPending(null);
         setReason("");
@@ -108,7 +138,7 @@ function PairsPage() {
         busy.current = false;
       }
     },
-    [trial],
+    [trial, shown, state?.queue],
   );
 
   const pause = Boolean(state && !passed && state.done === state.first && !state.complete);
@@ -126,12 +156,14 @@ function PairsPage() {
       if (!choice || !trial) return;
       e.preventDefault();
       const picked = choice === "left" || choice === "right";
+      // a preference counts only once both pictures are up
+      if (picked && !ready) return;
       if (e.shiftKey || (trial.ask && picked)) setPending(choice);
       else void send(choice);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state, pending, pause, trial, send]);
+  }, [state, pending, pause, trial, send, ready]);
 
   if (error || themes.error) {
     return (
@@ -170,7 +202,14 @@ function PairsPage() {
             key={`${trial.id}-${side}`}
             className={`min-h-0 transition-opacity ${pending && pending !== side ? "opacity-30" : ""}`}
           >
-            <Side id={trial[side]} post={posts[trial[side]]} seen={shown.current[side]} />
+            {shown && (
+              <Side
+                id={trial[side]}
+                post={posts[trial[side]]}
+                seen={shown[side]}
+                onReady={() => redraw((n) => n + 1)}
+              />
+            )}
           </div>
         ))}
       </div>
@@ -195,7 +234,9 @@ function PairsPage() {
           </form>
         ) : (
           <>
-            <span>← → keep that one</span>
+            <span className={ready ? "" : "text-mute"}>
+              {ready ? "← → keep that one" : "loading both…"}
+            </span>
             <span>↓ no preference</span>
             <span>↑ can’t compare</span>
             <span>Shift with an arrow to say why</span>
@@ -248,7 +289,8 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
           <p className="mt-3">
             Taught on {r.model.trained_on} of your choices, the picture models then guessed your
             choice in {r.model.wins} of {r.model.of} pairs from creators and subjects they had not
-            seen. Guessing gets {(r.model.of ?? 0) / 2}.
+            seen ({r.model.held} were held back; the rest you did not choose between). Guessing gets{" "}
+            {(r.model.of ?? 0) / 2}.
           </p>
         )}
       </div>
@@ -265,8 +307,8 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
             <tr>
               <th className="py-1 font-normal">You kept the one with</th>
               <th className="py-1 font-normal">Against chance</th>
-              <th className="py-1 font-normal">Pairs unlike in style</th>
-              <th className="py-1 font-normal">Plain pairs</th>
+              <th className="py-1 font-normal">Pairs far apart in style</th>
+              <th className="py-1 font-normal">Pairs closer in style</th>
             </tr>
           </thead>
           <tbody>
@@ -309,7 +351,8 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
         </h2>
         <p className="mb-4 max-w-3xl text-ink2">
           The one you kept is bright. Under each: its colors by the share of the picture they cover,
-          and how much of it is quiet.
+          and how much of it is flat. Bars at the edges are cut off before measuring, and a
+          video’s colors are pooled over its frames.
         </p>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-5">
           {r.pairs
@@ -329,7 +372,7 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
                               <span key={w.hex} style={{ background: w.hex, width: `${w.share * 100}%` }} />
                             ))}
                           </div>
-                          <div className="text-xs text-mute">{Math.round(d.quiet * 100)}% quiet</div>
+                          <div className="text-xs text-mute">{Math.round(d.quiet * 100)}% flat</div>
                         </>
                       )}
                     </div>
