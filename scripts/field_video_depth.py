@@ -70,7 +70,8 @@ def one(model, src: Path, dst: Path, size: int, spreads: list[float]) -> int:
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24"]
         + ["-s", f"{2 * w}x{h}", "-r", str(pace), "-i", "-"]
         + (
-            ["-i", str(src), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "96k"]
+            ["-i", str(src), "-map", "0:v", "-map", "1:a", "-af", "apad"]
+            + ["-c:a", "aac", "-b:a", "96k"]
             if sound
             else []
         )
