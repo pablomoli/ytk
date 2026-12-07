@@ -613,7 +613,12 @@ def _caption_words(labels: dict[str, str], yes: list[str], seen: list[str]) -> l
 
 
 def readback(
-    word: str, yes: list[str], seen: list[str], labels: dict[str, str], root: Path = CONTENT
+    word: str,
+    yes: list[str],
+    seen: list[str],
+    labels: dict[str, str],
+    root: Path = CONTENT,
+    top: int = 6,
 ) -> dict[str, Any]:
     """What the word seems to mean so far, in words, numbers and examples."""
     v = views(root)
@@ -627,6 +632,9 @@ def readback(
         "captions": _caption_words(labels, yes, seen),
         "near_misses": [],
         "next": [],
+        "next_scores": [],
+        "likely": 0,
+        "unjudged": 0,
         "null": None,
     }
     if v is None:
@@ -684,5 +692,10 @@ def readback(
         seen_rows = neg[np.argsort(-p[neg])][:6]
         out["near_misses"] = [v.keys[i] for i in seen_rows]
         labeled = set(yes) | set(seen)
-        out["next"] = [v.keys[i] for i in np.argsort(-p) if v.keys[i] not in labeled][:6]
+        ranked = [int(i) for i in np.argsort(-p) if v.keys[i] not in labeled]
+        out["next"] = [v.keys[i] for i in ranked[:top]]
+        out["next_scores"] = [round(float(p[i]), 3) for i in ranked[:top]]
+        # Above even odds under balanced classes: a size for the word, not a calibrated count.
+        out["likely"] = sum(1 for i in ranked if p[i] > 0.5)
+        out["unjudged"] = len(ranked)
     return out

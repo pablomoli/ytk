@@ -24,6 +24,9 @@ export function PostMedia({
   const [broken, setBroken] = useState(false);
   const [slide, setSlide] = useState(1);
   const [hover, setHover] = useState(false);
+  // Carousels with videos in them keep gaps in their slide numbers; frames cover those.
+  const [gaps, setGaps] = useState(false);
+  const slides = gaps ? 0 : post.slides;
   const still = poster(id, post);
 
   // The video exists only while it plays. A paused one keeps its download's connection
@@ -44,7 +47,7 @@ export function PostMedia({
   }, [live, playing]);
 
   // Photo posts, and videos the browser cannot decode, step through their stills instead.
-  const steps = post.video && !broken ? 0 : post.slides || post.frames;
+  const steps = post.video && !broken ? 0 : slides || post.frames;
   useEffect(() => {
     if (!(hover || live) || steps < 2) return;
     const t = window.setInterval(() => setSlide((s) => (s % steps) + 1), 900);
@@ -52,7 +55,7 @@ export function PostMedia({
   }, [hover, live, steps]);
 
   const box = `block h-full w-full bg-bg2 object-cover ${className}`;
-  const src = post.slides
+  const src = slides
     ? mediaUrl(id, `slide-${slide}.webp`)
     : post.frames
       ? mediaUrl(id, `f-${(slide - 1) % post.frames}.jpg`)
@@ -76,7 +79,13 @@ export function PostMedia({
           onError={() => setBroken(true)}
         />
       ) : src ? (
-        <img className={box} src={src} alt="" loading="lazy" />
+        <img
+          className={box}
+          src={src}
+          alt=""
+          loading="lazy"
+          onError={() => slides && post.frames && setGaps(true)}
+        />
       ) : (
         <div className={`${box} grid place-items-center text-xs text-mute`}>no media</div>
       )}

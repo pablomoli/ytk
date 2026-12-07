@@ -134,3 +134,14 @@ def test_list_skips_finder_metadata_files(tmp_path):
     w.create_word("cozy", tmp_path)
     (tmp_path / "words" / "._cozy.yaml").write_bytes(b"\x00\x05\x16\x07")
     assert [x["slug"] for x in w.list_words(tmp_path)] == ["cozy"]
+
+
+def test_readback_ranks_as_many_next_posts_as_asked(root):
+    yes, seen = [key(i) for i in range(40)], [key(i) for i in range(60, 130)]
+    r = w.readback("cozy", yes, seen, {}, root, top=25)
+    assert len(r["next"]) == 25 and len(r["next_scores"]) == 25
+    assert r["next_scores"] == sorted(r["next_scores"], reverse=True)
+    assert not set(r["next"]) & (set(yes) | set(seen))
+    assert 0 < r["likely"] <= r["unjudged"] == 160 - 110
+    # The planted look is posts 0-49: the ten left unjudged lead the ranking.
+    assert {key(i) for i in range(40, 50)} <= set(r["next"][:14])

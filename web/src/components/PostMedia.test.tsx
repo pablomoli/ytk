@@ -24,3 +24,12 @@ test("live keeps the video with controls when the pointer is elsewhere", () => {
   const { container } = render(<PostMedia id="0011de72fea6" post={post} live />);
   expect(container.querySelector("video")?.controls).toBe(true);
 });
+
+test("a carousel whose slide is missing shows its frames instead", () => {
+  const carousel: ThemePost = { ...post, video: null, slides: 7, frames: 6 };
+  const { container } = render(<PostMedia id="0011de72fea6" post={carousel} />);
+  const img = container.querySelector("img") as HTMLImageElement;
+  expect(img.getAttribute("src")).toContain("slide-1.webp");
+  fireEvent.error(img);
+  expect(container.querySelector("img")?.getAttribute("src")).toContain("f-0.jpg");
+});

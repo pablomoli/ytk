@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { PlusIcon, SpeakerHighIcon } from "@phosphor-icons/react";
+import { PlusIcon, SpeakerHighIcon, XIcon } from "@phosphor-icons/react";
 import type { ThemePost } from "../api/themes";
 import { useThemes } from "../api/themes";
 import type { Labels, Readback, WordStats } from "../api/words";
@@ -187,6 +187,17 @@ function WordStack({
     commit({ labels: turn(now.labels, shown), page: [] });
     ask(PAGE, (picks) => picks);
   };
+  // A verdict given from the readback: saved at once, no new page asked for.
+  const onJudge = (key: string, yes: boolean) => {
+    const now = current.current;
+    if (!now) return;
+    remember();
+    commit({
+      labels: yes ? flag(now.labels, key) : turn(now.labels, [key]),
+      page: now.page.filter((k) => k !== key),
+    });
+    ask(0, (_, after) => after.page);
+  };
   const undo = () => {
     const prev = history.at(-1);
     if (!prev) return;
@@ -279,7 +290,16 @@ function WordStack({
           {reading ? "Hide the readback" : `Read back “${name}”`}
         </Button>
       </div>
-      {reading ? <ReadbackPanel slug={slug} name={name} posts={posts} round={round} /> : null}
+      {reading ? (
+        <ReadbackPanel
+          slug={slug}
+          name={name}
+          posts={posts}
+          round={round}
+          labels={state.labels}
+          onJudge={onJudge}
+        />
+      ) : null}
     </section>
   );
 }
@@ -302,29 +322,40 @@ function Thumbs({ keys, posts }: { keys: string[]; posts: Record<string, ThemePo
   );
 }
 
+const GALLERY = 48;
+
 function ReadbackPanel({
   slug,
   name,
   posts,
   round,
+  labels,
+  onJudge,
 }: {
   slug: string;
   name: string;
   posts: Record<string, ThemePost>;
   round: number;
+  labels: Labels;
+  onJudge: (key: string, yes: boolean) => void;
 }) {
   const [data, setData] = useState<Readback | null>(null);
   const [error, setError] = useState("");
+  const [top, setTop] = useState(GALLERY);
+  const [again, setAgain] = useState(0);
+  const [busy, setBusy] = useState(false);
   // Read again after each retrain, so the panel follows the labels.
   useEffect(() => {
     let gone = false;
-    readback(slug)
+    setBusy(true);
+    readback(slug, top)
       .then((r) => !gone && setData(r))
-      .catch((e: unknown) => !gone && setError(String(e)));
+      .catch((e: unknown) => !gone && setError(String(e)))
+      .finally(() => !gone && setBusy(false));
     return () => {
       gone = true;
     };
-  }, [slug, round]);
+  }, [slug, round, top, again]);
 
   if (error) return <p className="text-live">{error}</p>;
   if (!data) return <p className="text-mute">Reading “{name}” back…</p>;
@@ -333,11 +364,60 @@ function ReadbackPanel({
     return <p className="text-mute">The readback needs {data.need} more “{name}” posts.</p>;
 
   const h = "m-0 font-serif text-lg! font-normal text-ink! normal-case!";
+  const judged = new Set([...labels.yes, ...labels.seen]);
+  const gallery = data.next.flatMap((key, i) => {
+    const post = posts[key];
+    return post && !judged.has(key) ? [{ key, post, score: data.next_scores[i] ?? 0 }] : [];
+  });
   return (
     <section
       aria-label={`What ${name} means so far`}
       className="flex flex-col gap-5 rounded-card border border-line bg-bg1 p-4"
     >
+      {gallery.length ? (
+        <div className="flex flex-col gap-2">
+          <h2 className={h}>What it thinks is “{name}”</h2>
+          <p className="m-0 text-sm text-ink2">
+            About {data.likely} of the {data.unjudged} posts you have not judged lean “{name}”.
+            These are the ones it is surest of, surest first. Click one that fits; the × says
+            it does not, which teaches it the most.
+          </p>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
+            {gallery.map(({ key, score, post }) => (
+              <figure key={key} className="relative m-0 flex flex-col gap-1">
+                <button
+                  type="button"
+                  className="block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-card border-0 p-0 hover:outline-2 hover:outline-live"
+                  onClick={() => onJudge(key, true)}
+                  aria-label={`${name}: ${post.label}`}
+                >
+                  <PostMedia id={key} post={post} />
+                </button>
+                <button
+                  type="button"
+                  className="absolute top-1.5 right-1.5 grid size-7 cursor-pointer place-items-center rounded-full border-0 bg-bg0/80 text-ink"
+                  onClick={() => onJudge(key, false)}
+                  aria-label={`Not ${name}: ${post.label}`}
+                >
+                  <XIcon />
+                </button>
+                <figcaption className="truncate text-xs text-mute">
+                  {pct(score)} · {post.label}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => setTop(top + GALLERY)}>
+              Show more
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setAgain(again + 1)}>
+              Rank again with what I just said
+            </Button>
+            {busy ? <span className="text-sm text-mute">reading…</span> : null}
+          </div>
+        </div>
+      ) : null}
       <p className="m-0 text-sm text-ink2">
         Bright lines beat what shuffled labels reach by chance; dim ones do not yet.
       </p>
@@ -408,12 +488,6 @@ function ReadbackPanel({
         <div className="flex flex-col gap-2">
           <h2 className={h}>Near misses: it was sure, you passed</h2>
           <Thumbs keys={data.near_misses} posts={posts} />
-        </div>
-      ) : null}
-      {data.next.length ? (
-        <div className="flex flex-col gap-2">
-          <h2 className={h}>What it would show you next</h2>
-          <Thumbs keys={data.next} posts={posts} />
         </div>
       ) : null}
     </section>

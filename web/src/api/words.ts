@@ -31,6 +31,9 @@ export type Readback = {
   captions: { word: string; z: number; yes: number; seen: number }[];
   near_misses: string[];
   next: string[];
+  next_scores: number[];
+  likely: number;
+  unjudged: number;
 };
 
 export function useWords() {
@@ -53,4 +56,5 @@ export const createWord = (name: string) => apiSend<{ slug: string }>("/api/word
 export const wordStep = (slug: string, labels: Labels, exclude: string[], n: number) =>
   apiSend<WordStep>(`/api/words/${slug}/step`, "POST", { ...labels, exclude, n });
 
-export const readback = (slug: string) => apiGet<Readback>(`/api/words/${slug}/readback`);
+export const readback = (slug: string, top: number) =>
+  apiGet<Readback>(`/api/words/${slug}/readback?top=${top}`);

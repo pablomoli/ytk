@@ -796,7 +796,7 @@ async def words_step(slug: str, request: Request):
 
 
 @app.get("/api/words/{slug}/readback")
-async def words_readback(slug: str):
+async def words_readback(slug: str, top: int = 48):
     from starlette.concurrency import run_in_threadpool
 
     from ytk.ui import themes, words
@@ -809,7 +809,7 @@ async def words_readback(slug: str):
     def run() -> dict[str, Any]:
         posts = themes.load()["posts"]
         labels = {k: str(p.get("label") or "") for k, p in posts.items()}
-        return words.readback(slug, w["yes"], w["seen"], labels)
+        return words.readback(slug, w["yes"], w["seen"], labels, top=max(1, min(top, 600)))
 
     return await run_in_threadpool(run)
 
