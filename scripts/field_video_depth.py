@@ -116,10 +116,10 @@ def one(model, src: Path, dst: Path, size: int, spreads: list[float]) -> int:
         write.stdin.write(both.tobytes())
         total += n
     write.stdin.close()
-    read.wait()
-    if write.wait() != 0 or total == 0:
+    # a decoder that died partway would otherwise publish a short video that a rerun skips
+    if read.wait() != 0 or write.wait() != 0 or total == 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError("no frames written")
+        raise RuntimeError("decode or encode failed")
     tmp.rename(dst)
     return total
 

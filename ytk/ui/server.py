@@ -929,7 +929,11 @@ async def field_keep(request: Request):
     body = await request.json()
     try:
         slug = words.create_word(str(body.get("name") or ""))
-        words.save_word(slug, [str(k) for k in body.get("keys") or []], [])
+        # a name that is already a word gains the handful; its earlier answers stay
+        w = words.load_word(slug)
+        judged = {*w["yes"], *w["seen"], *w["no"]}
+        fresh = [str(k) for k in body.get("keys") or [] if str(k) not in judged]
+        words.save_word(slug, w["yes"] + fresh, w["seen"])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return {"slug": slug}
