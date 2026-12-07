@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { apiGet, apiSend, queryClient } from "./client";
 
 export type Space = "siglip2" | "dinov3" | "radio" | "csd" | "text";
@@ -77,6 +77,14 @@ export function useScores(slug: string | null) {
   return useQuery({ ...scoresOf(slug ?? ""), enabled: slug !== null });
 }
 
+/** Every word's reading at once; a word still loading is left out. */
+export function useAllScores(slugs: string[]) {
+  return useQueries({
+    queries: slugs.map(scoresOf),
+    combine: (rs) => rs.flatMap((r) => (r.data ? [r.data] : [])),
+  });
+}
+
 /** Ask for every word's reading ahead of time, one after another, so lighting one does not wait. */
 export async function fetchScoresAhead(slugs: string[]) {
   for (const slug of slugs) await queryClient.prefetchQuery(scoresOf(slug));
@@ -117,6 +125,3 @@ export function useCreators() {
     staleTime: Infinity,
   });
 }
-
-export const keepCreator = (who: string) =>
-  apiSend<{ slug: string }>("/api/field/creator", "POST", { who });

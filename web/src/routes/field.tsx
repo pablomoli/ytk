@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { queryClient } from "../api/client";
 import type { Arrange, KinGroup, Space, Verdict, WordScores } from "../api/field";
-import { fetchScoresAhead, judge, keep, keepCreator, scoresKey, useCreators, useField, useKin, useMoving, useScores, useShared } from "../api/field";
+import { fetchScoresAhead, judge, keep, scoresKey, useAllScores, useCreators, useField, useKin, useMoving, useScores, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import { useWords } from "../api/words";
 import { poster } from "../components/PostMedia";
@@ -120,6 +120,8 @@ function FieldPage() {
   const [other, setOther] = useState<string | null>(null);
   const [form, setForm] = useState<Form>("subject");
   const [sure, setSure] = useState(0.6);
+  // a creator lit: exactly their posts form, from the recorded fact, with nothing learned
+  const [maker, setMaker] = useState<string | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [sound, setSound] = useState(false);
@@ -142,6 +144,7 @@ function FieldPage() {
   }, [data]);
   const posts = themes.data?.posts;
   const list = useMemo(() => words.data?.words ?? [], [words.data]);
+  const every = useAllScores(list.map((w) => w.slug));
   useEffect(() => void fetchScoresAhead(list.map((w) => w.slug)), [list]);
   const word = useScores(slug).data ?? null;
   // the lit word as one model alone reads it, or as all of them do together
@@ -215,6 +218,10 @@ function FieldPage() {
 
   const shape = useMemo(() => {
     if (!data) return null;
+    if (maker && by) {
+      const form = Float32Array.from(data.keys, (k) => (by[k] === maker ? 1 : 0));
+      return { form, lift: new Float32Array(form.length), formed: form.reduce((a, b) => a + b, 0) };
+    }
     if (parted && family) return formsByRank(family.agree.map((a) => 1 - a), sure);
     const one = forms(data.keys, slug ? read : null, sure);
     if (form !== "against" || !against) return one;
@@ -226,10 +233,10 @@ function FieldPage() {
       if (one.form[i] > 0.5) one.formed++;
     });
     return one;
-  }, [data, slug, read, sure, form, against, parted, family]);
+  }, [data, slug, read, sure, form, against, parted, family, maker, by]);
   useEffect(() => {
-    if (mounted && shape && (!slug || word)) handle.current?.setForms(shape.form, shape.lift);
-  }, [mounted, shape, slug, word]);
+    if (mounted && shape && (maker || !slug || word)) handle.current?.setForms(shape.form, shape.lift);
+  }, [mounted, shape, slug, word, maker]);
 
   useEffect(() => {
     const h = handle.current;
@@ -294,9 +301,9 @@ function FieldPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea")) return;
       if (e.key === "Escape") { if (selected === null) letGo(); setSelected(null); }
-      else if (e.key === "0") { setSlug(null); setParted(false); }
-      else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) { setSlug(list[Number(e.key) - 1].slug); setParted(false); }
-      else if (e.key.toLowerCase() === "p") { setParted((v) => !v); setSlug(null); }
+      else if (e.key === "0") { setSlug(null); setParted(false); setMaker(null); }
+      else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) { setSlug(list[Number(e.key) - 1].slug); setParted(false); setMaker(null); }
+      else if (e.key.toLowerCase() === "p") { setParted((v) => !v); setSlug(null); setMaker(null); }
       else if (selected !== null && e.key.toLowerCase() === "k") setKinOn((v) => !v);
       else if (selected !== null && e.key.toLowerCase() === "y") say("yes");
       else if (selected !== null && e.key.toLowerCase() === "n") say("no");
@@ -314,13 +321,18 @@ function FieldPage() {
   const post = key ? posts?.[key] : undefined;
   const who = key ? by?.[key] : undefined;
   const theirs = who && by ? Object.values(by).filter((a) => a === who).length : 0;
-  const keepWho = () => {
-    if (!who) return;
-    void keepCreator(who).then(({ slug: made }) => {
-      void queryClient.invalidateQueries({ queryKey: ["words"] });
-      setSlug(made);
-    });
-  };
+  // what each taught word makes of this creator: the owner's own yes, and the model's reading, apart
+  const reads = who && by && data && theirs > 1
+    ? every
+        .map((w) => {
+          const mine = data.keys.filter((k) => by[k] === who);
+          const yes = new Set(w.yes);
+          return { name: w.name, yes: mine.filter((k) => yes.has(k)).length, reads: mine.filter((k) => (w.p[k] ?? 0) >= 0.5).length };
+        })
+        .filter((r) => r.yes > 0 || r.reads >= theirs / 2)
+        .sort((a, b) => b.yes + b.reads - a.yes - a.reads)
+        .slice(0, 3)
+    : [];
   const said = key ? verdictOf(word, key) : null;
   const p = key && word ? word.p[key] : undefined;
   const learning = slug && word && !Object.keys(word.p).length;
@@ -391,16 +403,21 @@ function FieldPage() {
         <div className="mb-1 text-[12px] italic text-ink2/70">light a word</div>
         <div className="pointer-events-auto flex flex-col items-start gap-1.5">
           {list.slice(0, 9).map((w, i) => (
-            <Word key={w.slug} on={slug === w.slug} hint={String(i + 1)} onClick={() => { setSlug(slug === w.slug ? null : w.slug); setParted(false); }}>
+            <Word key={w.slug} on={slug === w.slug} hint={String(i + 1)} onClick={() => { setSlug(slug === w.slug ? null : w.slug); setParted(false); setMaker(null); }}>
               {w.name}
             </Word>
           ))}
-          <Word on={slug === null && !parted} hint="0" onClick={() => { setSlug(null); setParted(false); }}>
+          <Word on={slug === null && !parted && !maker} hint="0" onClick={() => { setSlug(null); setParted(false); setMaker(null); }}>
             every cover
           </Word>
-          <Word on={parted} hint="P" onClick={() => { setParted(!parted); setSlug(null); }}>
+          <Word on={parted && !maker} hint="P" onClick={() => { setParted(!parted); setSlug(null); setMaker(null); }}>
             where the models part
           </Word>
+          {maker ? (
+            <Word on onClick={() => setMaker(null)}>
+              by {maker}
+            </Word>
+          ) : null}
         </div>
         {parted ? (
           <div className="pointer-events-auto mt-4 flex flex-col gap-1">
@@ -524,11 +541,18 @@ function FieldPage() {
             <div className="text-[13px] italic text-ink2">light a word on the left to teach it from here</div>
           )}
           {who && theirs > 1 ? (
-            <div className="text-[13px] whitespace-nowrap">
-              <Word on={false} size="text-[13px]" onClick={keepWho}>
-                keep @{who} as a word
-              </Word>
-              <span className="ml-3 italic text-ink2/60">{theirs} saved</span>
+            <div className="flex flex-col gap-1 text-[13px]">
+              <div className="whitespace-nowrap">
+                <Word on={maker === who} size="text-[13px]" onClick={() => setMaker(maker === who ? null : who)}>
+                  everything by {who}
+                </Word>
+                <span className="ml-3 italic text-ink2/60">{theirs} saved</span>
+              </div>
+              {reads.map((r) => (
+                <div key={r.name} className="text-[12px] italic text-ink2/70">
+                  {r.name}: you said yes to {r.yes}, the model reads {r.reads} of {theirs}
+                </div>
+              ))}
             </div>
           ) : null}
           <div className="flex items-baseline gap-5 text-[13px]">

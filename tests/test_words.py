@@ -304,18 +304,11 @@ def test_an_answer_pushes_its_unanswered_neighbors_and_never_an_answered_post(ro
     assert thin.max() <= w.SPREAD * w.FADE / 30 + 1e-9
 
 
-def test_a_creator_kept_as_a_word_gains_their_posts_and_keeps_earlier_answers(root):
+def test_creators_come_from_the_download_and_the_hand_written_list(root):
     for i, who in ((0, "ana"), (1, "ana"), (2, "ana"), (3, "bo")):
         (root / key(i) / "read.json").write_text(json.dumps({"author": who}))
     w.reset()
-    s = w.keep_creator("ana", root)
-    assert w.load_word(s, root)["yes"] == [key(0), key(1), key(2)]
-    w.judge(s, key(1), "no", root)
-    assert w.keep_creator("ana", root) == s
-    d = w.load_word(s, root)
-    assert d["yes"] == [key(0), key(2)] and d["no"] == [key(1)]
-    with pytest.raises(ValueError):
-        w.keep_creator("nobody", root)
+    assert w.creators(root) == {key(0): "ana", key(1): "ana", key(2): "ana", key(3): "bo"}
     # two handles listed by hand under one person count as one creator
     (root / "creators.yaml").write_text("Ana B: [ana, bo]\n")
     assert set(w.creators(root).values()) == {"Ana B"}

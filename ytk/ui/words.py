@@ -272,18 +272,6 @@ def creators(root: Path = CONTENT) -> dict[str, str]:
     return {k: people.get(h, h) for k, h in handles.items()}
 
 
-def keep_creator(who: str, root: Path = CONTENT) -> str:
-    """A creator as a word: their posts fit it. An existing one gains their unanswered posts."""
-    theirs = sorted(k for k, a in creators(root).items() if a == who)
-    if not theirs:
-        raise ValueError(f"no saved posts by {who!r}")
-    s = create_word(f"@{who}", root)
-    w = load_word(s, root)
-    judged = {*w["yes"], *w["seen"], *w["no"]}
-    save_word(s, w["yes"] + [k for k in theirs if k not in judged], w["seen"], root)
-    return s
-
-
 # --- vectors and traits -----------------------------------------------------
 
 
