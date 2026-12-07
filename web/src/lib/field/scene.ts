@@ -214,7 +214,7 @@ const HERO_VERT = /* glsl */ `${COMMON}
 in vec3 position;
 uniform sampler2D uCover, uDepth;
 uniform vec2 uGrid;
-uniform float uPost, uIn, uAspect, uRelief, uDeep;
+uniform float uPost, uIn, uAspect, uRelief, uDeep, uSplit;
 out vec3 vColor;
 out float vForm;
 void main() {
@@ -225,11 +225,15 @@ void main() {
   float fk = smoothstep(0.0, 1.0, clamp(uIn * 1.7 - h1 * 0.7, 0.0, 1.0));
   float ar = clamp(uAspect, 0.5, 1.9);
   vec2 size = vec2(uTile * sqrt(ar), uTile / sqrt(ar)) * mix(1.0, ${HERO_SCALE.toFixed(1)}, uIn);
-  vec3 c = texture(uCover, position.xy).rgb;
+  // a video with depth carries it in its own right half, in step with the picture
+  vec2 at = uSplit > 0.5 ? vec2(position.x * 0.5, position.y) : position.xy;
+  vec3 c = texture(uCover, at).rgb;
   float light = dot(c, vec3(0.299, 0.587, 0.114));
   vec3 center = seat + n * ${HERO_LIFT} * uIn;
   // real depth where the post has it (its tile's right half); its light stands in until then
-  float deep = texture(uDepth, vec2(0.5 + position.x * 0.5, 1.0 - position.y)).r;
+  float deep = uSplit > 0.5
+    ? texture(uCover, at + vec2(0.5, 0.0)).r
+    : texture(uDepth, vec2(0.5 + position.x * 0.5, 1.0 - position.y)).r;
   vec3 home = center + e1 * (position.x - 0.5) * size.x + e2 * (position.y - 0.5) * size.y
             + n * mix(light - 0.4, (deep - 0.45) * 1.7, uDeep) * uRelief * size.y * fk;
   float turn = 6.2831 * h2 + uTime * 0.3;
@@ -255,7 +259,13 @@ export type FieldInput = {
 export type Home = "orbit" | "tall" | "front";
 const REST: Record<Home, number> = { orbit: 2.9, tall: 4.4, front: 4.6 };
 
-export type Hero = { i: number; image?: string | undefined; video?: string | undefined };
+export type Hero = {
+  i: number;
+  image?: string | undefined;
+  video?: string | undefined;
+  /** The video is twice as wide: picture left, depth right. */
+  split?: boolean;
+};
 
 export type FieldHandle = {
   setSeats(s: Seats, home: Home): void;
@@ -430,6 +440,7 @@ export function mountField(
       ...shared,
       uCover: { value: blank }, uDepth: { value: blank }, uGrid: { value: HERO },
       uPost: { value: 0 }, uIn: { value: 0 }, uAspect: { value: 0.5625 }, uRelief: { value: 0.16 }, uDeep: { value: 0 },
+      uSplit: { value: 0 },
     },
   });
   const hero = new Points(heroGeo, heroMat);
@@ -473,6 +484,7 @@ export function mountField(
     heroMat.uniforms.uDepth.value = blank;
     gsap.killTweensOf(heroMat.uniforms.uDeep);
     heroMat.uniforms.uDeep.value = 0;
+    heroMat.uniforms.uSplit.value = 0;
   };
 
   const aim = (i: number) => {
@@ -824,6 +836,10 @@ export function mountField(
         video = v;
         wear(new VideoTexture(v));
         void v.play().catch(() => undefined);
+        if (next.split) {
+          heroMat.uniforms.uSplit.value = 1;
+          tween(heroMat.uniforms.uDeep, { value: 1, duration: 0.9, ease: "power2.out" });
+        }
       } else if (next.image) {
         const img = new Image();
         img.onload = () => { const t = new Texture(img); t.needsUpdate = true; wear(t); };

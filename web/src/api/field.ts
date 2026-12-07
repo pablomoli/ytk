@@ -52,6 +52,19 @@ export function useKin() {
   return useQuery({ queryKey: ["field-kin"], queryFn: () => apiGet<Kin>("/api/field/kin"), staleTime: Infinity });
 }
 
+// one function, so the set is the same object from render to render
+const asSet = (d: { keys: string[] }) => new Set(d.keys);
+
+/** The posts whose video carries its own depth, frame by frame. */
+export function useMoving() {
+  return useQuery({
+    queryKey: ["field-moving"],
+    queryFn: () => apiGet<{ keys: string[] }>("/api/field/moving"),
+    staleTime: Infinity,
+    select: asSet,
+  });
+}
+
 export const scoresKey = (slug: string) => ["word-scores", slug];
 
 const scoresOf = (slug: string) => ({

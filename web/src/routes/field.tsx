@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { queryClient } from "../api/client";
 import type { Arrange, KinGroup, Space, Verdict, WordScores } from "../api/field";
-import { fetchScoresAhead, judge, keep, scoresKey, useField, useKin, useScores, useShared } from "../api/field";
+import { fetchScoresAhead, judge, keep, scoresKey, useField, useKin, useMoving, useScores, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import { useWords } from "../api/words";
 import { poster } from "../components/PostMedia";
@@ -126,12 +126,19 @@ function FieldPage() {
   const [parted, setParted] = useState(false);
   const [kinOn, setKinOn] = useState(true);
   const kin = useKin().data;
+  const moving = useMoving().data;
   const columnRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [patch, setPatch] = useState<number[]>([]);
   const [naming, setNaming] = useState("");
   const [mounted, setMounted] = useState(false);
   const [fps, setFps] = useState<number | null>(null);
   const data = field.data;
+  // /field?read=<post> opens on that post
+  useEffect(() => {
+    const want = new URLSearchParams(window.location.search).get("read");
+    const i = want && data ? data.keys.indexOf(want) : -1;
+    if (i >= 0) setSelected(i);
+  }, [data]);
   const posts = themes.data?.posts;
   const list = useMemo(() => words.data?.words ?? [], [words.data]);
   useEffect(() => void fetchScoresAhead(list.map((w) => w.slug)), [list]);
@@ -232,10 +239,12 @@ function FieldPage() {
     h.setRoom(ROOM);
     h.select({
       i: selected,
-      video: post?.video ? mediaUrl(key, post.video) : undefined,
+      // a video with depth for every frame plays from the copy that carries both
+      video: !post?.video ? undefined : moving?.has(key) ? `/api/field/video/${key}.mp4` : mediaUrl(key, post.video),
+      split: Boolean(post?.video && moving?.has(key)),
       image: post ? poster(key, post) : mediaUrl(key, "f-0.jpg"),
     });
-  }, [mounted, selected, data, posts]);
+  }, [mounted, selected, data, posts, moving]);
   useEffect(() => handle.current?.setSound(sound), [sound, selected]);
   useEffect(() => {
     if (!mounted || selected === null) return;

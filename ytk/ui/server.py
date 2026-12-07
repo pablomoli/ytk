@@ -963,6 +963,31 @@ def field_tile(key: str):
     return FileResponse(f, headers={"Cache-Control": "max-age=86400"})
 
 
+@app.get("/api/field/moving")
+def field_moving():
+    """The posts whose video has depth for every frame (scripts/field_video_depth.py)."""
+    from ytk.ui import words
+
+    d = words.CONTENT / "field" / "video"
+    found = d.glob("[0-9a-f]*.mp4") if d.is_dir() else []
+    return {"keys": sorted(f.stem for f in found if "." not in f.stem)}
+
+
+@app.get("/api/field/video/{key}.mp4")
+def field_video(key: str):
+    """One post's video, twice as wide: the picture on the left, its depth on the right."""
+    import re
+
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "video" / f"{key}.mp4"
+    if not re.fullmatch(r"[0-9a-f]{12}", key) or not f.is_file():
+        raise HTTPException(status_code=404, detail="no video")
+    return FileResponse(f, media_type="video/mp4")
+
+
 @app.get("/api/words/{slug}/readback")
 async def words_readback(slug: str, top: int = 48):
     from starlette.concurrency import run_in_threadpool
