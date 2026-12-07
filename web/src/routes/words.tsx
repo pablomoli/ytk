@@ -9,6 +9,7 @@ import {
   createWord,
   readback,
   saveLookNote,
+  setLookMember,
   useLooks,
   useWord,
   useWords,
@@ -372,9 +373,39 @@ function LooksPanel({
   onUnjudge: (key: string) => void;
 }) {
   const [at, setAt] = useState(0);
+  // Posts taken out of a look, and skipped posts put into one, since the panel opened.
+  const [out, setOut] = useState<Record<string, string[]>>({});
+  const [added, setAdded] = useState<Record<string, string[]>>({});
+  const [notice, setNotice] = useState("");
   const look = data.looks[Math.min(at, data.looks.length - 1)];
   if (!look) return null;
   const yes = new Set(labels.yes);
+  const gone = new Set(out[look.name] ?? []);
+  const joined = new Set(added[look.name] ?? []);
+  const toggle = (bag: Record<string, string[]>, key: string, on: boolean) => ({
+    ...bag,
+    [look.name]: on
+      ? [...(bag[look.name] ?? []), key]
+      : (bag[look.name] ?? []).filter((k) => k !== key),
+  });
+  const member = (key: string, on: boolean) =>
+    setLookMember(slug, look.name, key, on)
+      .then(() => setNotice(""))
+      .catch((e: unknown) => setNotice(`not saved: ${String(e)}`));
+  // Top row: the post stays in the word and only leaves this look.
+  const onFit = (key: string) => {
+    const leaving = !gone.has(key);
+    setOut(toggle(out, key, leaving));
+    void member(key, !leaving);
+  };
+  // Skipped row: the post fits the word after all, with this look.
+  const onSkipped = (key: string) => {
+    const joining = !joined.has(key);
+    setAdded(toggle(added, key, joining));
+    if (joining) onJudge(key, true);
+    else onUnjudge(key);
+    void member(key, joining);
+  };
   return (
     <section
       aria-label={`The looks of ${name}`}
@@ -394,24 +425,25 @@ function LooksPanel({
         ))}
       </nav>
       <p className="m-0 text-sm text-ink2">
-        Both rows have this look. Click any post that is in the wrong row; click it again to put it
-        back. Hover a post to play it.
+        Click a post in the top group that does not have this look: it stays “{name}” and only
+        leaves the look. Click a skipped post that is “{name}” with this look after all. Click
+        again to undo. Hover a post to play it.{notice ? ` ${notice}` : ""}
       </p>
       <LookRow
-        title={`You said “${name}”`}
+        title={`“${name}” with this look (${look.fits.length - gone.size})`}
         keys={look.fits}
         posts={posts}
-        moved={(k) => !yes.has(k)}
-        mark={`not ${name}`}
-        onClick={(k) => onJudge(k, !yes.has(k))}
+        moved={(k) => gone.has(k)}
+        mark="not this look"
+        onClick={onFit}
       />
       <LookRow
         title="Same look, you skipped"
         keys={look.skipped}
         posts={posts}
-        moved={(k) => yes.has(k)}
-        mark={name}
-        onClick={(k) => (yes.has(k) ? onUnjudge(k) : onJudge(k, true))}
+        moved={(k) => joined.has(k) || yes.has(k)}
+        mark={`${name}, this look`}
+        onClick={onSkipped}
       />
       <LookNote key={look.name} slug={slug} look={look} question={data.question} />
       <div className="flex gap-2">

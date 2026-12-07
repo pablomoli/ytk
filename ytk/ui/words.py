@@ -731,12 +731,30 @@ def looks(s: str, root: Path = CONTENT, n: int = 12) -> dict[str, Any]:
         out.append(
             {
                 "name": name,
-                "fits": nearest(keys),
+                # Every member, so each can be ruled on; the skipped row is a sample.
+                "fits": sorted(keys, key=lambda k, c=center: -float(u[index[k]] @ c)),
                 "skipped": nearest(skipped),
                 "note": notes.get(name) or {},
             }
         )
     return {"question": str(d.get("question") or ""), "looks": out}
+
+
+def set_look_member(s: str, look: str, key: str, member: bool, root: Path = CONTENT) -> None:
+    """Put one post in a look or take it out; what was taken out is kept, to undo and to learn from."""
+    f = _looks_file(s, root)
+    d = cast(dict[str, Any], json.loads(f.read_text()))
+    if look not in d["looks"] or not _KEY.match(key):
+        raise KeyError(look)
+    keys = [k for k in cast(list[str], d["looks"][look]) if k != key]
+    gone = [
+        k for k in cast(list[str], d.setdefault("removed", {}).setdefault(look, [])) if k != key
+    ]
+    (keys if member else gone).append(key)
+    d["looks"][look], d["removed"][look] = keys, gone
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+    tmp.replace(f)
 
 
 def save_look_note(s: str, look: str, agree: Any, note: Any, root: Path = CONTENT) -> None:

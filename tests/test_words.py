@@ -220,13 +220,21 @@ def test_looks_pair_posts_that_fit_with_skips_of_the_same_look_and_keep_notes(ro
     d = w.looks("cozy", root, n=5)
     (look,) = d["looks"]
     assert d["question"] == "Is it the light?" and look["name"] == "glow"
-    assert len(look["fits"]) == 5 and set(look["fits"]) <= {key(i) for i in range(8)}
+    assert set(look["fits"]) == {key(i) for i in range(8)}  # every member, not a sample
     assert len(look["skipped"]) == 5 and set(look["skipped"]) <= {key(i) for i in range(100, 130)}
     w.save_look_note("cozy", "glow", False, "it is the object, not the light", root)
     note = w.looks("cozy", root)["looks"][0]["note"]
     assert (note["agree"], note["note"]) == (False, "it is the object, not the light")
     with pytest.raises(KeyError):
         w.save_look_note("cozy", "nope", True, "", root)
+    # Taking a post out of a look leaves the word's labels alone, and can be undone.
+    w.set_look_member("cozy", "glow", key(2), False, root)
+    assert key(2) not in w.looks("cozy", root)["looks"][0]["fits"]
+    assert key(2) in w.load_word("cozy", root)["yes"]
+    assert json.loads(file.read_text())["removed"]["glow"] == [key(2)]
+    w.set_look_member("cozy", "glow", key(2), True, root)
+    assert key(2) in w.looks("cozy", root)["looks"][0]["fits"]
+    assert json.loads(file.read_text())["removed"]["glow"] == []
 
 
 def test_a_word_can_start_from_a_search_for_its_name(root):

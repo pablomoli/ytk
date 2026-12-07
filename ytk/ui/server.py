@@ -819,6 +819,20 @@ async def words_looks(slug: str):
         raise HTTPException(status_code=404, detail=f"no word {slug!r}")
 
 
+@app.post("/api/words/{slug}/looks/member")
+async def words_look_member(slug: str, request: Request):
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.set_look_member(
+            slug, str(body.get("look") or ""), str(body.get("key") or ""), bool(body.get("member"))
+        )
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="no such look or post")
+    return {"ok": True}
+
+
 @app.post("/api/words/{slug}/looks/note")
 async def words_look_note(slug: str, request: Request):
     from ytk.ui import words

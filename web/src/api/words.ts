@@ -84,3 +84,6 @@ export function useLooks(slug: string) {
 
 export const saveLookNote = (slug: string, look: string, agree: boolean | null, note: string) =>
   apiSend<{ ok: boolean }>(`/api/words/${slug}/looks/note`, "POST", { look, agree, note });
+
+export const setLookMember = (slug: string, look: string, key: string, member: boolean) =>
+  apiSend<{ ok: boolean }>(`/api/words/${slug}/looks/member`, "POST", { look, key, member });
