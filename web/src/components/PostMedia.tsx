@@ -8,7 +8,7 @@ export function poster(key: string, post: ThemePost): string | undefined {
   return undefined;
 }
 
-/** One post: muted loop on hover; `live` plays it with sound and controls. */
+/** One post: a still at rest, a muted loop on hover; `live` plays it with sound and controls. */
 export function PostMedia({
   id,
   post,
@@ -26,13 +26,22 @@ export function PostMedia({
   const [hover, setHover] = useState(false);
   const still = poster(id, post);
 
+  // The video exists only while it plays. A paused one keeps its download's connection
+  // open, and a browser has six per site: a few hovered tiles would starve every request.
+  const playing = Boolean(post.video) && !broken && (hover || live);
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    v.muted = !live;
-    if (live || hover) void v.play().catch(() => undefined);
-    else v.pause();
-  }, [live, hover]);
+    void v.play().catch(() => undefined);
+    return () => {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [playing]);
+  useEffect(() => {
+    if (ref.current) ref.current.muted = !live;
+  }, [live, playing]);
 
   // Photo posts, and videos the browser cannot decode, step through their stills instead.
   const steps = post.video && !broken ? 0 : post.slides || post.frames;
@@ -43,34 +52,34 @@ export function PostMedia({
   }, [hover, live, steps]);
 
   const box = `block h-full w-full bg-bg2 object-cover ${className}`;
-  const events = { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) };
-  if (post.video && !broken) {
-    return (
-      <video
-        ref={ref}
-        className={box}
-        src={mediaUrl(id, post.video)}
-        poster={still}
-        muted
-        loop
-        playsInline
-        preload="none"
-        controls={live}
-        onError={() => setBroken(true)}
-        {...events}
-      />
-    );
-  }
   const src = post.slides
     ? mediaUrl(id, `slide-${slide}.webp`)
     : post.frames
       ? mediaUrl(id, `f-${(slide - 1) % post.frames}.jpg`)
       : undefined;
-  return src ? (
-    <img className={box} src={src} alt="" loading="lazy" {...events} />
-  ) : (
-    <div className={`${box} grid place-items-center text-xs text-mute`} {...events}>
-      no media
-    </div>
+  return (
+    <span
+      className="block h-full w-full"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      {playing && post.video ? (
+        <video
+          ref={ref}
+          className={box}
+          src={mediaUrl(id, post.video)}
+          poster={still}
+          muted
+          loop
+          playsInline
+          controls={live}
+          onError={() => setBroken(true)}
+        />
+      ) : src ? (
+        <img className={box} src={src} alt="" loading="lazy" />
+      ) : (
+        <div className={`${box} grid place-items-center text-xs text-mute`}>no media</div>
+      )}
+    </span>
   );
 }
