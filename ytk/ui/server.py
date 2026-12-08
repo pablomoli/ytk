@@ -185,6 +185,20 @@ async def queue_add_api(req: QueueAddRequest):
     return {"added": added, "pending": len(hub.queue_items())}
 
 
+class QueueDropRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/queue/drop")
+async def queue_drop_api(req: QueueDropRequest):
+    from ytk.ui import hub
+
+    try:
+        return {"pending": hub.queue_drop(req.url)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.post("/api/queue/refresh")
 def queue_refresh_api(force: bool = False, only: str | None = None):
     # sync def on purpose: FastAPI runs it in a threadpool, and the source
@@ -1675,15 +1689,19 @@ async def garden_e7_response(resp: E7Response):
 
 # module-level so tests monkeypatch the path; /api/map resolves its own copy
 _ORB_MAP = Path.home() / ".ytk" / "map.json"
+_ORB_BAKE = Path.home() / ".ytk" / "orb-spike"
 
 
 @app.get("/api/orb")
 async def orb_api():
     """The /orb sphere gallery: content points + precomputed sphere layouts.
     Thin by design — every coordinate comes from build_map.py --attach-sphere."""
-    if not _ORB_MAP.exists():
+    # the baked copy carries each tile's neighbors and the seats of newer notes
+    baked = _ORB_BAKE / "map.json"
+    source = baked if baked.exists() else _ORB_MAP
+    if not source.exists():
         raise HTTPException(status_code=404, detail="No map built yet")
-    data = json.loads(_ORB_MAP.read_text())
+    data = json.loads(source.read_text())
     sphere = (data.get("content") or {}).get("sphere")
     if not sphere:
         raise HTTPException(
@@ -1699,12 +1717,63 @@ async def orb_api():
             "d": p.get("d") or None,
             "th": p.get("th", -1),
             "thumb": p.get("thumb") or None,
+            "ar": p.get("ar"),  # spike: thumbnail width/height when known
+            "a": p.get("a") or None,  # spike: day the note was added, the order tiles arrive in
         }
         for p in data["points"]
         if "c3" in p
     ]
     themes = [g.get("label", "") for g in data["content"].get("groups", [])]
     return {"points": points, "themes": themes, "sphere": sphere}
+
+
+def _orb_baked(name: str) -> Path:
+    f = _ORB_BAKE / name
+    if not f.is_file():
+        raise HTTPException(
+            status_code=404, detail="orb extras not baked: scripts/orb_spike/bake.sh"
+        )
+    return f
+
+
+@app.get("/api/orb-ring")
+def orb_ring():
+    """The pending ring around the orb: one seat per queued item."""
+    from fastapi.responses import FileResponse
+
+    return FileResponse(_orb_baked("ring.json"), media_type="application/json")
+
+
+@app.get("/api/orb-ring.jpg")
+def orb_ring_atlas():
+    from fastapi.responses import FileResponse
+
+    return FileResponse(_orb_baked("ring.jpg"), media_type="image/jpeg")
+
+
+@app.get("/api/orb-search")
+def orb_search(q: str = "", n: int = 12):
+    """A query scored against the orb's own tile vectors; writes no search log."""
+    from ytk.ui import orb
+
+    _orb_baked("orb_vecs.npy")
+    return orb.search(q, max(1, min(n, 50)))
+
+
+@app.get("/api/orb-pending")
+def orb_pending(u: str, n: int = 6):
+    from ytk.ui import orb
+
+    _orb_baked("queue.json")
+    return orb.pending(u, max(1, min(n, 20)))
+
+
+@app.get("/api/orb-queue")
+def orb_queue():
+    from ytk.ui import orb
+
+    _orb_baked("ring.json")
+    return orb.queue()
 
 
 @app.get("/api/galaxy")

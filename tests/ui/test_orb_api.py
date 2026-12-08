@@ -60,6 +60,7 @@ def _map(tmp_path, with_sphere=True):
 
 
 def test_orb_serves_content_points_in_c3_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "_ORB_BAKE", tmp_path / "no-bake")
     monkeypatch.setattr(server, "_ORB_MAP", _map(tmp_path))
     r = client.get("/api/orb")
     assert r.status_code == 200
@@ -73,6 +74,7 @@ def test_orb_serves_content_points_in_c3_order(tmp_path, monkeypatch):
 
 
 def test_orb_404_without_sphere_block(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "_ORB_BAKE", tmp_path / "no-bake")
     monkeypatch.setattr(server, "_ORB_MAP", _map(tmp_path, with_sphere=False))
     r = client.get("/api/orb")
     assert r.status_code == 404
@@ -80,5 +82,6 @@ def test_orb_404_without_sphere_block(tmp_path, monkeypatch):
 
 
 def test_orb_404_without_map(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "_ORB_BAKE", tmp_path / "no-bake")
     monkeypatch.setattr(server, "_ORB_MAP", tmp_path / "missing.json")
     assert client.get("/api/orb").status_code == 404
