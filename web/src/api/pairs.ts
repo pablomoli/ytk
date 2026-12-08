@@ -59,3 +59,12 @@ export const pairsAnswer = (body: {
 }) => apiSend<PairsState>("/api/pairs/answer", "POST", body);
 
 export const pairsReadout = () => apiGet<Readout>("/api/pairs/readout");
+
+export type WordPair = { name: string; answered: number; left: string | null; right: string | null };
+
+export const wordPair = (slug: string) => apiGet<WordPair>(`/api/pairs/word/${slug}`);
+
+export const wordPairAnswer = (
+  slug: string,
+  body: { left: string; right: string; choice: Choice; ms: number; reason: string; shown: Shown; session: string },
+) => apiSend<WordPair>(`/api/pairs/word/${slug}`, "POST", body);

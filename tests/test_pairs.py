@@ -160,3 +160,47 @@ def test_the_readout_counts_what_the_kept_one_had_more_of(root):
 def test_a_fair_coin_is_never_surprised_by_an_even_split():
     assert p._binom(5, 10) == 1.0 and p._binom(0, 0) == 1.0
     assert p._binom(10, 10) == pytest.approx(2 / 1024)
+
+
+def test_a_word_pair_is_two_unsure_posts_and_only_verdicts_change_answers(tmp_path, monkeypatch):
+    keys, spaces, _, _, _ = archive()
+    rng = np.random.default_rng(2)
+    p_of = dict(zip(keys, rng.random(N).round(3).tolist(), strict=True))
+    judged: list[tuple[str, str]] = []
+    state = {"yes": [keys[0]], "no": [keys[1]]}
+    monkeypatch.setattr(
+        w,
+        "scores",
+        lambda s, root: {"name": "Artsy", "p": p_of, "yes": state["yes"], "no": state["no"]},
+    )
+    monkeypatch.setattr(
+        w, "views", lambda *a, **k: w.Views(keys, spaces, spaces["siglip2"], np.zeros((N, 1)))
+    )
+    monkeypatch.setattr(
+        w, "creators", lambda root: {k: f"maker{i % 50}" for i, k in enumerate(keys)}
+    )
+    monkeypatch.setattr(w, "load_word", lambda s, root: {"name": "Artsy"})
+    monkeypatch.setattr(w, "judge", lambda s, k, verdict, root: judged.append((k, verdict)))
+    monkeypatch.setattr(w, "_dir", lambda root: root)
+    monkeypatch.setattr(p, "_kind", lambda post: "video")
+    a = p.word_pair("artsy", tmp_path, seed=3)
+    pair = (a["left"], a["right"])
+    unsure = sorted(keys[2:], key=lambda k: abs(p_of[k] - 0.5))[: p.UNSURE]
+    assert set(pair) <= set(unsure) and pair[0] != pair[1] and a["answered"] == 0
+    nxt = p.word_answer("artsy", {"left": pair[0], "right": pair[1], "choice": "left"}, tmp_path)
+    assert judged == [] and nxt["answered"] == 1 and not set(pair) & {nxt["left"], nxt["right"]}
+    p.word_answer(
+        "artsy", {"left": nxt["left"], "right": nxt["right"], "choice": "neither"}, tmp_path
+    )
+    assert judged == [(nxt["left"], "no"), (nxt["right"], "no")]
+    assert (
+        p.word_answer("artsy", {"left": keys[5], "right": keys[6], "choice": "cant"}, tmp_path)[
+            "answered"
+        ]
+        == 2
+    )
+    for bad in ({"choice": "same"}, {"right": keys[5]}):
+        with pytest.raises(ValueError):
+            p.word_answer(
+                "artsy", {"left": keys[5], "right": keys[6], "choice": "both", **bad}, tmp_path
+            )

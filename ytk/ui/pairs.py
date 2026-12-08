@@ -12,6 +12,7 @@ import random
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 import warnings
@@ -603,3 +604,102 @@ def readout(root: Path = words.CONTENT) -> dict[str, Any]:
         ],
         "described": desc,
     }
+
+
+# --- pairs for one word: which of two is more of it --------------------------
+
+_read: dict[str, dict[str, Any]] = {}
+_learning: dict[str, threading.Thread] = {}
+UNSURE = 200  # the posts the word's model is least sure of; pairs are drawn among them
+LIKE = 5  # the second post is one of this many nearest the first in subject
+
+
+def word_pair(slug: str, root: Path = words.CONTENT, seed: int | None = None) -> dict[str, Any]:
+    """Two posts the word's model cannot place, alike in subject: which is more of the word.
+
+    Posts with a yes or a firm no, and posts already compared for this word, are left out.
+    Nothing about the model's reading goes with the pair.
+    """
+    # while a verdict is being learned the last reading still draws the pairs: a refit takes
+    # seconds and the page must not wait on it
+    learning = _learning.get(slug)
+    w = (
+        _read[slug]
+        if learning and learning.is_alive() and slug in _read
+        else words.scores(slug, root)
+    )
+    _read[slug] = w
+    v = words.views(root)
+    done = [r for r in _word_log(slug, root) if r["choice"] != "cant"]
+    # a verdict is in the log before it is in the reading the pair is drawn from
+    judged = {
+        k for r in done if r["choice"] in ("both", "neither") for k in (r["left"], r["right"])
+    }
+    out: dict[str, Any] = {"name": w["name"], "answered": len(done), "left": None, "right": None}
+    if v is None or not w["p"]:
+        return out
+    rng = random.Random(seed)
+    by = words.creators(root)
+    taken = {*w["yes"], *w["no"], *judged} | {k for r in done for k in (r["left"], r["right"])}
+    at = v.index()
+    unsure = sorted(
+        (k for k in w["p"] if k not in taken and k in at and by.get(k) and _kind(root / k)),
+        key=lambda k: abs(w["p"][k] - 0.5),
+    )[:UNSURE]
+    if len(unsure) < 2:
+        return out
+    first = rng.choice(unsure[: UNSURE // 2])
+    x = words._unit(v.spaces["siglip2"])  # pyright: ignore[reportPrivateUsage]
+    others = [
+        k
+        for k in unsure
+        if k != first and by[k] != by[first] and _kind(root / k) == _kind(root / first)
+    ]
+    if not others:
+        return out
+    near = np.argsort(-(x[[at[k] for k in others]] @ x[at[first]]))[:LIKE]
+    pair = [first, others[int(rng.choice(near.tolist()))]]
+    rng.shuffle(pair)
+    return {**out, "left": pair[0], "right": pair[1]}
+
+
+def _word_log(slug: str, root: Path) -> list[dict[str, Any]]:
+    f = words._dir(root) / f"{slug}.pairs.jsonl"  # pyright: ignore[reportPrivateUsage]
+    if not f.is_file():
+        return []
+    return [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+
+
+def word_answer(slug: str, body: dict[str, Any], root: Path = words.CONTENT) -> dict[str, Any]:
+    """Log one comparison for a word and return the next pair.
+
+    Both and neither are verdicts on each post and go into the word's answers at once. A
+    choice says only which has more of it, so it is kept in the log and changes no answer.
+    """
+    words.load_word(slug, root)
+    left, right, choice = (str(body.get(k) or "") for k in ("left", "right", "choice"))
+    if choice not in ("left", "right", "both", "neither", "cant"):
+        raise ValueError("unknown choice")
+    if not all(re.fullmatch(r"[0-9a-f]{12}", k) for k in (left, right)) or left == right:
+        raise ValueError("a comparison needs two posts")
+    row: dict[str, Any] = {
+        "left": left,
+        "right": right,
+        "choice": choice,
+        "ms": int(body.get("ms") or 0),
+        "reason": str(body.get("reason") or "").strip()[:400],
+        "shown": body.get("shown") or {},
+        "session": str(body.get("session") or "")[:40],
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    with (words._dir(root) / f"{slug}.pairs.jsonl").open("a") as f:  # pyright: ignore[reportPrivateUsage]
+        f.write(json.dumps(row) + "\n")
+    verdict = {"both": "yes", "neither": "no"}.get(choice)
+    if verdict:
+        nxt = word_pair(slug, root)
+        for k in (left, right):
+            words.judge(slug, k, verdict, root)
+        _learning[slug] = threading.Thread(target=words.scores, args=(slug, root), daemon=True)
+        _learning[slug].start()
+        return nxt
+    return word_pair(slug, root)

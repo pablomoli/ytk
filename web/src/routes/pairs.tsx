@@ -1,13 +1,171 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ThemePost } from "../api/themes";
 import { mediaUrl, useThemes } from "../api/themes";
-import type { Choice, PairsState, Readout, Seen, Shown, Tally } from "../api/pairs";
-import { pairsAnswer, pairsReadout, pairsState } from "../api/pairs";
+import type { Choice, PairsState, Readout, Seen, Shown, Tally, WordPair } from "../api/pairs";
+import { pairsAnswer, pairsReadout, pairsState, wordPair, wordPairAnswer } from "../api/pairs";
+import { useWords } from "../api/words";
 import "../styles.css";
 
-export const Route = createFileRoute("/pairs")({ component: PairsPage });
+export const Route = createFileRoute("/pairs")({
+  component: PairsRoute,
+  validateSearch: (s: Record<string, unknown>): { w?: string } =>
+    typeof s.w === "string" ? { w: s.w } : {},
+});
+
+function PairsRoute() {
+  const { w } = Route.useSearch();
+  return w ? <WordPairs key={w} slug={w} /> : <PairsPage />;
+}
+
+const fresh = (key: string): Seen => ({ key, loaded: false, played: false, at: 0 });
+
+/** Two posts a word cannot place yet, and one question: which is more of it. */
+function WordPairs({ slug }: { slug: string }) {
+  const themes = useThemes();
+  const [pair, setPair] = useState<WordPair | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Choice | null>(null);
+  const [reason, setReason] = useState("");
+  const [, redraw] = useState(0);
+  const [late, setLate] = useState(false);
+  const shown = useRef<Shown | null>(null);
+  const since = useRef(performance.now());
+  const busy = useRef(false);
+  const [sending, setSending] = useState(false);
+
+  const take = useCallback((next: WordPair) => {
+    shown.current = next.left && next.right ? { left: fresh(next.left), right: fresh(next.right) } : null;
+    since.current = performance.now();
+    setLate(false);
+    setPending(null);
+    setReason("");
+    setPair(next);
+  }, []);
+  useEffect(() => {
+    wordPair(slug).then(take, (e) => setError(String(e)));
+  }, [slug, take]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 8000);
+    return () => window.clearTimeout(t);
+  }, [pair]);
+  const ready = Boolean((shown.current?.left.loaded && shown.current.right.loaded) || late);
+
+  const send = useCallback(
+    async (choice: Choice, why = "") => {
+      if (busy.current || !pair?.left || !pair.right || !shown.current) return;
+      busy.current = true;
+      setSending(true);
+      try {
+        take(
+          await wordPairAnswer(slug, {
+            left: pair.left,
+            right: pair.right,
+            choice,
+            ms: Math.round(performance.now() - since.current),
+            reason: why,
+            shown: shown.current,
+            session: SESSION,
+          }),
+        );
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        busy.current = false;
+        setSending(false);
+      }
+    },
+    [pair, slug, take],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (pending) return;
+      const choice = (
+        { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "both", ArrowDown: "neither", " ": "cant" } as const
+      )[e.key];
+      if (!choice) return;
+      e.preventDefault();
+      // a verdict counts only once both pictures are up; a skip is free
+      if (choice !== "cant" && !ready) return;
+      if (e.shiftKey) setPending(choice);
+      else void send(choice);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending, ready, send]);
+
+  if (error || themes.error) {
+    return (
+      <p role="alert" className="p-8 text-live">
+        {error ?? String(themes.error)}
+      </p>
+    );
+  }
+  if (!pair || !themes.data) return <p className="p-8 text-mute">Finding two posts…</p>;
+  if (!pair.left || !pair.right || !shown.current) {
+    return (
+      <p className="mx-auto max-w-2xl px-6 py-24 font-serif text-xl leading-9 text-ink normal-case!">
+        Nothing left to compare for {pair.name}: the word has not learned yet, or it is sure of
+        every post.
+      </p>
+    );
+  }
+  const posts = themes.data.posts;
+  const sides = { left: pair.left, right: pair.right };
+  return (
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-bg0 text-ink">
+      <h1 className="m-0 bg-transparent! py-3 text-center font-serif text-2xl! font-normal text-ink! normal-case!">
+        Which is more {pair.name}?
+      </h1>
+      <div className={`grid min-h-0 flex-1 grid-cols-2 gap-6 px-6 transition-opacity ${sending ? "opacity-40" : ""}`}>
+        {(["left", "right"] as const).map((side) => (
+          <div
+            key={`${sides.left}-${sides.right}-${side}`}
+            className={`min-h-0 transition-opacity ${pending && pending !== side && pending !== "both" ? "opacity-30" : ""}`}
+          >
+            <Side
+              id={sides[side]}
+              post={posts[sides[side]]}
+              seen={shown.current![side]}
+              onReady={() => redraw((n) => n + 1)}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="flex h-16 items-center justify-center gap-6 px-6 text-sm text-ink2 normal-case!">
+        {pending ? (
+          <form
+            className="flex w-full max-w-xl items-center gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(pending, reason);
+            }}
+          >
+            <input
+              autoFocus
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setPending(null)}
+              placeholder="In a few words, what decided it? Enter to go on"
+              aria-label="What decided it"
+              className="w-full border-0 border-b border-line bg-transparent px-1 py-1 font-serif text-lg text-ink outline-none"
+            />
+          </form>
+        ) : (
+          <>
+            <span className={ready ? "" : "text-mute"}>{ready ? "← → that one is more" : "loading both…"}</span>
+            <span>↑ both are</span>
+            <span>↓ neither is</span>
+            <span>Space skip</span>
+            <span>Shift with a key to say why</span>
+            <span className="text-mute">{pair.answered} compared</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const SESSION = Math.random().toString(36).slice(2, 12);
 
@@ -263,9 +421,11 @@ function tallyLine(t: Tally, more: string, less: string) {
 
 function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
   const q = useQuery({ queryKey: ["pairs-readout"], queryFn: pairsReadout, staleTime: Infinity });
+  const list = useWords();
   if (q.error) return <p className="p-8 text-live">{String(q.error)}</p>;
   if (!q.data) return <p className="p-8 text-mute">Reading your answers…</p>;
   const r: Readout = q.data;
+  const words = list.data?.words ?? [];
   const picked = (r.choices.left ?? 0) + (r.choices.right ?? 0);
   const thumb = (k: string) => {
     const p = posts[k];
@@ -273,6 +433,14 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
   };
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-10 px-6 py-10 text-ink normal-case!">
+      <nav aria-label="Compare for a word" className="flex flex-wrap items-baseline gap-x-5 gap-y-1 font-serif text-lg">
+        <span className="text-sm text-mute">which is more…</span>
+        {words.map((x) => (
+          <Link key={x.slug} to="/pairs" search={{ w: x.slug }} className="text-ink2 no-underline hover:text-ink">
+            {x.name}
+          </Link>
+        ))}
+      </nav>
       <div className="font-serif text-xl leading-9">
         <h1 className="m-0 mb-4 bg-transparent! font-serif text-3xl! font-normal text-ink! normal-case!">
           What your choices say

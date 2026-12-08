@@ -1039,6 +1039,34 @@ async def pairs_answer(request: Request):
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+@app.get("/api/pairs/word/{slug}")
+async def pairs_word(slug: str):
+    """Two posts a word's model cannot place: which is more of the word."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    try:
+        return await run_in_threadpool(pairs.word_pair, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/pairs/word/{slug}")
+async def pairs_word_answer(slug: str, request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    body = await request.json()
+    try:
+        return await run_in_threadpool(pairs.word_answer, slug, body)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @app.get("/api/pairs/readout")
 async def pairs_readout(early: bool = False):
     """What the answers say; closed while the sitting runs, so it cannot steer the answers."""
