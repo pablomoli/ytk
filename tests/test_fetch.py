@@ -150,7 +150,16 @@ def test_yt_dlp_finds_homebrew_ffmpeg_under_the_hubs_bare_path(monkeypatch, tmp_
     (brew / "ffmpeg").write_text("")
     monkeypatch.setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     monkeypatch.setattr(vision, "_TOOL_DIRS", (brew,))
-    assert F._ydl({}).params["ffmpeg_location"] == str(brew / "ffmpeg")
+    import contextvars
+
+    from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+
+    def build():
+        return F._ydl({}), FFmpegPostProcessor._ffmpeg_location.get()
+
+    ydl, seen_by_partial_check = contextvars.copy_context().run(build)
+    assert ydl.params["ffmpeg_location"] == str(brew / "ffmpeg")
+    assert seen_by_partial_check == str(brew / "ffmpeg")
 
 
 # --------------------------------------------------------------- the cache key

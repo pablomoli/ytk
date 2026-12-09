@@ -124,7 +124,13 @@ def _ydl(opts: dict[str, Any]) -> Any:
     # downloads (download_ranges) refuse to run without it.
     ffmpeg = _tool("ffmpeg")
     if Path(ffmpeg).is_absolute():
+        import importlib
+
         base["ffmpeg_location"] = ffmpeg
+        # The partial-download check reads only this context variable, which
+        # yt-dlp's own CLI sets; the option above alone leaves it unset.
+        postproc: Any = importlib.import_module("yt_dlp.postprocessor.ffmpeg")
+        postproc.FFmpegPostProcessor._ffmpeg_location.set(ffmpeg)
     return yt_dlp.YoutubeDL(cast(Any, base | opts))
 
 
