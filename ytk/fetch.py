@@ -109,6 +109,8 @@ def _get(url: str) -> bytes:
 def _ydl(opts: dict[str, Any]) -> Any:
     import yt_dlp
 
+    from .vision import _tool  # pyright: ignore[reportPrivateUsage]
+
     # The MCP server speaks JSON-RPC on stdout: one progress bar there breaks
     # the session, so yt-dlp logs nowhere and draws no progress.
     base: dict[str, Any] = {
@@ -118,6 +120,11 @@ def _ydl(opts: dict[str, Any]) -> Any:
         "noplaylist": True,
         "logger": _SilentLogger(),
     }
+    # Under launchd's bare PATH yt-dlp cannot find ffmpeg by name, and clip
+    # downloads (download_ranges) refuse to run without it.
+    ffmpeg = _tool("ffmpeg")
+    if Path(ffmpeg).is_absolute():
+        base["ffmpeg_location"] = ffmpeg
     return yt_dlp.YoutubeDL(cast(Any, base | opts))
 
 

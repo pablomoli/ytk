@@ -140,6 +140,19 @@ def test_yt_dlp_never_writes_progress_or_logs_to_stdout():
     assert ydl.params["format"] == "x"
 
 
+def test_yt_dlp_finds_homebrew_ffmpeg_under_the_hubs_bare_path(monkeypatch, tmp_path):
+    # launchd starts the hub with PATH=/usr/bin:/bin:/usr/sbin:/sbin; clip
+    # downloads failed there with "ffmpeg is not installed".
+    from ytk import vision
+
+    brew = tmp_path / "bin"
+    brew.mkdir()
+    (brew / "ffmpeg").write_text("")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    monkeypatch.setattr(vision, "_TOOL_DIRS", (brew,))
+    assert F._ydl({}).params["ffmpeg_location"] == str(brew / "ffmpeg")
+
+
 # --------------------------------------------------------------- the cache key
 
 
