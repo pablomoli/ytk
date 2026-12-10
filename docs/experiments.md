@@ -260,6 +260,13 @@ alongside the original claim — which was never edited.
   the section, replaced by the per-planet max-z pair-excess gate; the
   registered result ships alongside the corrected one in `channels.json`.
 
+- **32** (K\* 3.00°, rho 0.710) ← its notebook, 2026-12-09. The measured map
+  was overwritten by an 08-12 rebuild; re-asked on that sibling, on December's
+  data under August's and October's themes, and on eight UMAP seeds, the
+  clause holds everywhere and both numbers sit inside seed-to-seed refit noise
+  (K\* 3.25-3.75°, rho 0.698-0.750). Three planets drifted past that noise.
+  First section with a then/now notebook (`32-galaxy/notebook.py`).
+
 - **43** (the wall's evidence is 55.9% pictures) ← 49. Segments inherit their
   parent video's thumbnail, so the mosaics overstated their evidence;
   re-rendered one exemplar per note, distinct-image coverage is 45.9%. The

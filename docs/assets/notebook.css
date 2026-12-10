@@ -1,0 +1,34 @@
+/* House style for experiment notebooks: dark ground, serif text, gold accent,
+   no blue. Palette values mirror scripts/plot_assets.py. */
+:root {
+  color-scheme: dark;
+  --marimo-text-font: "Besley", "Newsreader", Georgia, serif;
+  --marimo-heading-font: "Besley", "Newsreader", Georgia, serif;
+  --background: #08080a;
+  --foreground: #eceae7;
+  --primary: #f2b950;
+  --primary-foreground: #08080a;
+  --accent: #26221a;
+  --accent-foreground: #eceae7;
+  --link: #f2b950;
+  --link-visited: #d9a441;
+  --blue-9: #f2b950;
+  --blue-10: #d9a441;
+}
+body, #root { background: #08080a; }
+:root, .dark, .dark-theme, [data-theme="dark"] {
+  --primary: #f2b950 !important;
+  --primary-foreground: #08080a !important;
+  --link: #f2b950 !important;
+  --blue-9: #f2b950 !important;
+  --blue-10: #d9a441 !important;
+}
+#vg-tooltip-element {
+  background: #121216 !important;
+  color: #eceae7 !important;
+  border: 1px solid #3a3a42 !important;
+  font-family: "Besley", Georgia, serif !important;
+  max-width: 300px;
+}
+#vg-tooltip-element img { max-width: 280px; max-height: 180px; display: block; }
+#vg-tooltip-element td.key { color: #9a968f !important; }

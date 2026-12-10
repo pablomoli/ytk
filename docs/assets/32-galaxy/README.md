@@ -60,6 +60,26 @@ pre-registered 5% (4.2% at the shipped K), with map agreement rho 0.710 —
 clear of the identity-shuffled null (95th percentile 0.139) and of arm C's
 floor (0.482). No de-overlap pass is needed at the scale that ships.
 
+> **Later (2026-12-09): re-asked on today's data; the verdict holds, the
+> numbers are refit noise.** The measured map no longer exists: it was
+> rebuilt on 08-12 with the same themes and memberships (656 points), and
+> that sibling gives K\* 3.75° and rho 0.660, not 3.00° and 0.710. Rebuilt
+> on December's 799 content points under the August themes it gives K\*
+> 3.25°, rho 0.656; under the October themes (20 planets) K\* 3.50°, rho
+> 0.667. Eight UMAP seeds on the December data give K\* 3.25-3.75° and rho
+> 0.698-0.750, so every value above sits inside what a refit alone moves.
+> The clause holds on every sky and every seed. What did move: median item
+> drift 7.5° against a seed-to-seed 3.5-8.3°, but three planets left the
+> refit band (combat sports craft 31° vs a refit max of 11°, neurotech &
+> DIY science 25° vs 14°, learning systems & discipline 11° vs 5°).
+> Explore it: `uv run --group figures marimo edit docs/assets/32-galaxy/notebook.py`.
+> Its inputs, in `~/.ytk/replications/32-galaxy/` (sha256):
+> `map-2026-08-11.json` 0a9e25c6 (the 08-12 sibling, frozen), 
+> `map-2026-12-aug-themes.json` f94aa982, `map-2026-12-oct-themes.json`
+> 17f22a1b, `map-2026-12-aug-themes-refit-null.json` bf946dbb. Rebuilt with
+> `scripts/build_map.py --no-llm --snapshot <snapshot> --out <file>` and
+> `scripts/e32_galaxy.py refit-null --map <file>`.
+
 | axis | A · centroid | B · A + spread | C · self-fitted |
 |---|---|---|---|
 | K* (largest scale under 5% occlusion) | 3.00° | 8.50° | — |
