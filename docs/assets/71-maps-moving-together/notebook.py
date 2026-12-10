@@ -110,11 +110,30 @@ def _(BG, DIM, GOLD, MUTED, TEXT, r71, saturated_magma, to_hex):
                 tickColor=DIM,
                 labelFont="serif",
                 titleFont="serif",
-                labelLimit=280,
+                labelFontSize=12,
+                titleFontSize=12,
+                labelLimit=380,
             )
-            .configure_title(color=TEXT, font="serif", fontSize=14, anchor="start")
+            .configure_title(
+                color=TEXT,
+                font="serif",
+                fontSize=15,
+                anchor="start",
+                subtitleColor=MUTED,
+                subtitleFont="serif",
+                subtitleFontSize=12,
+                subtitlePadding=6,
+                offset=14,
+            )
             .configure_legend(
-                labelColor=TEXT, titleColor=MUTED, labelFont="serif", titleFont="serif"
+                labelColor=TEXT,
+                titleColor=MUTED,
+                labelFont="serif",
+                titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=12,
+                titleLimit=400,
+                labelLimit=300,
             )
             .configure_view(stroke=None)
         )
@@ -136,14 +155,14 @@ def _(CLAIMS, mo, pd):
         return {
             "frames": name,
             "holds": "yes" if c["holds"] else "NO",
-            "maps together, holds together": f"{c['maps_holds']:.3f}",
+            "maps: holds together": f"{c['maps_holds']:.3f}",
             "best averaged family": c["best_averaged"].replace("_", " "),
             "its holds together": f"{c['best_averaged_holds']:.3f}",
             "gap": f"{c['gap']:+.3f}",
-            "maps, follows subject": f"{c['maps_subject']:.3f}",
-            "image model Gram 9, follows subject": f"{c['gram9_subject']:.3f}",
+            "maps: follows subject": f"{c['maps_subject']:.3f}",
+            "Gram 9: follows subject": f"{c['gram9_subject']:.3f}",
             "1x minus 16x": f"{c['scale_1_vs_16']:+.3f}",
-            "render vs type / render vs live": " / ".join(
+            "matrix distance, type / live": " / ".join(
                 f"{v:.2f}" for v in c["matrix_distance"].values()
             )
             or "n/a",
@@ -151,16 +170,16 @@ def _(CLAIMS, mo, pd):
 
     _rows = [
         {
-            "frames": "the README, Nov 22",
+            "frames": "README, Nov 22",
             "holds": "yes",
-            "maps together, holds together": "0.63",
+            "maps: holds together": "0.63",
             "best averaged family": "layout",
             "its holds together": "0.51",
             "gap": "+0.12",
-            "maps, follows subject": "0.10",
-            "image model Gram 9, follows subject": "0.19",
+            "maps: follows subject": "0.10",
+            "Gram 9: follows subject": "0.19",
             "1x minus 16x": "barely",
-            "render vs type / render vs live": "0.30 / 0.27",
+            "matrix distance, type / live": "0.30 / 0.27",
         }
     ] + [_row(k, c["whole frame"]) for k, c in CLAIMS.items()]
     mo.vstack(
@@ -173,7 +192,12 @@ def _(CLAIMS, mo, pd):
                 "the image model's patch Gram at depth 9. Matrix distances are the record's three "
                 "hand-picked frames, averaged over the full 22 x 22 matrix as the record did.</span>"
             ),
-            mo.ui.table(pd.DataFrame(_rows), selection=None, show_column_summaries=False),
+            mo.ui.table(
+                pd.DataFrame(_rows).set_index("frames").T.rename_axis("measure").reset_index(),
+                selection=None,
+                show_column_summaries=False,
+                pagination=False,
+            ),
         ]
     )
     return
@@ -188,17 +212,18 @@ def _(mo, r71):
 
 
 @app.cell
-def _(CLAIMS, PF, SETS, SET_COLOR, alt, house, mo, np, pd, r71, reading):
+def _(CLAIMS, MUTED, PF, SETS, SET_COLOR, TEXT, alt, house, mo, pd, r71, reading):
     _rec = SETS[0]
     _pf = PF[_rec]
     _fams = [k for k in _pf["holds"] if k != "image model, pooled"]
     _order = sorted(_fams, key=lambda k: -CLAIMS[_rec]["whole frame"]["holds_by_family"][k])
+    _hi_row = f"maps together, {reading.value}"
     _null_rows = []
     for _k in _fams:
         _h = _pf["holds"][_k]
         _b = r71.item_bootstrap(_pf, lambda idx, h=_h: h[idx].mean(), draws=400)
         _null_rows += [{"family": _k, "holds": float(v)} for v in _b]
-    _shuf = r71.shuffle_null(_pf, f"maps together, {reading.value}", draws=600)
+    _shuf = r71.shuffle_null(_pf, _hi_row, draws=600)
     _null_rows += [{"family": "shuffled item labels", "holds": float(v)} for v in _shuf]
     _obs = pd.DataFrame(
         [
@@ -207,58 +232,92 @@ def _(CLAIMS, PF, SETS, SET_COLOR, alt, house, mo, np, pd, r71, reading):
             for _k in _fams
         ]
     )
+    _lab = pd.DataFrame(
+        [
+            {
+                "family": _k,
+                "holds": 0.97,
+                "label": f"{CLAIMS[_rec]['whole frame']['holds_by_family'][_k]:.2f}",
+            }
+            for _k in _fams
+        ]
+        + [{"family": "shuffled item labels", "holds": 0.97, "label": f"{_shuf.mean():.2f}"}]
+    )
     _y = alt.Y(
         "family:N",
         sort=[*_order, "shuffled item labels"],
         title=None,
-        axis=alt.Axis(labelFontSize=11, labelExpr="replace(datum.label, /_/g, ' ')"),
+        axis=alt.Axis(
+            labelExpr="replace(datum.label, /_/g, ' ')",
+            labelFontWeight=alt.expr(f"datum.label == '{_hi_row}' ? 'bold' : 'normal'"),
+            labelColor=alt.expr(f"datum.label == '{_hi_row}' ? '{TEXT}' : '{MUTED}'"),
+        ),
+        scale=alt.Scale(paddingInner=0.2),
     )
+    _x = alt.X(
+        "holds:Q",
+        title="holds together: share of a frame's 5 nearest frames that come from its own item",
+        scale=alt.Scale(domain=[0, 1.0]),
+        axis=alt.Axis(format=".0%", tickCount=10),
+    )
+    # 400 faint ticks per row pile up into the grey band
     _null = (
         alt.Chart(pd.DataFrame(_null_rows))
-        .mark_tick(color="#3a3a42", thickness=1.5, size=16, opacity=0.35)
-        .encode(
-            x=alt.X(
-                "holds:Q",
-                title="holds together: share of a frame's 5 nearest from its own item",
-                scale=alt.Scale(domain=[0, 0.9]),
-            ),
-            y=_y,
-        )
-    )
-    _ring_rec = (
-        alt.Chart(_obs[_obs.set == _rec])
-        .mark_circle(size=230, filled=False, strokeWidth=2.2, color=SET_COLOR[_rec])
-        .encode(x="holds:Q", y=_y)
+        .mark_tick(color=MUTED, thickness=1.2, size=22, opacity=0.09)
+        .encode(x=_x, y=_y)
     )
     _dots = (
-        alt.Chart(_obs[_obs.set != _rec])
-        .mark_circle(size=60, opacity=0.95)
+        alt.Chart(_obs)
+        .mark_circle(opacity=1, stroke="#0b0b0e", strokeWidth=0.6)
         .encode(
-            x="holds:Q",
+            x=_x,
             y=_y,
+            yOffset=alt.YOffset("set:N", sort=SETS),
+            size=alt.condition(f"datum.set == '{_rec}'", alt.value(120), alt.value(55)),
             color=alt.Color(
                 "set:N",
                 scale=alt.Scale(domain=SETS, range=[SET_COLOR[s] for s in SETS]),
                 legend=alt.Legend(
-                    title="frames (the record: gold ring)", orient="bottom-right", symbolSize=120
+                    title="set of frames (top to bottom inside each row)",
+                    orient="bottom",
+                    direction="horizontal",
+                    columns=3,
+                    symbolSize=120,
+                    fillColor="#0b0b0e",
+                    padding=8,
                 ),
             ),
-            tooltip=["family", "set", alt.Tooltip("holds:Q", format=".3f")],
+            tooltip=[
+                alt.Tooltip("family:N"),
+                alt.Tooltip("set:N", title="frames"),
+                alt.Tooltip("holds:Q", format=".1%", title="holds together"),
+            ],
         )
     )
+    _vals = (
+        alt.Chart(_lab)
+        .mark_text(align="left", font="serif", fontSize=12, color=TEXT)
+        .encode(x=_x, y=_y, text="label:N")
+    )
     _hl = (
-        alt.Chart(pd.DataFrame({"family": [f"maps together, {reading.value}"]}))
+        alt.Chart(pd.DataFrame({"family": [_hi_row]}))
         .mark_rect(color="#f2b950", opacity=0.10)
         .encode(y=_y)
     )
     LADDER = house(
-        (_hl + _null + _ring_rec + _dots).properties(
-            width=760,
-            height=640,
-            title="Every family on every set; dim ticks are 400 redraws of the 50 items on the record",
+        (_hl + _null + _dots + _vals).properties(
+            width=820,
+            height=29 * 30,
+            title=alt.TitleParams(
+                "Do the maps hold a frame with its own item better than every averaged family, on every set?",
+                subtitle=[
+                    "grey band: the record's value over 400 redraws of its 50 items · "
+                    "dots: each set of frames, record in gold · number: the record's value",
+                    f"bottom row: '{_hi_row}' with its item labels shuffled, the level of pure chance",
+                ],
+            ),
         )
     )
-    _ = np
     mo.vstack(
         [
             mo.md("## Every family, every set"),
@@ -277,7 +336,7 @@ def _(CLAIMS, PF, SETS, SET_COLOR, alt, house, mo, np, pd, r71, reading):
 
 
 @app.cell
-def _(CLAIMS, DIM, PF, SETS, SET_COLOR, alt, house, mo, pd, r71, reading):
+def _(CLAIMS, DIM, MUTED, PF, SETS, SET_COLOR, TEXT, alt, house, mo, pd, r71, reading):
     _rec = SETS[0]
     _pf = PF[_rec]
     _c = CLAIMS[_rec][reading.value]
@@ -323,41 +382,106 @@ def _(CLAIMS, DIM, PF, SETS, SET_COLOR, alt, house, mo, pd, r71, reading):
         ]
     )
 
-    def _one(q):
-        _d = (
-            alt.Chart(_null[_null.q == q])
-            .transform_density("v", as_=["v", "density"], extent=[-0.25, 0.3], steps=200)
-            .mark_area(color=DIM, opacity=0.85)
-            .encode(
-                x=alt.X(
-                    "v:Q",
-                    title="difference",
-                    scale=alt.Scale(domain=[-0.25, 0.3]),
-                    axis=alt.Axis(tickCount=12, format="+.2f"),
+    _rows = list(_null.q.unique())
+    _want = {
+        _rows[0]: "  (claim: right of zero)",
+        _rows[1]: "  (claim: left of zero)",
+        _rows[2]: "  (claim: near zero)",
+    }
+    _null["row"] = _null.q + _null.q.map(_want)
+    _obs["row"] = _obs.q + _obs.q.map(_want)
+    _sort = [r + _want[r] for r in _rows]
+    _band = (
+        _null.groupby("row")
+        .v.agg(
+            lo=lambda a: sorted(a)[int(0.025 * len(a))],
+            hi=lambda a: sorted(a)[int(0.975 * len(a))],
+        )
+        .reset_index()
+    )
+    _ends = pd.concat([_band.assign(v=_band.lo, end="2.5%"), _band.assign(v=_band.hi, end="97.5%")])
+    _lab = _obs[_obs.set == SETS[0]].assign(label=lambda d: d.v.map(lambda x: f"{x:+.3f}"), x=0.33)
+    _y = alt.Y(
+        "row:N",
+        sort=_sort,
+        title=None,
+        scale=alt.Scale(paddingInner=0.25),
+        axis=alt.Axis(labelLimit=520),
+    )
+    _x = alt.X(
+        "v:Q",
+        title="difference between the two readings (share of a frame's nearest frames)",
+        scale=alt.Scale(domain=[-0.2, 0.36]),
+        axis=alt.Axis(tickCount=12, format="+.2f"),
+    )
+    # 2000 faint ticks per row pile up into the grey band
+    _nb = (
+        alt.Chart(_null)
+        .mark_tick(color=MUTED, opacity=0.05, thickness=1.2, size=44)
+        .encode(x=_x, y=_y)
+    )
+    _e = (
+        alt.Chart(_ends)
+        .mark_tick(color=TEXT, thickness=2, size=50)
+        .encode(
+            x="v:Q",
+            y=_y,
+            tooltip=[
+                alt.Tooltip("row:N", title="clause"),
+                alt.Tooltip("end:N", title="redraw percentile"),
+                alt.Tooltip("v:Q", format="+.3f", title="difference"),
+            ],
+        )
+    )
+    _zero = (
+        alt.Chart(pd.DataFrame({"v": [0.0]}))
+        .mark_rule(color="#8a8680", strokeDash=[4, 3], strokeWidth=1.2)
+        .encode(x="v:Q")
+    )
+    _d = (
+        alt.Chart(_obs)
+        .mark_circle(opacity=1, stroke="#0b0b0e", strokeWidth=0.6)
+        .encode(
+            x=_x,
+            y=_y,
+            yOffset=alt.YOffset("set:N", sort=SETS),
+            size=alt.condition(f"datum.set == '{SETS[0]}'", alt.value(130), alt.value(60)),
+            color=alt.Color(
+                "set:N",
+                scale=alt.Scale(domain=SETS, range=[SET_COLOR[s] for s in SETS]),
+                legend=alt.Legend(
+                    title="set of frames (top to bottom inside each row)",
+                    orient="bottom",
+                    direction="horizontal",
+                    columns=3,
                 ),
-                y=alt.Y("density:Q", title=None, axis=None),
-            )
+            ),
+            tooltip=[
+                alt.Tooltip("row:N", title="clause"),
+                alt.Tooltip("set:N", title="frames"),
+                alt.Tooltip("v:Q", format="+.3f", title="difference"),
+            ],
         )
-        _zero = (
-            alt.Chart(pd.DataFrame({"v": [0]}))
-            .mark_rule(color="#6a6a74", strokeDash=[4, 3])
-            .encode(x="v:Q")
-        )
-        _r = (
-            alt.Chart(_obs[_obs.q == q])
-            .mark_rule()
-            .encode(
-                x="v:Q",
-                strokeWidth=alt.condition(f"datum.set == '{SETS[0]}'", alt.value(6), alt.value(2)),
-                color=alt.Color(
-                    "set:N",
-                    scale=alt.Scale(domain=SETS, range=[SET_COLOR[s] for s in SETS]),
-                    legend=alt.Legend(title="frames", orient="right"),
-                ),
-                tooltip=["set", alt.Tooltip("v:Q", format="+.3f")],
-            )
-        )
-        return (_d + _zero + _r).properties(width=760, height=110, title=q)
+    )
+    _t = (
+        alt.Chart(_lab)
+        .mark_text(align="left", font="serif", fontSize=12, color=TEXT)
+        .encode(x="x:Q", y=_y, text="label:N")
+    )
+    _clause_chart = (_nb + _e + _zero + _d + _t).properties(
+        width=760,
+        height=3 * 80,
+        title=alt.TitleParams(
+            "Does each clause of the claim stand clear of zero, on every set of frames?",
+            subtitle=[
+                "grey band: the record's difference over 2000 paired redraws of its 50 items · "
+                "white ticks: the middle 95% of them",
+                "dots: each set's difference, record in gold · dashed: no difference · "
+                "number: the record's value",
+            ],
+        ),
+    )
+    _ = DIM
 
     _ci = lambda a: (
         f"{a.mean():+.3f}, 95% of redraws {sorted(a)[int(0.025 * len(a))]:+.3f} to {sorted(a)[int(0.975 * len(a))]:+.3f}"
@@ -378,8 +502,17 @@ def _(CLAIMS, DIM, PF, SETS, SET_COLOR, alt, house, mo, pd, r71, reading):
         if len(PF[_s]["item"]) != len(_pf["item"]) or (PF[_s]["item"] != _pf["item"]).any():
             continue
         _qs = _clauses(PF[_s], CLAIMS[_s][reading.value])
-        _row = {"set": _s}
-        for _n, _a, _b in zip(("clause 1", "clause 2", "clause 3"), _qs, _qr, strict=True):
+        _row = {"change from the record on": _s}
+        for _n, _a, _b in zip(
+            (
+                "1 · maps minus best averaged, holds together",
+                "2 · maps minus Gram 9, follows subject",
+                "3 · whole frame minus blurred 16x",
+            ),
+            _qs,
+            _qr,
+            strict=True,
+        ):
             _d = _a - _b
             _bs = r71.item_bootstrap(_pf, lambda idx, d=_d: d[idx].mean(), draws=1000)
             _lo, _hi = sorted(_bs)[25], sorted(_bs)[974]
@@ -393,19 +526,17 @@ def _(CLAIMS, DIM, PF, SETS, SET_COLOR, alt, house, mo, pd, r71, reading):
             mo.md(
                 f"<span style='color:#9a968f'>Dim: the record's difference when the 50 items are redrawn "
                 f"(2000 draws, paired, so both families see the same redraw). A clause is real when the "
-                f"dim hill sits clear of the dashed zero; a line outside the hill is farther than another draw of 50 items would move it. "
+                f"grey band sits clear of the dashed zero; a dot outside the band is farther than another draw of 50 items would move it. "
                 f"Reading: <b>{reading.value}</b>. Clause 1 {_ci(_gap)}. Clause 2 {_ci(_sgap)}. "
                 f"Clause 3 {_ci(_scl)}.</span>"
             ),
             mo.ui.altair_chart(
-                house(
-                    alt.vconcat(*[_one(q) for q in _null.q.unique()]).resolve_scale(color="shared")
-                ),
+                house(_clause_chart),
                 chart_selection=False,
                 legend_selection=False,
             ),
             mo.md(
-                "<span style='color:#9a968f'>The hill above is the spread a new draw of items would give. "
+                "<span style='color:#9a968f'>The band above is the spread a new draw of items would give. "
                 "The altered sets are the same 417 frames, so whether altering them changed a clause is "
                 "a paired question: each clause's change from the record, frame by frame, with 95% of "
                 "1000 item redraws of that change. <b>moved</b> marks a change whose redraws exclude zero. "
@@ -516,8 +647,9 @@ def _(LAYOUTS, META, PF, RAMP, SETS, alt, map_reading, mo, now_pick, np, pd):
                 "own:Q",
                 scale=alt.Scale(range=RAMP, domain=[0, 1]),
                 legend=alt.Legend(
-                    title="share of its 5 nearest from its own item",
-                    orient="bottom-left",
+                    title="share of its 5 nearest frames from its own item",
+                    orient="bottom",
+                    direction="horizontal",
                     gradientLength=220,
                     format=".0%",
                 ),
@@ -538,8 +670,31 @@ def _(LAYOUTS, META, PF, RAMP, SETS, alt, map_reading, mo, now_pick, np, pd):
         FRAMEMAP = (
             alt.layer(_item, _pts, _ring)
             .add_params(_tm)
-            .properties(width=820, height=820, background="#08080a")
+            .properties(
+                width=820,
+                height=820,
+                background="#08080a",
+                title=alt.TitleParams(
+                    "Do a frame's siblings land beside it on the maps reading?",
+                    subtitle=[
+                        "each dot: one of the 417 frames, placed by how its 22 maps move together (UMAP)",
+                        "color: share of its 5 nearest frames from its own item · "
+                        "hover to link its siblings · slider: record to the altered set",
+                    ],
+                ),
+            )
             .configure_view(stroke=None)
+            .configure_title(
+                color="#eceae7",
+                font="serif",
+                fontSize=15,
+                anchor="start",
+                subtitleColor="#9a968f",
+                subtitleFont="serif",
+                subtitleFontSize=12,
+                subtitlePadding=6,
+                offset=14,
+            )
             .configure_legend(
                 labelColor="#eceae7",
                 titleColor="#9a968f",
@@ -547,6 +702,9 @@ def _(LAYOUTS, META, PF, RAMP, SETS, alt, map_reading, mo, now_pick, np, pd):
                 titleFont="serif",
                 fillColor="#08080a",
                 titleLimit=400,
+                labelFontSize=12,
+                titleFontSize=12,
+                padding=8,
             )
         )
     _ = pd
@@ -554,34 +712,88 @@ def _(LAYOUTS, META, PF, RAMP, SETS, alt, map_reading, mo, now_pick, np, pd):
 
 
 @app.cell
-def _(DIM, FRAMEMAP, GOLD, MOVED, NULL_MOVED, alt, house, map_reading, mo, now_pick, np, pd):
+def _(
+    DIM,
+    FRAMEMAP,
+    GOLD,
+    MOVED,
+    MUTED,
+    NULL_MOVED,
+    TEXT,
+    alt,
+    house,
+    map_reading,
+    mo,
+    now_pick,
+    np,
+    pd,
+):
     if FRAMEMAP is None:
         _view = mo.md("_No layouts yet: run `scripts/replicate/71_maps_together.py layouts`._")
     else:
-        _nd = pd.DataFrame({"moved": NULL_MOVED, "kind": "reseed the record (4 seeds)"})
-        _od = pd.DataFrame({"moved": MOVED, "kind": f"record to {now_pick.value}"})
-        _dist = (
-            alt.Chart(pd.concat([_nd, _od]))
-            .transform_density(
-                "moved", groupby=["kind"], as_=["moved", "density"], extent=[0, 2.5], steps=200
-            )
-            .mark_area(opacity=0.75)
+        _k_null = "refit the record's own map (4 seeds)"
+        _k_obs = f"the record against {now_pick.value}"
+        _nd = pd.DataFrame({"moved": NULL_MOVED, "kind": _k_null})
+        _od = pd.DataFrame({"moved": MOVED, "kind": _k_obs})
+        _all = pd.concat([_nd, _od])
+        _med = _all.groupby("kind").moved.median().reset_index()
+        _med["label"] = _med.moved.map(lambda v: f"median {v:.2f}")
+        _yk = alt.Y(
+            "kind:N",
+            sort=[_k_null, _k_obs],
+            title=None,
+            axis=alt.Axis(labelLimit=240),
+            scale=alt.Scale(paddingInner=0.3),
+        )
+        _xk = alt.X(
+            "moved:Q",
+            title="how far a frame moves on the map (map units)",
+            scale=alt.Scale(domain=[0, float(_all.moved.max()) * 1.02], nice=False),
+        )
+        # one faint tick per frame; their pile-up is the distribution
+        _tk = (
+            alt.Chart(_all)
+            .mark_tick(thickness=1.2, size=46, opacity=0.12)
             .encode(
-                x=alt.X(
-                    "moved:Q", title="how far a frame moves on the map (map units, unit spread)"
-                ),
-                y=alt.Y("density:Q", title=None, axis=None, stack=None),
+                x=_xk,
+                y=_yk,
                 color=alt.Color(
                     "kind:N",
-                    scale=alt.Scale(
-                        domain=["reseed the record (4 seeds)", f"record to {now_pick.value}"],
-                        range=[DIM, GOLD],
-                    ),
-                    legend=alt.Legend(title=None, orient="top-right"),
+                    scale=alt.Scale(domain=[_k_null, _k_obs], range=[MUTED, GOLD]),
+                    legend=None,
                 ),
             )
-            .properties(width=380, height=200, title="Movement, against a reseed alone")
         )
+        _mt = (
+            alt.Chart(_med)
+            .mark_tick(color=TEXT, thickness=2.5, size=54)
+            .encode(
+                x="moved:Q",
+                y=_yk,
+                tooltip=[
+                    alt.Tooltip("kind:N", title="layout"),
+                    alt.Tooltip("moved:Q", format=".2f", title="median move"),
+                ],
+            )
+        )
+        _ml = (
+            alt.Chart(_med)
+            .mark_text(align="left", dx=6, dy=-30, font="serif", fontSize=12, color=TEXT)
+            .encode(x="moved:Q", y=_yk, text="label:N")
+        )
+        _dist = (_tk + _mt + _ml).properties(
+            width=400,
+            height=190,
+            title=alt.TitleParams(
+                "Does altering the frames move them more than refitting the map?",
+                subtitle=[
+                    "one faint tick per frame · white tick: the median",
+                    "grey: the record's map refit with another seed",
+                    "gold: the record against the altered set",
+                ],
+            ),
+        )
+        _ = DIM
         _view = mo.hstack(
             [
                 mo.ui.altair_chart(FRAMEMAP, chart_selection=False, legend_selection=False),
@@ -656,9 +868,9 @@ def _(META, PF, RAMP, SETS, alt, frame_pick, house, mo, now_pick, np, pd, r71):
             .mark_rect()
             .encode(
                 x=alt.X(
-                    "a:N", sort=_names, title=None, axis=alt.Axis(labelAngle=-50, labelFontSize=9)
+                    "a:N", sort=_names, title=None, axis=alt.Axis(labelAngle=-50, labelFontSize=11)
                 ),
-                y=alt.Y("b:N", sort=_names, title=None, axis=alt.Axis(labelFontSize=9)),
+                y=alt.Y("b:N", sort=_names, title=None, axis=alt.Axis(labelFontSize=11)),
                 color=alt.Color(
                     "r:Q",
                     scale=alt.Scale(range=RAMP, domain=[-1, 1]),
@@ -666,9 +878,13 @@ def _(META, PF, RAMP, SETS, alt, frame_pick, house, mo, now_pick, np, pd, r71):
                         title="correlation of two maps", orient="bottom", gradientLength=260
                     ),
                 ),
-                tooltip=["a", "b", alt.Tooltip("r:Q", format="+.2f")],
+                tooltip=[
+                    alt.Tooltip("a:N", title="map"),
+                    alt.Tooltip("b:N", title="with map"),
+                    alt.Tooltip("r:Q", format="+.2f", title="correlation"),
+                ],
             )
-            .properties(width=360, height=360, title=title)
+            .properties(width=400, height=400, title=title)
         )
 
     _row = META.iloc[_i]
@@ -702,6 +918,14 @@ def _(META, PF, RAMP, SETS, alt, frame_pick, house, mo, now_pick, np, pd, r71):
                             alt.hconcat(
                                 _heat("then: the record", "then: the record"),
                                 _heat(f"now: {now_pick.value}", f"now: {now_pick.value}"),
+                            ).properties(
+                                title=alt.TitleParams(
+                                    "Do this frame's 22 maps still move together the same way once it is altered?",
+                                    subtitle=[
+                                        "each cell: how two of the frame's maps rise and fall together across its pixels",
+                                        "pale: together · deep purple: opposite · same pattern on both sides: no change",
+                                    ],
+                                )
                             )
                         ),
                         chart_selection=False,
