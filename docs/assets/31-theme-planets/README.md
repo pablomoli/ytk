@@ -23,6 +23,35 @@ uv run --with matplotlib,scipy,scikit-learn,umap-learn python \
 Same notes, two surveys. Every line rises: refit beats slice on all five
 planets. VERDICT: mean trust delta +0.0389, largest +0.0589.
 
+> **Later (2026-12-09): re-asked on today's data; "refit wins everywhere"
+> flipped to four of five, most of the win is not about themes, the Pangeas
+> hold, and every planet is now class I.** The measured map (08-10) is gone;
+> its 08-11 sibling (656 items, different themes already) reproduces the
+> verdict: 5 of 5, mean +0.0384. December's 799 items give 4 of 5 under
+> August's themes (mean +0.0492) and 4 of 5 under October's (mean +0.0524).
+> The loser is the same theme every time: simulation & shader craft
+> (-0.0043; shaders & procedural 3D, -0.0131), and its gain sits inside the
+> reseed spread (8 refit seeds x 8 reseeded superplanets: -0.016 to +0.018,
+> positive in 47% of pairs; on the sibling, 84%). The null that matters more:
+> the same contest on random items of the same size, no theme at all, gives
+> a mean gain of +0.033 to +0.040 and is positive in 95-98% of draws, so most
+> of the refit's win is a small-survey effect, not a property of themes. The
+> Pangea finding holds on all 15 re-asked planets, clear of the seed boxes
+> (land 54-63% to 74-77%; continents 1-4 become 1-2). The taxonomy flipped:
+> five class V on 08-10, five class I today, on both December skies. Only 8
+> of 799 items carry a date in September or later, and a planet's activity
+> leaves the null band of a same-size random draw on 12-31% of days: the
+> class reads the calendar, not the theme. (Uncertain: `d` is a publish date
+> for YouTube items, so activity mixes save recency with upload recency.)
+> Explore it: `uv run --group figures marimo edit docs/assets/31-theme-planets/notebook.py`.
+> Inputs, in `~/.ytk/replications/31-theme-planets/` (sha256), written by
+> `scripts/replicate/31_theme_planets.py harvest | nulls | seedpos` over the
+> 32-galaxy maps: `vectors-aug.npz` e44bbf0d, `vectors-dec-aug.npz` e55e22f5,
+> `vectors-dec-oct.npz` e55e22f5, `arms-aug.json` e6f26450,
+> `arms-dec-aug.json` 0bf48198, `arms-dec-oct.json` f8a96d79,
+> `seedpos-aug.json` 052236fd, `seedpos-dec-aug.json` 752e7478,
+> `seedpos-dec-oct.json` 6af718b5.
+
 ### 02-the-gallery.png
 ![Five Mollweide planets, class-colored, panel width by radius](02-the-gallery.png)
 The taxonomy rendered: class hue from activity, saturation from cohesion
