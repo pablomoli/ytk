@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "15 · The plane through two documents"
+# description = "Holds: every pair shows the offset; the record's 8.4x pair was a high draw."
+# ///
 """E15, re-asked: does a plane through two documents still show the offset?
 
 Reads stored vectors only: the frozen August harvest in ../10-tag-coherence/

@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "17 · Growth"
+# description = "Weakened: the cone's length holds, but its axis turned more than chance."
+# ///
 """E17, re-asked: does the geometry still survive growth, and do the roads
 still refuse to pave themselves?
 

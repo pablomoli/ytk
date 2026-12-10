@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "71 · Maps moving together"
+# description = "Holds on every altered copy of the record's 417 frames."
+# ///
 """E71, re-asked: do maps moving together still beat every averaged family, on the record's
 frames recomputed and altered, and on a fresh sample when its CUDA pass lands?
 

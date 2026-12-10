@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "63 · Four spaces, one corpus"
+# description = "426 covers fly between subject, cover, shown and measured. One sentence is now undecided."
+# ///
 """E63, re-asked: does the look taken from the footage follow the subject?
 
 Reads stored vectors and the caches under ~/.ytk/replications/63-subject-vs-footage/

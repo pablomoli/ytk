@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "22 · Two lenses"
+# description = "Holds on the record's recovered input: one lens sorts by medium, the other by topic."
+# ///
 """E22, re-asked: do the two lenses still disagree the same way on today's data?
 
 The Gemma side is frozen (fingerprints of 568 notes, 2026-08-02); the Qwen side

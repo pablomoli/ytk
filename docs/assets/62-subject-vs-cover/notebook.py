@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "62 · Subject against cover"
+# description = "Holds exactly: saves alike in subject have covers alike at 5x chance."
+# ///
 """E62, re-asked: do saves alike in subject also have alike covers?
 
 Reads the paired vectors dumped by scripts/replicate/62_subject_vs_cover.py

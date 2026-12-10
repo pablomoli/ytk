@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "12 · The cone"
+# description = "Holds: the vault still leans one way, to three decimals on 63% more notes."
+# ///
 """E12, re-asked: is the vault's embedding space still a cone, not a ball?
 
 Reads stored vectors only: the record's frozen array (section 10), the

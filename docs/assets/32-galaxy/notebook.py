@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "32 · The galaxy"
+# description = "Holds on every sky and seed; three planets moved more than a refit moves them."
+# ///
 """E32, re-asked: does the galaxy's verdict still hold on today's data?
 
 Reads only map files, never the live store: the frozen August map, and the

@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "31 · Theme planets"
+# description = "Flipped: refit beats slice on random item sets too, and not everywhere."
+# ///
 """E31, re-asked: does each theme still deserve its own survey, and do the
 planets still sort into Sudarsky classes, on today's data?
 

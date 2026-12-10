@@ -1,3 +1,8 @@
+# /// script
+# [tool.marimo.opengraph]
+# title = "25 · Shared and private"
+# description = "Weakened: the shared space is real and topical, but the residual is not source-neutral."
+# ///
 """E3 (section 25), re-asked: do the two lenses still agree on topic, and only on topic?
 
 Reads stored vectors only: today's Qwen vectors and theme snapshots, harvested
