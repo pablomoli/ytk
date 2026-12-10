@@ -42,6 +42,70 @@ survives in another panel is structure the two spaces share.
 | cover · shown | 0.198 | 0.175 | 0.036 |
 | shown · measured | 0.169 | 0.149 | 0.035 |
 
+> **Later (2026-12-09): re-asked on today's data, in `notebook.py`; one
+> sentence is undecided.** The verdict is now a function, `claim()` in
+> `scripts/replicate/63_subject_vs_footage.py`, run on the frozen
+> `spaces.npz` (then) and on today's vectors. Subject and cover were
+> re-read from live Chroma; shown and measured were rebuilt by the same
+> code from the same tile vectors and `looks.npz`, so they could not have
+> drifted. Then reproduces every number above, all 200 shuffles of each
+> pair and the four seed-7 layouts with a maximum difference of 0.0. Today
+> equals then bit for bit (lowest live-to-frozen cosine
+> 0.9999999999999996), so every then-to-today difference is 0. This
+> replicates the code, not the corpus. Under thresholds that restate the
+> wording after the fact (not registered), the first and third sentences
+> hold then and today. The measured look is above chance and well under
+> what the subject shares with what is shown (0.44 of it, 95% 0.40 to
+> 0.48), not "near the floor". **The second sentence, "what is shown
+> follows the subject about as much as the cover does", is undecided.**
+> Shown sits 0.014 above cover at every K tried (5: 0.008, 10: 0.013,
+> 15: 0.014, 20: 0.015, 30: 0.016). The claim's own bootstrap (seed 8)
+> puts the 95% interval at 0.000 to 0.028, its lower bound exactly zero,
+> but across 200 bootstrap seeds the interval contains zero for only 34%
+> (lower bounds -0.0009 to +0.0017). A normal approximation gives z = 1.99
+> (p = 0.047). Resampling whole creators (314) gives -0.002 to 0.029. And
+> "the interval contains zero" is absence of evidence, not sameness. The
+> sixth pair, cover · measured, was never computed here. Its two readings
+> were written down before it was: near 0.085 the cover is mostly
+> subject, near 0.169 it carries the kind of screen. It came out at 0.101
+> (creators dropped 0.084, shuffle 0.029 to 0.042), nearer the first.
+> Paired save by save it sits +0.016 above subject · measured (95% 0.008
+> to 0.025, 0.1% of draws at or below zero), so the cover carries a little
+> of the kind of screen too; the two marginal intervals overlap, so only
+> the paired difference says so. The record had no ceiling. Shown agreeing
+> with itself, first half of each video's tiles against the second half,
+> gives 0.607 (biased low); a half against the whole gives 0.783 (biased
+> high). Random half-splits give 0.832 half against half (0.823 to 0.840
+> over 50 splits) and 0.910 half against the whole. So cover · shown at
+> 0.198 is about a quarter to a third of what footage agrees with itself.
+> UMAP refits with 19 other seeds move a layout by a median Procrustes
+> residual of 0.123 (subject), 0.028 (cover), 0.122 (shown) and 0.022
+> (measured); today's layouts sit at 0. The field turns every map onto
+> subject's; on the x axis, row-shuffled maps turned the same way reach a
+> rank correlation of 0.05 (99%: 0.14), against 0.22 (cover), 0.30
+> (shown) and 0.27 (measured) as drawn. **Disagreement with this README's
+> text:** "426 of the 428 YouTube saves" was already 29 saves stale on the
+> day it was drawn. The sprite sweep's corpus stops at 2026-08-22; 30
+> YouTube saves were ingested after that (2026-08-24 to 2026-12-09), and
+> only one of them ("Your prompts should feel delusional", 2026-12-09)
+> after the record's drawing on 2026-11-22. They carry subject vectors
+> only and stand in the notebook's subject map by transform. A real "now"
+> of about 456 saves waits on the CUDA-laptop rerun listed in the
+> notebook, which picks up `now-456-spaces.npz` when it appears. Derived
+> files, under `~/.ytk/replications/63-subject-vs-footage/` (umap-learn
+> 0.5.12), with their sha256:
+> `items.json` fdfd53fcbeaea394ccb2552077ea993af0b0abffb5477ca1518cef55976795f7,
+> `today-426-spaces.npz` 946ea80c5b72ee00bf847a913edd2a3686d8e0989b831adf5478a0d89fbefc3a,
+> `layers.npz` db054a60e74f031a28ada6ed97ba1425739f2bad694c9ef0b229c0c165a9b6a7,
+> `claim-then.json` b4fb285102ee8661d1774c371ae4460146a15508343cf7583c5a10038d366ed9,
+> `claim-today.json` a7ecb5b29cd3b95ed65763ce619d5169ed75ce06c06f9f453b6a81e955a5cdba,
+> `nulls-then.npz` and `nulls-today.npz` 67a4778eb0534f334568dcb6bb2b5829a7d7009c160483aeba43d79f88201bd0,
+> `reseeds.npz` b715f0a4b64074917e0861fa16f649129d7cb254a7cd7fcc7a56eeb40c951479,
+> `looks-placed.npz` a27894d31742f62cd047b3774e77ff4524dcb2c1d18fcf730ad45269599f0faa,
+> `ceiling.npz` c407cea3331fe550643eb7349ce6d5d92ee40b08c557ea4f089ec0e917fdcb16,
+> `newcomers.npz` a86e7760428223a324598f54e3f9fa05611af05bc00d1ed49acc2885bab0a7aa,
+> `manifest.json` 1e5fcf400f6b975b6cf91a9b7903dc14701087c7612b4dd8ca16ae3f0a8afc2f.
+
 **What it shows.**
 
 - The cover and the footage agree on one neighbor in five. The objection
