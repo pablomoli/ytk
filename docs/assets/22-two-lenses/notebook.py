@@ -176,31 +176,31 @@ def _(C_NOW, C_THEN, mo, pd, pooling, prep, seed):
     def _row(name, c):
         return {
             "run": name,
-            "holds": "yes" if c["holds"] else "NO",
+            "claim holds": "yes" if c["holds"] else "NO",
             "notes": c["n"],
-            "k / themes": f"{c['k']} / {c['n_themes']}",
-            "purity SAE": f"{c['purity_gemma']:.3f}",
-            "purity Qwen": f"{c['purity_qwen']:.3f}",
-            "base": f"{c['purity_base']:.3f}",
-            "ARI cross": f"{c['ari_cross']:.3f}",
-            "ceiling": f"{c['ari_ceiling']:.3f}",
-            "null 95th": f"{c['ari_null_hi']:.3f}",
-            "triplet": f"{c['triplet']:.3f}",
+            "SAE groups / themes": f"{c['k']} / {c['n_themes']}",
+            "source purity · SAE": f"{c['purity_gemma']:.3f}",
+            "source purity · themes": f"{c['purity_qwen']:.3f}",
+            "purity baseline": f"{c['purity_base']:.3f}",
+            "ARI · SAE vs themes": f"{c['ari_cross']:.3f}",
+            "ARI ceiling": f"{c['ari_ceiling']:.3f}",
+            "ARI shuffle, 95th pct": f"{c['ari_null_hi']:.3f}",
+            "triplet agreement": f"{c['triplet']:.3f}",
         }
 
     _rows = [
         {
             "run": "Aug 8 · the record",
-            "holds": "yes",
+            "claim holds": "yes",
             "notes": 532,
-            "k / themes": "16 / 17",
-            "purity SAE": "0.949",
-            "purity Qwen": "0.718",
-            "base": "0.605",
-            "ARI cross": "0.239",
-            "ceiling": "0.335",
-            "null 95th": "(mean 0.000)",
-            "triplet": "0.644",
+            "SAE groups / themes": "16 / 17",
+            "source purity · SAE": "0.949",
+            "source purity · themes": "0.718",
+            "purity baseline": "0.605",
+            "ARI · SAE vs themes": "0.239",
+            "ARI ceiling": "0.335",
+            "ARI shuffle, 95th pct": "(mean 0.000)",
+            "triplet agreement": "0.644",
         },
         _row("then · Aug 8 themes", C_THEN),
         _row("now · Oct 27 themes", C_NOW),
@@ -312,9 +312,11 @@ def _(BG, DIM, GROUPS, MUTED, POINTS, RAMP, SHARE, TEXT, alt, lens, np, pd):
                 scale=alt.Scale(range=RAMP, domain=[0, 1]),
                 legend=alt.Legend(
                     title="Instagram share of the note's group",
-                    orient="bottom-left",
+                    orient="bottom",
+                    direction="horizontal",
                     format="%",
-                    gradientLength=220,
+                    gradientLength=240,
+                    titleLimit=320,
                 ),
             ),
             shape=alt.Shape(
@@ -322,7 +324,8 @@ def _(BG, DIM, GROUPS, MUTED, POINTS, RAMP, SHARE, TEXT, alt, lens, np, pd):
                 scale=alt.Scale(domain=["YouTube / web", "Instagram"], range=["circle", "diamond"]),
                 legend=alt.Legend(
                     title="the note itself",
-                    orient="bottom-right",
+                    orient="bottom",
+                    direction="horizontal",
                     symbolFillColor=MUTED,
                     symbolStrokeColor=MUTED,
                     symbolSize=90,
@@ -341,7 +344,17 @@ def _(BG, DIM, GROUPS, MUTED, POINTS, RAMP, SHARE, TEXT, alt, lens, np, pd):
             ],
         )
         .add_params(_pick)
-        .properties(width=690, height=640)
+        .properties(
+            width=690,
+            height=640,
+            title=alt.TitleParams(
+                "Where each note sits by topic, and how one-medium its group is",
+                subtitle=[
+                    "each mark is a note at its place on /map (place = topic); diamonds are Instagram",
+                    "color: the Instagram share of the note's group under the lens picked above",
+                ],
+            ),
+        )
     )
 
     # Null: the same group sizes filled at random. A group drawn this way
@@ -358,51 +371,95 @@ def _(BG, DIM, GROUPS, MUTED, POINTS, RAMP, SHARE, TEXT, alt, lens, np, pd):
                     {"lens": _names[_k], "share": _rng.choice(_src, _n, replace=False).mean()}
                 )
     _order = list(_names.values())
+    _ndf = pd.DataFrame(_nrows)
+    _band = (
+        _ndf.groupby("lens")
+        .share.quantile([0.025, 0.975])
+        .unstack()
+        .set_axis(["lo", "hi"], axis=1)
+        .reset_index()
+    )
+    _odf = pd.DataFrame(_rows)
+    # spread groups vertically within a row so equal shares do not stack into one disc
+    _odf["jit"] = np.random.default_rng(1).uniform(-1, 1, len(_odf))
     _xs = alt.Scale(domain=[-0.04, 1.04], nice=False)
-    _y = alt.Y("lens:N", sort=_order, title=None, axis=alt.Axis(labelFontSize=12, labelPadding=14))
+    _x = alt.X(
+        "share:Q",
+        title="Instagram share of the group",
+        axis=alt.Axis(format="%"),
+        scale=_xs,
+    )
+    # no band padding, so each row is height/3 tall and its center sits at height/6
+    _y = alt.Y(
+        "lens:N",
+        sort=_order,
+        title=None,
+        scale=alt.Scale(paddingInner=0, paddingOuter=0),
+        axis=alt.Axis(labelFontSize=13, labelPadding=14),
+    )
+    # each random group is one faint tick; together they build the grey band
     _null = (
-        alt.Chart(pd.DataFrame(_nrows))
-        .mark_tick(color=DIM, thickness=1.5, size=26, opacity=0.55)
+        alt.Chart(_ndf)
+        .mark_tick(color=MUTED, thickness=1.5, size=60, opacity=0.06)
+        .encode(x=_x, y=_y)
+    )
+    _bounds = (
+        alt.Chart(_band)
+        .transform_fold(["lo", "hi"], as_=["end", "bound"])
+        .mark_tick(color=TEXT, thickness=2, size=70)
         .encode(
-            x=alt.X(
-                "share:Q",
-                title="Instagram share of each group",
-                axis=alt.Axis(format="%"),
-                scale=_xs,
-            ),
+            x=alt.X("bound:Q", scale=_xs),
             y=_y,
+            tooltip=[
+                "lens",
+                alt.Tooltip("lo:Q", format=".0%", title="95% of random groups from"),
+                alt.Tooltip("hi:Q", format=".0%", title="to"),
+            ],
         )
     )
     _obs = (
-        alt.Chart(pd.DataFrame(_rows))
-        .mark_circle(opacity=0.9, stroke=BG, strokeWidth=0.6)
+        alt.Chart(_odf)
+        .mark_circle(opacity=0.9, stroke=BG, strokeWidth=0.8)
         .encode(
             x=alt.X("share:Q", scale=_xs),
             y=_y,
+            yOffset=alt.YOffset(
+                "jit:Q", scale=alt.Scale(domain=[-1, 1], range=[400 / 6 - 30, 400 / 6 + 30])
+            ),
             size=alt.Size(
                 "n:Q",
-                scale=alt.Scale(range=[30, 700], zero=False),
+                scale=alt.Scale(range=[30, 360], zero=False),
                 legend=alt.Legend(
                     title="notes in group",
                     orient="right",
+                    titleLimit=200,
                     symbolFillColor=MUTED,
                     symbolStrokeColor=MUTED,
                 ),
             ),
             color=alt.Color("share:Q", scale=alt.Scale(range=RAMP, domain=[0, 1]), legend=None),
-            tooltip=["lens", "group", "n", alt.Tooltip("share:Q", format=".0%")],
+            tooltip=[
+                "lens",
+                "group",
+                alt.Tooltip("n:Q", title="notes"),
+                alt.Tooltip("share:Q", format=".0%", title="Instagram share"),
+            ],
         )
     )
-    _strip = (_null + _obs).properties(
-        width=330,
-        height=360,
-        title=[
-            "Each group, by how one-medium it is",
-            "(grey: the same group sizes filled at random)",
-        ],
+    _strip = (_null + _bounds + _obs).properties(
+        width=360,
+        height=400,
+        title=alt.TitleParams(
+            "Does a lens sort notes by medium more than chance?",
+            subtitle=[
+                "grey band: random groups of the same sizes",
+                "white ticks: 95% of random groups fall between them",
+                "dot: one real group, sized by its notes",
+            ],
+        ),
     )
     _chart = (
-        alt.hconcat(_scatter, _strip, spacing=30)
+        alt.hconcat(_scatter, _strip, spacing=40)
         .properties(background=BG)
         .configure_axis(
             labelColor=MUTED,
@@ -411,10 +468,26 @@ def _(BG, DIM, GROUPS, MUTED, POINTS, RAMP, SHARE, TEXT, alt, lens, np, pd):
             domainColor=DIM,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
         )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
+        .configure_title(
+            color=TEXT,
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+            subtitleFontSize=12,
+        )
         .configure_legend(
-            labelColor=TEXT, titleColor=MUTED, labelFont="serif", titleFont="serif", fillColor=BG
+            labelColor=TEXT,
+            titleColor=MUTED,
+            labelFont="serif",
+            titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
+            fillColor=BG,
         )
         .configure_view(stroke=None)
     )
@@ -472,32 +545,54 @@ def _(BG, DIM, GROUPS, MUTED, RAMP, TEXT, alt, mo, pd, which):
                 title="voice cluster (Gemma SAE)",
                 axis=alt.Axis(labelAngle=-40, labelLimit=200),
             ),
-            y=alt.Y("theme:N", sort=_rows, title=None, axis=alt.Axis(labelLimit=260)),
+            y=alt.Y("theme:N", sort=_rows, title="topic theme", axis=alt.Axis(labelLimit=280)),
             color=alt.Color(
                 "share:Q",
                 scale=alt.Scale(range=RAMP, domain=[0, 0.8], clamp=True),
-                legend=alt.Legend(title="share of the theme's notes", format="%", orient="right"),
+                legend=alt.Legend(
+                    title="share of the theme's notes",
+                    format="%",
+                    orient="right",
+                    labelExpr="datum.value >= 0.8 ? '80% or more' : datum.label",
+                ),
             ),
-            tooltip=["theme", "voice", "n", alt.Tooltip("share:Q", format=".0%")],
+            tooltip=[
+                "theme",
+                alt.Tooltip("voice:N", title="voice cluster"),
+                alt.Tooltip("n:Q", title="notes"),
+                alt.Tooltip("share:Q", format=".0%", title="share of the theme"),
+            ],
         )
     )
     _lab = (
         alt.Chart(_top)
-        .mark_text(fontSize=10, font="serif")
+        .mark_text(fontSize=12, font="serif")
         .encode(
             x=alt.X("voice:N", sort=_cols),
             y=alt.Y("theme:N", sort=_rows),
             text=alt.Text("share:Q", format=".0%"),
             color=alt.condition("datum.share > 0.4", alt.value(BG), alt.value(TEXT)),
+            tooltip=[
+                "theme",
+                alt.Tooltip("voice:N", title="voice cluster"),
+                alt.Tooltip("n:Q", title="notes"),
+                alt.Tooltip("share:Q", format=".0%", title="share of the theme"),
+            ],
         )
     )
     _ch = (
         (_heat + _lab)
         .properties(
             width=820,
-            height=24 * len(_rows),
+            height=26 * len(_rows),
             background=BG,
-            title="Each theme, redistributed across the voice clusters (row-normalized; % marks the largest cell)",
+            title=alt.TitleParams(
+                "Does each topic theme speak in one voice, or in many?",
+                subtitle=[
+                    "row: one theme, its notes split across the SAE voice clusters (each row sums to 100%)",
+                    "brighter cell: more of the theme in that voice · number: the theme's largest cell",
+                ],
+            ),
         )
         .configure_axis(
             labelColor=MUTED,
@@ -505,10 +600,27 @@ def _(BG, DIM, GROUPS, MUTED, RAMP, TEXT, alt, mo, pd, which):
             domainColor=DIM,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             grid=False,
         )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-        .configure_legend(labelColor=TEXT, titleColor=MUTED, labelFont="serif", titleFont="serif")
+        .configure_title(
+            color=TEXT,
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+            subtitleFontSize=12,
+        )
+        .configure_legend(
+            labelColor=TEXT,
+            titleColor=MUTED,
+            labelFont="serif",
+            titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
+        )
         .configure_view(stroke=None)
     )
     mo.vstack(
@@ -538,7 +650,7 @@ def _(UT, mo, np, r22):
 
 
 @app.cell
-def _(BG, C_NOW, C_THEN, DIM, GOLD, MUTED, NULL, RECUT, TEXT, alt, mo, pd):
+def _(BG, C_NOW, C_THEN, DIM, GOLD, MUTED, NULL, RAMP, RECUT, TEXT, alt, mo, pd):
     _label = {
         "purity_gemma": "source purity · SAE",
         "purity_qwen": "source purity · themes",
@@ -577,31 +689,54 @@ def _(BG, C_NOW, C_THEN, DIM, GOLD, MUTED, NULL, RECUT, TEXT, alt, mo, pd):
             {"measure": _label[_m], "v": C_NOW[_m], "kind": "now"},
         ]
     _df = pd.DataFrame(_rows)
+    _obs_kinds = ["Aug 8 · the record", "then", "now"]
     _color = alt.Color(
         "kind:N",
-        scale=alt.Scale(domain=_kinds, range=[DIM, DIM, DIM, TEXT, MUTED, GOLD]),
-        legend=alt.Legend(title=None, orient="top", direction="horizontal"),
+        scale=alt.Scale(domain=_obs_kinds, range=[TEXT, RAMP[2], GOLD]),
+        legend=None,
     )
+    _is_null = "indexof(datum.kind, 'refit') == 0 || datum.kind == 're-cut themes'"
 
     def _one(m):
         _d = _df[_df.measure == _label[m]]
-        _base = alt.Chart(_d).encode(
-            x=alt.X("v:Q", title=_label[m], scale=alt.Scale(zero=False)),
-            y=alt.Y("kind:N", sort=_kinds, title=None),
-            color=_color,
-            tooltip=["kind", alt.Tooltip("v:Q", format=".3f")],
+        _x = alt.X(
+            "v:Q",
+            title=_label[m],
+            scale=alt.Scale(zero=False, nice=False, padding=18),
+            axis=alt.Axis(tickCount=6, labelFlush=True),
         )
-        _null = _base.transform_filter(
-            "indexof(datum.kind, 'refit') == 0 || datum.kind == 're-cut themes'"
-        ).mark_tick(thickness=2, size=16, opacity=0.9)
-        _obs = _base.transform_filter(
-            "indexof(datum.kind, 'refit') != 0 && datum.kind != 're-cut themes'"
-        ).mark_circle(size=140, opacity=1)
-        return (_null + _obs).properties(width=330, height=130)
+        _y = alt.Y("kind:N", sort=_kinds, title=None, axis=alt.Axis(labelLimit=200))
+        _base = alt.Chart(_d).encode(x=_x, y=_y)
+        _null = (
+            _base.transform_filter(_is_null)
+            .mark_tick(color=MUTED, thickness=2, size=18, opacity=0.45)
+            .encode(tooltip=[alt.Tooltip("kind:N", title="run"), alt.Tooltip("v:Q", format=".3f")])
+        )
+        _obsd = _base.transform_filter(f"!({_is_null})")
+        _obs = _obsd.mark_circle(size=150, opacity=1).encode(
+            color=_color,
+            tooltip=[alt.Tooltip("kind:N", title="run"), alt.Tooltip("v:Q", format=".3f")],
+        )
+        _val = _obsd.mark_text(dx=12, align="left", font="serif", fontSize=12, color=TEXT).encode(
+            text=alt.Text("v:Q", format=".3f")
+        )
+        return (_null + _obs + _val).properties(width=300, height=170)
 
     _ms = list(_label)
     _grid = alt.vconcat(
-        alt.hconcat(*[_one(m) for m in _ms[:3]]), alt.hconcat(*[_one(m) for m in _ms[3:]])
+        alt.hconcat(*[_one(m) for m in _ms[:3]], spacing=36),
+        alt.hconcat(*[_one(m) for m in _ms[3:]], spacing=36),
+        spacing=28,
+    ).properties(
+        title=alt.TitleParams(
+            "Did the claim's numbers move from then to now more than a refit moves them?",
+            subtitle=[
+                "grey ticks: one refit each (new KMeans seed on a random 90% of notes); "
+                "re-cut themes: the topic partition itself re-cut at 17-20 groups",
+                "dots: the record, then (Aug 8 themes) and now (Oct 27 themes), on the same notes"
+                " · a dot outside its grey rows moved more than a refit does",
+            ],
+        )
     )
     if NULL:
         _n = len(next(iter(NULL.values())))
@@ -650,8 +785,18 @@ def _(BG, C_NOW, C_THEN, DIM, GOLD, MUTED, NULL, RECUT, TEXT, alt, mo, pd):
                     domainColor=DIM,
                     labelFont="serif",
                     titleFont="serif",
+                    labelFontSize=12,
+                    titleFontSize=12,
                 )
-                .configure_legend(labelColor=TEXT, labelFont="serif")
+                .configure_title(
+                    color=TEXT,
+                    font="serif",
+                    fontSize=15,
+                    anchor="start",
+                    subtitleColor=MUTED,
+                    subtitleFont="serif",
+                    subtitleFontSize=12,
+                )
                 .configure_view(stroke=None),
             ]
         )
@@ -673,16 +818,23 @@ def _(BG, DIM, GOLD, MUTED, SCORES, TEXT, alt, mo, pd):
     _d = _df.score.diff().abs().iloc[1:]
     _rule = (
         alt.Chart(_band)
-        .mark_rect(color=DIM, opacity=0.35)
+        .mark_rect(color=MUTED, opacity=0.14)
         .encode(
             y=alt.Y("lo:Q", title="profile score (nDCG)", scale=alt.Scale(domain=[0.45, 0.85])),
             y2="hi:Q",
+            tooltip=[
+                alt.Tooltip("lo:Q", format=".3f", title="record's lowest run"),
+                alt.Tooltip("hi:Q", format=".3f", title="record's highest run"),
+            ],
         )
     )
     _line = (
         alt.Chart(_df)
         .mark_line(color=MUTED, strokeWidth=1)
-        .encode(x=alt.X("date:T", title=None), y="score:Q")
+        .encode(
+            x=alt.X("date:T", title="date of the run", axis=alt.Axis(format="%b %-d")),
+            y="score:Q",
+        )
     )
     _pts = (
         alt.Chart(_df)
@@ -697,16 +849,27 @@ def _(BG, DIM, GOLD, MUTED, SCORES, TEXT, alt, mo, pd):
                 ),
                 legend=alt.Legend(title=None, orient="top-left"),
             ),
-            tooltip=["ts", "n", alt.Tooltip("score:Q", format=".3f"), "cohort"],
+            tooltip=[
+                alt.Tooltip("ts:N", title="run"),
+                alt.Tooltip("n:Q", title="notes in the profile"),
+                alt.Tooltip("score:Q", format=".3f", title="profile score"),
+                alt.Tooltip("cohort:N", title="eval cohort"),
+            ],
         )
     )
     _ch = (
         (_rule + _line + _pts)
         .properties(
             width=760,
-            height=280,
+            height=300,
             background=BG,
-            title="Every scored profile run on the frozen eval cohort (grey band: the record's spread)",
+            title=alt.TitleParams(
+                "Is one run's change in profile score signal, or noise?",
+                subtitle=[
+                    "each dot: one scored profile run on the frozen eval cohort, joined in time order",
+                    "grey band: the spread of the record's 13 runs · gold runs came after the record",
+                ],
+            ),
         )
         .configure_axis(
             labelColor=MUTED,
@@ -715,9 +878,19 @@ def _(BG, DIM, GOLD, MUTED, SCORES, TEXT, alt, mo, pd):
             domainColor=DIM,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
         )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-        .configure_legend(labelColor=TEXT, labelFont="serif")
+        .configure_title(
+            color=TEXT,
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+            subtitleFontSize=12,
+        )
+        .configure_legend(labelColor=TEXT, labelFont="serif", labelFontSize=12)
         .configure_view(stroke=None)
     )
     _cohorts = _df.cohort.nunique()
