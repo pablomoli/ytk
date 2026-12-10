@@ -59,27 +59,109 @@ def _():
                 tickColor=DIM,
                 labelFont="serif",
                 titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=12,
+                titleFontWeight="normal",
                 labelLimit=280,
             )
             .configure_title(
                 color=TEXT,
                 font="serif",
-                fontSize=14,
+                fontSize=15,
                 anchor="start",
                 subtitleColor=MUTED,
                 subtitleFont="serif",
+                subtitleFontSize=12,
+                offset=10,
             )
             .configure_legend(
                 labelColor=TEXT,
                 titleColor=MUTED,
                 labelFont="serif",
                 titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=12,
+                labelLimit=320,
                 fillColor=BG,
             )
             .configure_header(
-                labelColor=TEXT, titleColor=MUTED, labelFont="serif", titleFont="serif"
+                labelColor=TEXT,
+                titleColor=MUTED,
+                labelFont="serif",
+                titleFont="serif",
+                labelFontSize=12,
             )
             .configure_view(stroke=None)
+        )
+
+    def strip(
+        rows, xtitle, domain, title, subtitle, fmt=".2f", width=470, ticks=(97.5,), axis_fmt=None
+    ):
+        """One row per comparison: each null draw a faint tick (together a grey band),
+        white ticks at the given null percentiles, the observation a labeled dot."""
+        _order = [r["row"] for r in rows]
+        _y = alt.Y("row:N", sort=_order, title=None, axis=alt.Axis(labelLimit=260))
+        _x = alt.X(
+            "v:Q",
+            title=xtitle,
+            scale=alt.Scale(domain=domain, nice=False, clamp=True),
+            axis=alt.Axis(format=axis_fmt) if axis_fmt else alt.Axis(),
+        )
+        _nd = pd.DataFrame([{"row": r["row"], "v": v} for r in rows for v in r["null"]])
+        _pd = pd.DataFrame(
+            [
+                {
+                    "row": r["row"],
+                    "v": float(np.percentile(r["null"], q)),
+                    "q": f"{q:g}th percentile",
+                }
+                for r in rows
+                if len(r["null"])
+                for q in ticks
+            ]
+        )
+        _od = pd.DataFrame(
+            [
+                {
+                    "row": r["row"],
+                    "v": r["obs"],
+                    "label": format(r["obs"], fmt),
+                    "color": r["color"],
+                }
+                for r in rows
+            ]
+        )
+        _null = (
+            alt.Chart(_nd)
+            .mark_tick(color=MUTED, opacity=0.07, thickness=1.5, size=26)
+            .encode(x=_x, y=_y)
+        )
+        _pct = (
+            alt.Chart(_pd)
+            .mark_tick(color=TEXT, thickness=2, size=34)
+            .encode(
+                x="v:Q",
+                y=_y,
+                tooltip=["row:N", alt.Tooltip("v:Q", format=fmt, title="chance"), "q:N"],
+            )
+        )
+        _dot = (
+            alt.Chart(_od)
+            .mark_circle(size=170, opacity=1)
+            .encode(
+                x="v:Q",
+                y=_y,
+                color=alt.Color("color:N", scale=None),
+                tooltip=["row:N", alt.Tooltip("v:Q", format=fmt, title="observed")],
+            )
+        )
+        _lab = (
+            alt.Chart(_od)
+            .mark_text(dx=12, align="left", font="serif", fontSize=13, color=TEXT)
+            .encode(x="v:Q", y=_y, text="label:N")
+        )
+        return (_null + _pct + _dot + _lab).properties(
+            width=width, height=62 * len(rows), title=alt.Title(title, subtitle=subtitle)
         )
 
     return (
@@ -97,6 +179,7 @@ def _():
         np,
         pd,
         r17,
+        strip,
         style,
     )
 
@@ -182,7 +265,11 @@ def _(RECORD_RUN, RUN, mo, pd):
         [
             mo.md("## The verdict on each pair"),
             mo.ui.table(
-                pd.DataFrame(_rows), selection=None, show_column_summaries=False, pagination=False
+                pd.DataFrame(_rows).set_index("pair").T.rename_axis("measure").reset_index(),
+                selection=None,
+                show_column_summaries=False,
+                show_data_types=False,
+                pagination=False,
             ),
             mo.md(
                 "<span style='color:#9a968f'>Each clause is a test against a null drawn below. "
@@ -440,15 +527,42 @@ def _(BG, CHAIN, GOLD, MAPDF, MUTED, RAMP, TEXT, alt, pd):
             .encode(x=_x, y=_y, tooltip=["title:N"])
         )
         _layers += [_line, _stops, _ends]
+    _n_new = int((MAPDF.state == "new since August").sum())
     MAPCHART = (
         alt.layer(*_layers)
-        .properties(width=1040, height=700, background=BG)
+        .properties(
+            width=1040,
+            height=700,
+            background=BG,
+            title=alt.Title(
+                f"Where did the {_n_new} new notes land, and which way do they lean?",
+                subtitle=[
+                    "each dot is a note, placed by one map of today's vectors; color: how far it leans "
+                    "toward where the cone's axis turned (light = toward)",
+                    "white ring: new since August · gold ring: re-embedded since August · "
+                    "line: the note answering each stop of the chosen road (August dashed, today solid), "
+                    "diamonds its two ends",
+                ],
+            ),
+        )
         .configure_view(stroke=None)
+        .configure_title(
+            color=TEXT,
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+            subtitleFontSize=12,
+            offset=10,
+        )
         .configure_legend(
             labelColor=TEXT,
             titleColor=MUTED,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             fillColor=BG,
             padding=8,
         )
@@ -487,99 +601,84 @@ def _(LEAN, MAPCHART, MAPDF, MIX, mo, road, t):
 
 
 @app.cell
-def _(
-    DIM,
-    GOLD,
-    LEAN,
-    LEAN_RECORD,
-    MUTED,
-    RECORD_RUN,
-    RUN,
-    TEXT,
-    alt,
-    mo,
-    np,
-    pd,
-    style,
-):
-    def _density(vals, label, extent):
-        return alt.Chart(pd.DataFrame({"v": vals, "null": label})).transform_density(
-            "v", groupby=["null"], as_=["v", "density"], extent=extent, steps=200
-        )
-
-    def _panel(nulls, obs, title, xtitle, extent, subtitle):
-        _nd = pd.DataFrame([{"v": v, "null": k} for k, vals in nulls.items() for v in vals])
-        _ns = alt.Scale(domain=list(nulls), range=[DIM, "#5a5a64"][: len(nulls)])
-        _area = (
-            alt.Chart(_nd)
-            .transform_density(
-                "v", groupby=["null"], as_=["v", "density"], extent=extent, steps=240
-            )
-            .mark_area(opacity=0.75, interpolate="monotone")
-            .encode(
-                x=alt.X("v:Q", title=xtitle, scale=alt.Scale(domain=extent)),
-                y=alt.Y("density:Q", title=None, axis=None, stack=None),
-                color=alt.Color(
-                    "null:N", scale=_ns, legend=alt.Legend(title="chance alone", orient="top-right")
-                ),
-            )
-        )
-        _od = pd.DataFrame(obs)
-        _os = alt.Scale(domain=[o["pair"] for o in obs], range=[MUTED] * (len(obs) - 1) + [GOLD])
-        _rule = (
-            alt.Chart(_od)
-            .mark_rule(strokeWidth=3)
-            .encode(
-                x="v:Q",
-                color=alt.Color(
-                    "pair:N", scale=_os, legend=alt.Legend(title="observed", orient="top-left")
-                ),
-                tooltip=["pair:N", alt.Tooltip("v:Q", format=".3f")],
-            )
-        )
-        return (
-            alt.layer(_area, _rule)
-            .resolve_scale(color="independent")
-            .properties(width=470, height=230, title=alt.Title(title, subtitle=subtitle))
-        )
-
+def _(GOLD, LEAN, LEAN_RECORD, MUTED, RECORD_RUN, RUN, TEXT, alt, mo, strip, style):
     _c, _rc = RUN["claim"], RECORD_RUN["claim"]
-    _turn = _panel(
-        {
-            "random 568 of today's notes": RUN["null"]["sub"]["rotation"],
-            "same, August's source mix held": RUN["null"]["mix"]["rotation"],
-        },
-        [{"pair": "Dec · August to today", "v": _c["rotation_deg"]}],
-        "The axis turned more than sampling turns it",
+    _turn = strip(
+        [
+            {
+                "row": "Aug 2 step, against 493 of August's notes",
+                "null": RECORD_RUN["null"]["sub"]["rotation"],
+                "obs": _rc["rotation_deg"],
+                "color": MUTED,
+            },
+            {
+                "row": "today, against 568 of today's notes",
+                "null": RUN["null"]["sub"]["rotation"],
+                "obs": _c["rotation_deg"],
+                "color": GOLD,
+            },
+            {
+                "row": "today, same with August's source mix held",
+                "null": RUN["null"]["mix"]["rotation"],
+                "obs": _c["rotation_deg"],
+                "color": GOLD,
+            },
+        ],
         "degrees between the cone's axis then and now",
         [0, 6],
-        "How far a random earlier corpus would sit from today's axis, with and without the source mix held",
-    )
-    _norm = _panel(
-        {"random 568 of today's notes": RUN["null"]["sub"]["mean_norm"]},
+        "Did the cone's axis turn more than sampling alone turns it?",
         [
-            {"pair": "August (568)", "v": _c["mean_norm"][0]},
-            {"pair": "today (803)", "v": _c["mean_norm"][1]},
+            "grey band: the turn between a random earlier-sized sample and the full corpus, 200 draws",
+            "white tick: 97.5% of draws fall left of it · dot: the turn that happened",
         ],
-        "The cone's length did not move",
+        fmt=".1f",
+    )
+    _norm = strip(
+        [
+            {
+                "row": "August (568), against 568 of today's",
+                "null": RUN["null"]["sub"]["mean_norm"],
+                "obs": _c["mean_norm"][0],
+                "color": GOLD,
+            },
+            {"row": "today (all 803)", "null": [], "obs": _c["mean_norm"][1], "color": MUTED},
+        ],
         "‖mean‖, the length of the average note",
         [0.504, 0.517],
-        "August's value sits in the middle of what any 568 of today's notes measure",
-    )
-    _lean = _panel(
-        {
-            "a random batch of the same size": LEAN["null"],
-            "the record's step, random batch": LEAN_RECORD["null"],
-        },
+        "Did the cone's length change?",
         [
-            {"pair": f"Aug: the {LEAN_RECORD['k']} new notes", "v": LEAN_RECORD["observed"]},
-            {"pair": f"Dec: the {LEAN['k']} new notes", "v": LEAN["observed"]},
+            "grey band: ‖mean‖ of 200 random 568-note samples of today's corpus",
+            "white ticks: the middle 95% of them · dot: the measured length",
         ],
-        "Because the new notes lean",
+        fmt=".4f",
+        ticks=(2.5, 97.5),
+    )
+    _lean = strip(
+        [
+            {
+                "row": f"Aug 2: the {LEAN_RECORD['k']} new notes",
+                "null": LEAN_RECORD["null"],
+                "obs": LEAN_RECORD["observed"],
+                "color": MUTED,
+            },
+            {
+                "row": f"today: the {LEAN['k']} new notes",
+                "null": LEAN["null"],
+                "obs": LEAN["observed"],
+                "color": GOLD,
+            },
+        ],
         "degrees between the new notes' mean and the old notes' mean",
         [0, 24],
-        "A batch drawn at random from the corpus sits a few degrees off; what was actually saved sits far outside",
+        "Do the new notes lean away from the old ones more than a random batch would?",
+        [
+            "grey band: the same angle for a random batch of the same size, 400 draws",
+            "white tick: 97.5% of random batches fall left of it · dot: the notes actually saved",
+        ],
+        fmt=".1f",
+        width=600,
     )
+    _ = alt
     mo.vstack(
         [
             mo.md("## The cone: same length, new lean"),
@@ -591,91 +690,84 @@ def _(
                 f"The turn is what got saved, not which app it came from: the vectors of the old notes moved the axis "
                 f"under a degree, the new notes moved the rest."
             ),
-            style(
-                alt.vconcat(
-                    alt.hconcat(_turn, _norm).resolve_scale(color="independent"), _lean
-                ).resolve_scale(color="independent")
-            ),
+            style(alt.vconcat(alt.hconcat(_turn, _norm, spacing=60), _lean, spacing=40)),
         ]
     )
     return
 
 
 @app.cell
-def _(DIM, GOLD, MUTED, RUN, TEXT, X, alt, mo, pd, r17, style):
+def _(GOLD, MUTED, RUN, X, alt, mo, pd, r17, strip, style):
     with mo.status.spinner("participation ratio against n"):
         _sizes = [64, 128, 256, 384, 493, 568, 680, 803]
         _ct = pd.DataFrame(r17.curve(X["then"][0], _sizes)).assign(corpus="August (568)")
         _cn = pd.DataFrame(r17.curve(X[r17.NOW_TAG][0], _sizes)).assign(corpus="today (803)")
     _cd = pd.concat([_ct, _cn])
     _cs = alt.Scale(domain=["August (568)", "today (803)"], range=[MUTED, GOLD])
+    _xn = alt.X(
+        "n:Q",
+        title="notes in the sample (log scale)",
+        scale=alt.Scale(type="log", base=2, nice=False, domain=[60, 900]),
+        axis=alt.Axis(values=[64, 128, 256, 512, 803]),
+    )
+    _ypr = alt.Y(
+        "pr:Q", title="participation ratio (effective dimensions)", scale=alt.Scale(zero=False)
+    )
     _band = (
         alt.Chart(_cd)
-        .mark_errorband(extent="ci", opacity=0.35)
-        .encode(
-            x=alt.X(
-                "n:Q",
-                title="notes in the sample",
-                scale=alt.Scale(type="log", base=2, nice=False, domain=[60, 820]),
-            ),
-            y="pr:Q",
-            color=alt.Color("corpus:N", scale=_cs, legend=None),
-        )
+        .mark_errorband(extent="stdev", opacity=0.3)
+        .encode(x=_xn, y=_ypr, color=alt.Color("corpus:N", scale=_cs, legend=None))
     )
     _line = (
         alt.Chart(_cd)
         .mark_line(point=True, strokeWidth=2)
         .encode(
-            x="n:Q",
-            y=alt.Y(
-                "mean(pr):Q",
-                title="participation ratio (effective dimensions)",
-                scale=alt.Scale(zero=False),
-            ),
-            color=alt.Color(
-                "corpus:N", scale=_cs, legend=alt.Legend(title="subsampled from", orient="top-left")
-            ),
-            tooltip=["corpus:N", "n:Q", alt.Tooltip("mean(pr):Q", format=".1f")],
+            x=_xn,
+            y=alt.Y("mean(pr):Q", title="participation ratio (effective dimensions)"),
+            color=alt.Color("corpus:N", scale=_cs, legend=None),
+            tooltip=["corpus:N", "n:Q", alt.Tooltip("mean(pr):Q", format=".1f", title="mean PR")],
         )
     )
-    _pr_curve = alt.layer(_band, _line).properties(
+    _ends = _cd.groupby(["corpus", "n"], as_index=False).pr.mean()
+    _ends = _ends[_ends.n == _ends.groupby("corpus").n.transform("max")]
+    _endlab = (
+        alt.Chart(_ends)
+        .mark_text(align="left", dx=8, dy=4, font="serif", fontSize=13)
+        .encode(
+            x=_xn, y="pr:Q", text="corpus:N", color=alt.Color("corpus:N", scale=_cs, legend=None)
+        )
+    )
+    _pr_curve = alt.layer(_band, _line, _endlab).properties(
         width=470,
         height=280,
         title=alt.Title(
-            "Still climbing with n, and slower",
-            subtitle="20 random subsets per size; band is the spread",
+            "Does participation ratio still rise with the number of notes?",
+            subtitle=[
+                "each line: mean PR of 20 random subsets per size, drawn from that corpus",
+                "band: ±1 standard deviation across the 20",
+            ],
         ),
     )
     _c = RUN["claim"]
-    _nd = pd.DataFrame({"v": RUN["null"]["sub"]["pr"], "null": "random 568 of today's notes"})
-    _area = (
-        alt.Chart(_nd)
-        .transform_density(
-            "v", groupby=["null"], as_=["v", "density"], extent=[103, 114], steps=200
-        )
-        .mark_area(opacity=0.75, color=DIM)
-        .encode(
-            x=alt.X("v:Q", title="participation ratio at n = 568"),
-            y=alt.Y("density:Q", axis=None, title=None),
-            color=alt.Color(
-                "null:N",
-                scale=alt.Scale(range=[DIM]),
-                legend=alt.Legend(title="chance alone", orient="top-right"),
-            ),
-        )
-    )
-    _obs = (
-        alt.Chart(pd.DataFrame([{"pair": "August (568)", "v": _c["pr"][0]}]))
-        .mark_rule(strokeWidth=3, color=TEXT)
-        .encode(x="v:Q", tooltip=[alt.Tooltip("v:Q", format=".1f")])
-    )
-    _pr_null = alt.layer(_area, _obs).properties(
-        width=380,
-        height=280,
-        title=alt.Title(
-            "August's PR is what 568 of today's notes give",
-            subtitle=f"observed {_c['pr'][0]:.1f}, chance {_c['pr_null'][0]:.1f} to {_c['pr_null'][1]:.1f}",
-        ),
+    _pr_null = strip(
+        [
+            {
+                "row": "August (568), against 568 of today's",
+                "null": RUN["null"]["sub"]["pr"],
+                "obs": _c["pr"][0],
+                "color": GOLD,
+            }
+        ],
+        "participation ratio at n = 568",
+        [103, 114],
+        "Is August's PR what 568 of today's notes give?",
+        [
+            "grey band: PR of 200 random 568-note samples of today's corpus",
+            "white ticks: the middle 95% · dot: August",
+        ],
+        fmt=".1f",
+        width=420,
+        ticks=(2.5, 97.5),
     )
     mo.vstack(
         [
@@ -685,7 +777,7 @@ def _(DIM, GOLD, MUTED, RUN, TEXT, X, alt, mo, pd, r17, style):
                 f"**{_c['pr'][1]:.1f}** effective dimensions, up from {_c['pr'][0]:.1f}, and the curve from today's corpus is "
                 f"still rising at 803. At matched n the August number sits inside today's spread, so the gap is still n."
             ),
-            style(alt.hconcat(_pr_curve, _pr_null).resolve_scale(color="independent")),
+            style(alt.hconcat(_pr_curve, _pr_null, spacing=60)),
         ]
     )
     return
@@ -747,12 +839,25 @@ def _(DIM, GOLD, MUTED, RUN, TEXT, X, alt, mo, np, pd, r17, style, zcut):
     _known = _df[_df.state != "new tag"]
     _null = (
         alt.Chart(_known)
-        .mark_rule(stroke=DIM, strokeWidth=5, opacity=0.9)
-        .encode(x=alt.X("lo:Q", scale=alt.Scale(domain=_lim)), x2="hi:Q", y="z now:Q")
+        .mark_rule(stroke="#4a4a54", strokeWidth=5, opacity=0.9)
+        .encode(
+            x=alt.X("lo:Q", scale=alt.Scale(domain=_lim)),
+            x2="hi:Q",
+            y="z now:Q",
+            tooltip=[
+                "tag:N",
+                alt.Tooltip("lo:Q", format=".2f", title="chance low"),
+                alt.Tooltip("hi:Q", format=".2f", title="chance high"),
+            ],
+        )
     )
+    _df["z in August"] = [
+        "not a tag yet" if st == "new tag" else f"{v:.2f}"
+        for st, v in zip(_df.state, _df["z then"])
+    ]
     _tip = [
         "tag:N",
-        alt.Tooltip("z then:Q", format=".2f"),
+        "z in August:N",
         alt.Tooltip("z now:Q", format=".2f"),
         "n then:Q",
         "n now:Q",
@@ -775,17 +880,53 @@ def _(DIM, GOLD, MUTED, RUN, TEXT, X, alt, mo, np, pd, r17, style, zcut):
             tooltip=_tip,
         )
     )
-    _lab = (
-        alt.Chart(_df[(_df.state == "outside chance") | (_df.crossed & (_df.state != "new tag"))])
-        .mark_text(align="left", dx=7, dy=-4, font="serif", fontSize=11, color=TEXT)
-        .encode(x=_x, y=_y, text="tag:N")
+    # labels stacked so none overlaps: sort by height, push each clear of the last
+    _ld = (
+        _df[(_df.state == "outside chance") | (_df.crossed & (_df.state != "new tag"))]
+        .sort_values("z now")
+        .copy()
     )
-    _chart = alt.layer(_null, _diag, _bars, _pts, _lab).properties(
+    _px = 560 / (_lim[1] - _lim[0])
+    _ly, _last = [], -1e9
+    for _v in _ld["z now"]:
+        _p = max(_v * _px, _last + 14)
+        _ly.append(_p / _px)
+        _last = _p
+    _ld["ly"] = _ly
+    _lab = (
+        alt.Chart(_ld)
+        .mark_text(align="left", dx=8, font="serif", fontSize=12, color=TEXT)
+        .encode(x=_x, y=alt.Y("ly:Q", scale=alt.Scale(domain=_lim)), text="tag:N")
+    ) + (
+        alt.Chart(_ld[(_ld.ly - _ld["z now"]).abs() > 0.15])
+        .mark_rule(stroke=MUTED, strokeWidth=0.7)
+        .encode(x=_x, y=alt.Y("z now:Q", scale=alt.Scale(domain=_lim)), y2="ly:Q")
+    )
+
+    def _text(x, y, t, align):
+        return (
+            alt.Chart(pd.DataFrame([{"x": x, "y": y, "t": t}]))
+            .mark_text(align=align, font="serif", fontSize=12, color=MUTED)
+            .encode(
+                x=alt.X("x:Q", scale=alt.Scale(domain=_lim)),
+                y=alt.Y("y:Q", scale=alt.Scale(domain=_lim)),
+                text="t:N",
+            )
+        )
+
+    _note = _text(
+        -0.6, float(_df[_df.state == "new tag"]["z now"].max()) + 0.8, "new since August", "center"
+    ) + _text(_lim[1] - 0.2, zcut.value + 0.35, f"coherence bar z = {zcut.value:g}", "right")
+    _chart = alt.layer(_null, _diag, _bars, _pts, _lab, _note).properties(
         width=720,
         height=560,
         title=alt.Title(
-            "Tag coherence, August against today",
-            subtitle="grey bar: the z a tag shows across random 568-note samples of today's corpus (95%); a gold point fell outside it",
+            "Does each tag hold together as tightly today as in August?",
+            subtitle=[
+                "dot: a tag's coherence z in August (across) and today (up); on the dotted diagonal, nothing changed",
+                "grey bar: the August z that 24 random 568-note samples of today's corpus give (95%) · "
+                "gold: August fell outside it",
+            ],
         ),
     )
     _out = _df[_df.state == "outside chance"].sort_values("z now")
@@ -823,7 +964,7 @@ def _(mo):
 
 
 @app.cell
-def _(DIM, GOLD, PAST, RUN, alt, mo, np, pd, pop, style):
+def _(GOLD, MUTED, PAST, RUN, alt, mo, np, pd, pop, strip, style):
     _pv = RUN["null"]["paving"]
     _kind = _pv["kind"]
     _sel = {
@@ -858,15 +999,15 @@ def _(DIM, GOLD, PAST, RUN, alt, mo, np, pd, pop, style):
             x=_x,
             y=alt.Y(
                 "lo:Q",
-                title="share of roads",
-                axis=alt.Axis(format="%"),
+                title="share of roads (stretched near zero)",
+                axis=alt.Axis(format="%", values=[0, 0.02, 0.05, 0.1, 0.2, 0.4, 0.7]),
                 scale=alt.Scale(type="symlog", constant=0.01),
             ),
             y2="hi:Q",
             color=alt.Color(
                 "what:N",
-                scale=alt.Scale(range=[DIM]),
-                legend=alt.Legend(title="chance alone", orient="top-right"),
+                scale=alt.Scale(range=["#4a4a54"]),
+                legend=alt.Legend(title="chance alone", orient="bottom", direction="horizontal"),
             ),
         )
     )
@@ -879,7 +1020,7 @@ def _(DIM, GOLD, PAST, RUN, alt, mo, np, pd, pop, style):
             color=alt.Color(
                 "what:N",
                 scale=alt.Scale(range=[GOLD]),
-                legend=alt.Legend(title="observed", orient="top-left"),
+                legend=alt.Legend(title="observed", orient="bottom", direction="horizontal"),
             ),
             tooltip=[
                 alt.Tooltip("gain:Q", format=".3f"),
@@ -895,57 +1036,41 @@ def _(DIM, GOLD, PAST, RUN, alt, mo, np, pd, pop, style):
             width=520,
             height=300,
             title=alt.Title(
-                "Gain per road",
-                subtitle=f"{int(_sel.sum())} roads chosen from August's notes alone; same roads read before and after",
+                "How much support did each road gain?",
+                subtitle=[
+                    f"{pop.value}: {int(_sel.sum())} roads between August notes, read with August's notes and with today's",
+                    "gold step: share of roads at each gain · grey band: 95% of random growths of the same size",
+                ],
             ),
         )
     )
-    _share_real = float((_gain > 1e-6).mean())
-    _share_null = (_ng > 1e-6).mean(1)
-    _sd = pd.DataFrame({"v": _share_null, "what": "random growth of the same size"})
-    _sarea = (
-        alt.Chart(_sd)
-        .transform_density("v", groupby=["what"], as_=["v", "density"], extent=[0.1, 0.7])
-        .mark_area(opacity=0.8)
-        .encode(
-            x=alt.X(
-                "v:Q",
-                title="share of roads that gained anything",
-                axis=alt.Axis(format="%"),
-                scale=alt.Scale(domain=[0.1, 0.7]),
-            ),
-            y=alt.Y("density:Q", axis=None),
-            color=alt.Color(
-                "what:N",
-                scale=alt.Scale(range=[DIM]),
-                legend=alt.Legend(title="chance alone", orient="top-right"),
-            ),
+    _rows = []
+    for _lab, _key, _m in (
+        ("short roads between August neighbors", "nearest-neighbor roads", _kind == "nn"),
+        ("random roads between August notes", "random roads", _kind == "random"),
+        ("all roads", "all roads", np.ones(len(_kind), bool)),
+    ):
+        _rows.append(
+            {
+                "row": _lab,
+                "null": (_pv["null_gain"][:, _m] > 1e-6).mean(1).tolist(),
+                "obs": float((_pv["gain"][_m] > 1e-6).mean()),
+                "color": GOLD if _key == pop.value else MUTED,
+            }
         )
-    )
-    _srule = (
-        alt.Chart(pd.DataFrame({"v": [_share_real], "what": ["what the real growth did"]}))
-        .mark_rule(strokeWidth=3)
-        .encode(
-            x="v:Q",
-            color=alt.Color(
-                "what:N",
-                scale=alt.Scale(range=[GOLD]),
-                legend=alt.Legend(title="observed", orient="top-left"),
-            ),
-            tooltip=[alt.Tooltip("v:Q", format=".1%")],
-        )
-    )
-    _share = (
-        alt.layer(_sarea, _srule)
-        .resolve_scale(color="independent")
-        .properties(
-            width=360,
-            height=300,
-            title=alt.Title(
-                "Share of roads that gained",
-                subtitle=f"real {_share_real:.0%}; random growth {np.percentile(_share_null, 2.5):.0%} to {np.percentile(_share_null, 97.5):.0%}",
-            ),
-        )
+    _share = strip(
+        _rows,
+        "share of roads that gained any support",
+        [0.0, 0.8],
+        "Did more roads gain than random growth would pave?",
+        [
+            "grey band: the share under 300 random growths of the same size",
+            "white ticks: the middle 95% · dot: the real growth, gold for the population chosen above",
+        ],
+        fmt=".0%",
+        axis_fmt="%",
+        width=420,
+        ticks=(2.5, 97.5),
     )
     _c = RUN["claim"]
     _bk = _c["road_gain_by_kind"]
@@ -968,14 +1093,14 @@ def _(DIM, GOLD, PAST, RUN, alt, mo, np, pd, pop, style):
                 f"and the long crossings less. Toggle the population to see each."
             ),
             pop,
-            style(alt.hconcat(_hist, _share).resolve_scale(color="independent")),
+            style(alt.hconcat(_hist, _share, spacing=60).resolve_scale(color="independent")),
         ]
     )
     return
 
 
 @app.cell
-def _(DIM, GOLD, MUTED, RUN, X, alt, mo, np, pd, r17, style):
+def _(GOLD, MUTED, RUN, X, alt, mo, np, pd, r17, style):
     with mo.status.spinner("random growth along the two fig-05 roads"):
         _Xn, _mn = X[r17.NOW_TAG]
         _rng = np.random.default_rng(11)
@@ -1019,19 +1144,21 @@ def _(DIM, GOLD, MUTED, RUN, X, alt, mo, np, pd, r17, style):
     def _one(label):
         _band = (
             alt.Chart(_nd[_nd.road == label])
-            .mark_area(opacity=0.8)
+            .mark_area(opacity=0.85)
             .encode(
                 x=_x,
                 y=alt.Y(
                     "lo:Q",
-                    title="support (cosine of nearest note)",
-                    scale=alt.Scale(domain=[0.38, 0.72]),
+                    title="support (cosine to the nearest note)",
+                    scale=alt.Scale(domain=[0.48, 0.71]),
                 ),
                 y2="hi:Q",
                 color=alt.Color(
                     "what:N",
-                    scale=alt.Scale(range=[DIM]),
-                    legend=alt.Legend(title="chance alone", orient="bottom-left"),
+                    scale=alt.Scale(range=["#4a4a54"]),
+                    legend=alt.Legend(
+                        title="chance alone", orient="bottom", direction="horizontal"
+                    ),
                 ),
             )
         )
@@ -1044,7 +1171,7 @@ def _(DIM, GOLD, MUTED, RUN, X, alt, mo, np, pd, r17, style):
                 color=alt.Color(
                     "when:N",
                     scale=alt.Scale(domain=["August", "today"], range=[MUTED, GOLD]),
-                    legend=alt.Legend(title="observed", orient="bottom-right"),
+                    legend=alt.Legend(title="observed", orient="bottom", direction="horizontal"),
                 ),
                 strokeDash=alt.StrokeDash(
                     "when:N",
@@ -1061,10 +1188,24 @@ def _(DIM, GOLD, MUTED, RUN, X, alt, mo, np, pd, r17, style):
         return (
             alt.layer(_band, _ln)
             .resolve_scale(color="independent")
-            .properties(width=520, height=260, title=label)
+            .properties(width=520, height=260, title=alt.Title(label, fontSize=13))
         )
 
-    _ch = alt.hconcat(*[_one(l_) for l_ in _rd.road.unique()]).resolve_scale(color="independent")
+    _ch = (
+        alt.hconcat(*[_one(l_) for l_ in _rd.road.unique()], spacing=50)
+        .resolve_scale(color="independent")
+        .properties(
+            title=alt.Title(
+                "Along the record's two roads, was August's support already there?",
+                subtitle=[
+                    "line: how close the nearest note comes to each stop, August dashed, today solid "
+                    "(where they coincide, August hides under today)",
+                    f"grey band: today's corpus with {RUN['now']['n'] - RUN['then']['n']} random notes "
+                    "removed, 200 draws (95%): where August would sit had growth been random",
+                ],
+            )
+        )
+    )
     _c_n = RUN["now"]["n"] - RUN["then"]["n"]
     _mins = {k: min(v["support"]) for k, v in RUN["now"]["roads"]["named"].items()}
     _mint = {k: min(v["support"]) for k, v in RUN["then"]["roads"]["named"].items()}
