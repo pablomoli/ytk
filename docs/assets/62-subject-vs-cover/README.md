@@ -41,6 +41,32 @@ agreement (fight study videos, 0.60 to 0.73); the rest is scattered warm
 spots. The agreement is not one channel reusing a thumbnail template: with
 same-creator neighbors dropped it moves from 0.180 to 0.163.
 
+> **Later (2026-12-09): re-asked on today's store; the verdict holds, and
+> nothing moved, because neither index did.** The sidecar holds no ids, so
+> the input was rebuilt from the store and checked save by save: all 713
+> per-save overlaps and all 400 shuffled draws come back identical (0.143
+> against 0.026 ± 0.002 within source, 5.4x; 85.7% of neighbors in
+> disagreement; YouTube with same-creator neighbors dropped 0.163 against
+> 0.035). The cover index still holds the 721 covers of November 22 while 29
+> covers sit on disk without a vector; embedding them needs SigLIP-2 and is
+> pending on the CUDA laptop. Withholding 29 saves at random moves the mean
+> between 0.139 and 0.149 (200 draws), so a new mean outside that band would
+> be drift. The record's seed does not replay: refit today under seed 7,
+> the subject map keeps 0.53 of each save's map neighbors (six other seeds
+> against each other: 0.57-0.70) and moves a median 0.39 of the map's radius
+> (seeds: 0.07-0.15). The odd draw is today's seed 7, not the record: against
+> the six other seeds, the November subject map keeps 0.56-0.70 and moves
+> 0.09-0.18, close to how two seeds differ, while today's seed-7 map keeps
+> only 0.52-0.54 and moves 0.34-0.39. So the November picture reproduces;
+> its seed number does not. The cover map stays near its seed band
+> throughout. The claim is measured on the vectors, not the maps. Explore it, covers on hover:
+> `uv run --group figures marimo edit docs/assets/62-subject-vs-cover/notebook.py`.
+> Its inputs, in `~/.ytk/replications/62-subject-vs-cover/` (sha256):
+> `vectors-2026-12-09.npz` 7500913e, `items-2026-12-09.json` 494a28f3,
+> `layouts-2026-12-09.json` 8ec67fc5, `growth-null-2026-12-09.json` cce68be4,
+> `pending-2026-12-09.json` 705570dc, `indexed-ids.json` 0a4ae980. Built with
+> `scripts/replicate/62_subject_vs_cover.py dump | pending | layouts | growth-null`.
+
 **Why it does not answer the question it was drawn for.** The owner's
 reading, the same day: a cover is not the look of the thing. A YouTube
 thumbnail is designed to sell the video, and a fight video's thumbnail can
