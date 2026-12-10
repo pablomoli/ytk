@@ -642,7 +642,7 @@ def _(
                 f"<span style='color:#9a968f'>At width {_d}, {_s['n_survive']} of 25 dimensions clear their "
                 f"permutation null's 95th percentile; the best any shuffled pairing ever reached is "
                 f"{max(_s['perm_max']):.3f}. The dashed grey line is the within-medium shuffle: it stays high "
-                f"only on the one medium axis. The two December readings coincide: the spectrum never reads the theme labels, and the labels are all that changed.{' Resample ticks are drawn at width 50, where they were run.' if _d != '50' else ''}</span>"
+                f"only on its first dimension. That is the medium axis (dimension 5 of the real fit): the shuffle refits and ranks its own dimensions, and with note identity gone the medium is the only shared signal left, so it comes first. The two December readings coincide: the spectrum never reads the theme labels, and the labels are all that changed.{' Resample ticks are drawn at width 50, where they were run.' if _d != '50' else ''}</span>"
             ),
             d_pick,
             _ch,
