@@ -288,6 +288,52 @@ on this corpus: it would be asked to find private structure that the linear
 version says is mostly not there, at a sample size where its own extra
 parameters could not be nulled as cleanly as these were.
 
+> **Later (2026-12-09): re-asked on today's data; weakened. The shared
+> subspace is real and topical, and removing it destroys the themes, but the
+> residual is *more* source-neutral than random removal, not "no more"; the
+> record's own sidecar already says so.** The claim, written as `claim()` /
+> `clauses_from()` in `scripts/replicate/25_shared_private.py`, has four
+> clauses: real, topical, themes lost, not more neutral. The first three hold
+> on both inputs. The fourth fails on both, and on the record's own numbers:
+> with 25 shared directions removed, Qwen-private source purity is 0.618
+> (then and now) against 20 random-removal controls at 0.650-0.703, and the
+> record's 0.639 sat below its own 5 controls (0.650-0.703; also at 5 and 10
+> removed), which contradicts "Source purity is flat across the whole sweep,
+> inside the control's own spread" above. Lower purity means clusters mix
+> sources more. The residual gets there by carrying almost no topic (ARI
+> 0.03, near the 0.605 majority-share purity of sourceless clusters), so the
+> practical verdict, no usable topic axis under the voice, stands. *Then* is the record's own universe rebuilt from today's store (the
+> same 532 notes, 08-08's 17 themes, fingerprint-row order): 25/25 dimensions
+> beat a 200-shuffle null at d=50 (dim 1 0.959, dim 25 0.585 vs the record's
+> 0.961 / 0.603; best shuffle 0.217), excess eta² 0.254 theme vs 0.054 medium
+> (record 0.254 / 0.054), and stripping 25 shared directions leaves ARI 0.036
+> against 20 random-direction controls at 0.34-0.49, purity 0.618 vs control
+> 0.650-0.703 (record 0.021 and 0.639). Those payoff numbers disagree with the
+> record in the second decimal even though the plain re-cluster reproduces
+> exactly (purity 0.639): the Qwen vectors moved slightly since August (8 of
+> 532 texts changed), and 100 resamples at 90% put the private ARI anywhere in
+> 0.014-0.048 and purity in 0.594-0.649, so the drift is inside sampling
+> noise. *Now* is the same notes under the 10-27 snapshot's 20 themes: theme
+> excess rises to 0.286 (its resample band 0.269-0.290, clear of then's
+> 0.238-0.255; part of that may be 20 themes cutting finer than 17, which the
+> shuffle correction does not remove), medium-dominant dimensions fall from 2 to 1, and the payoff
+> collapse is unchanged (ARI 0.034, controls 0.35-0.48). The count of
+> medium-dominant dimensions is fragile: an independent recomputation (own
+> CCA, analytic chance correction) gives 1 then and 0 now, against 2 and 1
+> here, while its means agree within 0.004 (0.250 / 0.283 theme, 0.055
+> medium). The SAE side did
+> not move: the fingerprints are still the frozen 08-02 batch, so only 532 of
+> today's 776 themed notes can enter, and the spectrum is identical on both
+> inputs; re-fingerprinting on the CUDA laptop
+> (`scripts/replicate/25_shared_private.py fingerprint cuda`) is what would
+> re-ask it on December's corpus. Explore it:
+> `uv run --group figures marimo edit docs/assets/25-shared-private/notebook.py`.
+> Its inputs, in `~/.ytk/replications/25-shared-private/` (sha256):
+> `items-2026-12-09.json` f3acf942, `qwen-2026-12-09.npz` 4f877665,
+> `texts-2026-12-09.json` ef8481a4, `claim-then-2026-12-09.json` b4a8dbe4,
+> `claim-now-2026-12-09.json` 2ddc3a9b, `resample-then-2026-12-09.json`
+> a07f9a4d, `resample-now-2026-12-09.json` 1e27a692.
+
 ## Files
 
 - `01-shared-spectrum.png` — canonical correlations and shared variance
