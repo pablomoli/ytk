@@ -78,6 +78,40 @@ sphere rather than straight through it.
 | tag coherence z | 69 tags | 69 shared + 2 new | r = 0.984, mean \|dz\| = 0.56 |
 | fig-05 path support (min) | 0.502 / 0.520 | 0.510 / 0.520 | unchanged |
 
+> **Later (2026-12-09): re-asked on today's store; the length holds, the
+> axis does not sit still, and growth paves the dense roads, not the long ones.**
+> Then is this folder's own 568-note capture; now is the live store, 803
+> notes, harvested read-only with the same join (part vectors excluded).
+> The verdict is `claim()` in `scripts/replicate/17_corpus_growth.py`; on
+> the record's own pair it reproduces every number above (‖mean‖ 0.5104 ->
+> 0.5106, turn 2.3°, PR 104.4 -> 106.7, tag r 0.986 with other null seeds).
+> Today: ‖mean‖ 0.5106 -> 0.5105, inside random 568-note samples of today
+> (0.5075-0.5143); PR 106.7 -> 114.9, August's value inside today's
+> n-matched spread (106.3-110.6), so still n-limited; tag r 0.941 on 71
+> shared tags, 13 gained, none lost; 0 of 1147 roads below background.
+> What did not hold: the axis turned 4.6°, against at most 2.5° from random
+> sampling and 3.2° with August's source mix held, and the record's own
+> 2.3° already exceeded its sampling null (1.8°). The turn is the new
+> notes: the 252 added since August lean 14.5° from the old ones (random
+> batches 6-9°), the record's 75 leaned 16.7° (random 10-14°); the old
+> notes as they stand today (8 re-embedded, 5 gone) sit 0.85° from August's
+> axis, the 8 re-embeddings alone 0.6°. Roads, chosen from August's notes
+> alone and read before and after: pooled, the mean gain 0.0141 sits at the
+> top edge of random growth (0.0096-0.0142), so the pooled clause passes by a
+> hair, but the populations disagree. 43% of 434 roads between August
+> nearest neighbors gained, against 30-41% from random growth; 34% of 500
+> random roads gained, against 36-51%. Growth paves the dense country more
+> than chance and the long crossings less. (Using today's own nearest-neighbor
+> roads instead reverses this into "growth missed the roads"; that set is
+> biased, since an old pair still nearest today is one no new note landed
+> beside.) Explore it:
+> `uv run --group figures marimo edit docs/assets/17-corpus-growth/notebook.py`.
+> Inputs in `~/.ytk/replications/17-corpus-growth/` (sha256):
+> `vectors-2026-12-09.npz` 4d0f51c9, `tags-2026-12-09.json` 874245e2,
+> `layout-2026-12-09.npz` 08f28b66 (one UMAP on today's vectors, August
+> placed into it), built with `scripts/replicate/17_corpus_growth.py
+> harvest` and `layout`.
+
 - **E1, plateau.** ‖mean‖ is flat in n from 256 onward (subsample curve, 20
   draws per size) and the axis direction moved 2.3 degrees. The offset is a
   property of the encoder and the content mix, not the sample. The
