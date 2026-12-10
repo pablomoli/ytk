@@ -71,6 +71,37 @@ centroids are essentially orthogonal.
 > The space was never crowded. There was one enormous shared offset sitting on
 > top of it, and everything else was measured through that.
 
+> **Later (2026-12-09): re-asked on today's data; the cone holds, unchanged
+> in shape.** The record's input survives (`../10-tag-coherence/vectors.npz`,
+> sha256 7017fecf) and the claim, written as a function, reproduces it to the
+> fourth decimal: ‖mean‖ 0.5104, centroids +0.699 → −0.057, participation
+> 104.4, top component 4.1%. Today's store, same join (tagged notes, stored
+> vectors, retrieval-only part vectors skipped), holds 803 notes, 470 of the
+> 493 with the identical vector: ‖mean‖ 0.5105 (14.5x isotropic, up from 11.3x
+> only because 1/√n shrank), median angle to the shared direction 59.2° (was
+> 59.1°), note pairs +0.260 → −0.001, centroids +0.676 → −0.045, participation
+> 114.9, top component 4.2%. Every clause holds on July 28, on section 17's
+> August 4 sibling and on December 9. Against 200 random 493-note subsets of
+> today's corpus, July sits inside the spread on every quantity. Today leaves
+> it on two: participation (115, the n-dependence section 17 measured), and
+> the stored centroid median (+0.676 against a subsample floor of +0.680),
+> where the tag set itself grows with n (84 tags against 60-68 in a subset);
+> that one moved past its null, by 0.02, toward the claim's 0.5 bar and far
+> from it. Cut by ingest date, ‖mean‖ mostly stays inside the band a same-size
+> random subset gives (6 of 39 cuts leave it, scattered, by at most 0.002), but
+> participation does not: from June 18 to July 17 it sits below the band at
+> 12 cuts in a row (34 against 38-41 at 58 notes). The early corpus spread over
+> fewer directions than a same-size slice of today's, so the cone's shape
+> depended on what was ingested first, not only on count; the lean itself
+> holds at every date. Ingest stamps are
+> a reconstruction (480 stamped by Jul 28 against the record's 493). Tag z
+> climbs with tag size, so today's larger z values are not more coherence.
+> Explore it: `uv run --group figures marimo edit docs/assets/12-embedding-geometry/notebook.py`.
+> Inputs in `~/.ytk/replications/12-embedding-geometry/` (sha256):
+> `vectors-2026-12-09.npz` db282572, `items-2026-12-09.json` 4bb90a27,
+> `nulls-2026-12-09.json` da4273ff. Built with
+> `scripts/replicate/12_embedding_geometry.py harvest` then `nulls`.
+
 This is the anisotropy that Ethayarajh and Mu & Viswanath describe in language
 model embeddings, showing up in a personal vault at full strength.
 
