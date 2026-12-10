@@ -1,0 +1,64 @@
+/* The gallery page of `marimo run docs/assets/`. pyproject's custom_css also loads
+   into every notebook, so each rule is scoped to the page holding marimo's logo. */
+@import url("https://fonts.googleapis.com/css2?family=Besley:ital,wght@0,400..700;1,400..700&display=swap");
+
+body:has(img[alt="marimo logo"]) {
+  background: #08080a;
+  color: #eceae7;
+  font-family: "Besley", Georgia, serif;
+}
+body:has(img[alt="marimo logo"]) #root { background: #08080a; }
+
+/* the logo gives way to the record's own heading */
+img[alt="marimo logo"] { display: none; }
+div.max-w-6xl:has(img[alt="marimo logo"])::before {
+  content: "The experiment record, re-asked";
+  order: -2;
+  display: block;
+  font-family: "Besley", Georgia, serif;
+  font-size: 2.4rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #eceae7;
+  margin: 1.5rem 0 0.25rem;
+}
+div.max-w-6xl:has(img[alt="marimo logo"])::after {
+  content: "Each section's claim rebuilt on today's data and judged against its own null. The card says what held.";
+  order: -1;
+  display: block;
+  font-size: 1.05rem;
+  font-style: italic;
+  color: #9a968f;
+  margin-bottom: 1.25rem;
+}
+
+/* cards: flat dark plates, gold on hover, serif type */
+body:has(img[alt="marimo logo"]) a.no-underline > div.rounded-xl {
+  background: #0f0f12;
+  border: 1px solid #1f1f25;
+  border-radius: 6px;
+  box-shadow: none;
+  transition: border-color 160ms, transform 160ms;
+}
+body:has(img[alt="marimo logo"]) a.no-underline:hover > div.rounded-xl {
+  background: #121216;
+  border-color: #f2b950;
+  transform: translateY(-2px);
+}
+body:has(img[alt="marimo logo"]) a.no-underline > div.rounded-xl > img {
+  border-bottom: 1px solid #1f1f25;
+}
+/* the folder name repeats the title */
+body:has(img[alt="marimo logo"]) a.no-underline div.text-sm.font-semibold { display: none; }
+body:has(img[alt="marimo logo"]) a.no-underline div.text-lg {
+  font-family: "Besley", Georgia, serif;
+  font-size: 1.3rem;
+  color: #eceae7;
+}
+body:has(img[alt="marimo logo"]) a.no-underline:hover div.text-lg { color: #f2b950; }
+body:has(img[alt="marimo logo"]) a.no-underline div.line-clamp-3 {
+  font-family: "Besley", Georgia, serif;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: #9a968f;
+}

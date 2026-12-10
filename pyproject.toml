@@ -185,3 +185,4 @@ filterwarnings = [
 
 [tool.marimo.display]
 theme = "dark"
+custom_css = ["docs/assets/gallery.css"]
