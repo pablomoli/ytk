@@ -171,6 +171,15 @@ def figure(w: float, ht: float, number: int, kicker: str, title: str, meta: str 
     return fig, inch(header)
 
 
+def vault_media(mo) -> str:
+    """Hub cover URL on whatever host the notebook page was opened from.
+    A notebook run as a script has no request, so it falls back to localhost."""
+    req = mo.app_meta().request
+    host = (req.url.get("hostname") if req else None) or "127.0.0.1"
+    host = f"[{host}]" if ":" in host else host
+    return f"http://{host}:6969/vault-media/"
+
+
 def panel_title(ax, text: str, width: int = 46) -> None:
     ax.set_title(textwrap.fill(text, width), color=TEXT, fontsize=PANEL_SIZE, pad=13)
 

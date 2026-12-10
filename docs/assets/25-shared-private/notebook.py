@@ -42,9 +42,9 @@ def _():
     sys.path.insert(0, str(REPO / "scripts"))
     sys.path.insert(0, str(REPO / "scripts" / "replicate"))
     e3r = importlib.import_module("25_shared_private")
-    from plot_assets import BG, CYAN, DIM, GOLD, MUTED, RED, TEXT, saturated_magma
+    from plot_assets import BG, CYAN, DIM, GOLD, MUTED, RED, TEXT, saturated_magma, vault_media
 
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.3, 0.45, 0.6, 0.75, 0.9, 0.98)]
     # 200 permutations x 25 dims x 3 widths are inlined as rows
     _ = alt.data_transformers.disable_max_rows()

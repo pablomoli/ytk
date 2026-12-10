@@ -39,7 +39,7 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, DIM, FRAME, GOLD, MUTED, PURPLE, TEXT, saturated_magma
+    from plot_assets import BG, DIM, FRAME, GOLD, MUTED, PURPLE, TEXT, saturated_magma, vault_media
 
     _spec = importlib.util.spec_from_file_location(
         "e12", REPO / "scripts" / "replicate" / "12_embedding_geometry.py"
@@ -47,7 +47,7 @@ def _():
     e12 = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(e12)
 
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.32, 0.5, 0.66, 0.82, 0.97)]
     # one hue per corpus across every chart; no blue in the house palette
     COLORS = {

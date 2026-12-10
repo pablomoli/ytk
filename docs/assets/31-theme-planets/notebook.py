@@ -40,7 +40,7 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, DIM, GOLD, MUTED, RED, TEXT, saturated_magma
+    from plot_assets import BG, DIM, GOLD, MUTED, RED, TEXT, saturated_magma, vault_media
 
     _spec = importlib.util.spec_from_file_location(
         "r31", REPO / "scripts" / "replicate" / "31_theme_planets.py"
@@ -48,7 +48,7 @@ def _():
     r31 = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(r31)
 
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.30, 0.46, 0.62, 0.78, 0.9, 0.98)]
     # globes and the clock inline every item row
     _ = alt.data_transformers.disable_max_rows()

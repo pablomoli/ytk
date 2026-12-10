@@ -39,7 +39,7 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma
+    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma, vault_media
 
     _spec = importlib.util.spec_from_file_location(
         "r22", REPO / "scripts" / "replicate" / "22_two_lenses.py"
@@ -47,7 +47,7 @@ def _():
     r22 = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(r22)
 
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.30, 0.45, 0.6, 0.75, 0.88, 0.98)]
     # 556 notes x three lenses, plus inline null draws
     _ = alt.data_transformers.disable_max_rows()

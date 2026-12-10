@@ -36,7 +36,9 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, DIM, FRAME, GOLD, MUTED, RED, TEXT
+    from plot_assets import BG, DIM, FRAME, GOLD, MUTED, RED, TEXT, vault_media
+
+    HUB = vault_media(mo)
 
     # the module name starts with a digit, so it cannot be imported by name
     _spec = importlib.util.spec_from_file_location(
@@ -108,6 +110,7 @@ def _():
         DIM,
         FRAME,
         GOLD,
+        HUB,
         MUTED,
         RAMP,
         RED,
@@ -235,9 +238,9 @@ The measured look is above chance and well under what the subject shares with wh
 
 
 @app.cell
-def _(NULLS, ROWS, THEN, TODAY_LAYOUTS, mo, r63):
+def _(HUB, NULLS, ROWS, THEN, TODAY_LAYOUTS, mo, r63):
     _SpriteField = r63.sprite_field_class()
-    field = _SpriteField(**r63.field_inputs(ROWS, THEN, NULLS, TODAY_LAYOUTS), height=820)
+    field = _SpriteField(**r63.field_inputs(ROWS, THEN, NULLS, TODAY_LAYOUTS), hub=HUB, height=820)
     get_view, set_view = mo.state(
         {"space": 0, "pinned": -1, "pin_space": -1, "pair": 3, "epoch": "then"}
     )

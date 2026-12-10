@@ -35,10 +35,10 @@ def _():
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
     import e32_galaxy as e32
-    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma
+    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma, vault_media
 
     REPL = Path.home() / ".ytk" / "replications" / "32-galaxy"
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     # the shuffled-identity nulls run 2000 draws per sky; inline them all
     _ = alt.data_transformers.disable_max_rows()
     return (

@@ -39,7 +39,7 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma
+    from plot_assets import BG, DIM, GOLD, MUTED, TEXT, saturated_magma, vault_media
 
     _spec = importlib.util.spec_from_file_location(
         "repl17", REPO / "scripts" / "replicate" / "17_corpus_growth.py"
@@ -47,7 +47,7 @@ def _():
     r17 = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(r17)
 
-    HUB = "http://127.0.0.1:6969/vault-media/"
+    HUB = vault_media(mo)
     MAPS = Path.home() / ".ytk" / "replications" / "32-galaxy"
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.3, 0.45, 0.6, 0.75, 0.9, 0.99)]
     # nulls run hundreds of draws per panel; inline them all
