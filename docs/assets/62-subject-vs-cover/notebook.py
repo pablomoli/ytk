@@ -114,12 +114,12 @@ def _(NOW, PLUS, THEN, e62, json, mo, np, pd):
             "input": name,
             "holds": holds_note or ("yes" if c["holds"] else "NO"),
             "saves": c["n"],
-            "shared": f"{c['overlap_mean']:.3f}",
-            "null (within source)": f"{nw.mean():.3f} ± {nw.std():.3f}",
-            "times chance": f"{c['ratio']:.1f}x",
+            "mean shared": f"{c['overlap_mean']:.3f}",
+            "chance": f"{nw.mean():.3f} ± {nw.std():.3f}",
+            "x chance": f"{c['ratio']:.1f}x",
             "disagree": f"{c['disagree']:.1%}",
             "share none": f"{c['overlap_zero_share']:.1%}",
-            "YouTube, creator dropped / chance": f"{c['youtube_overlap_no_same_creator']:.3f} / {c['youtube_chance']:.3f}",
+            "YouTube vs chance": f"{c['youtube_overlap_no_same_creator']:.3f} / {c['youtube_chance']:.3f}",
         }
 
     _rows = [
@@ -140,7 +140,25 @@ def _(NOW, PLUS, THEN, e62, json, mo, np, pd):
         [
             mo.md("## The verdict on each input"),
             mo.ui.table(
-                pd.DataFrame(_rows).fillna(""), selection=None, show_column_summaries=False
+                pd.DataFrame(_rows).fillna(""),
+                selection=None,
+                show_column_summaries=False,
+                show_data_types=False,
+                show_search=False,
+                show_download=False,
+                header_tooltip={
+                    "mean shared": "share of a save's 15 subject neighbors that are also cover neighbors, averaged",
+                    "chance": "the same mean with covers re-dealt within each source, 200 draws",
+                    "disagree": "share of subject neighbors that are not cover neighbors",
+                    "share none": "saves with no neighbor in common",
+                    "YouTube vs chance": "YouTube saves with same-creator neighbors dropped, against chance",
+                },
+            ),
+            mo.md(
+                "<span style='color:#9a968f'>mean shared: of a save's 15 nearest by subject, the share also "
+                "among its 15 nearest by cover. chance: the same with covers re-dealt within each source "
+                "(mean ± sd of 200 draws). YouTube vs chance: YouTube saves with same-creator neighbors "
+                "dropped, against chance. Hover a column title for more.</span>"
             ),
             mo.md(
                 f"<span style='color:#9a968f'>Per-save overlaps, today against the record: "
@@ -319,7 +337,9 @@ def _(BG, DIM, EDGES, EXTENT, FOCUS0, GOLD, MUTED, PTS, RAMP, ROSE, TEXT, alt):
         color=alt.Color(
             "rel:N",
             scale=_rel,
-            legend=alt.Legend(title="the clicked save's 15 + 15 neighbors", orient="top-right"),
+            legend=alt.Legend(
+                title="the clicked save's 15 + 15 neighbors", orient="top-right", titleLimit=400
+            ),
         ),
     )
     _nb = _e.mark_circle(size=140, filled=False, strokeWidth=2).encode(
@@ -335,13 +355,34 @@ def _(BG, DIM, EDGES, EXTENT, FOCUS0, GOLD, MUTED, PTS, RAMP, ROSE, TEXT, alt):
     TWO = (
         alt.layer(_spokes, _pts, _nb, _ring, _focus)
         .add_params(_t, _u)
-        .properties(width=1180, height=800, background=BG)
+        .properties(
+            width=1180,
+            height=800,
+            background=BG,
+            title=alt.TitleParams(
+                "Do saves about the same thing also have covers that look alike?",
+                subtitle=[
+                    "each mark is a save placed by subject; brighter = more of its 15 subject neighbors are also cover neighbors",
+                    "slide toward cover space and watch what stays together · click a save for its neighbors (cross marks it)",
+                ],
+                color=TEXT,
+                subtitleColor=MUTED,
+                font="serif",
+                subtitleFont="serif",
+                fontSize=15,
+                subtitleFontSize=13,
+                anchor="start",
+                offset=10,
+            ),
+        )
         .configure_view(stroke=DIM, fill="#000000")
         .configure_legend(
             labelColor=TEXT,
             titleColor=MUTED,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             fillColor=BG,
             padding=8,
         )
@@ -413,7 +454,7 @@ def _(FOCUS_DEFAULT, HUB, IDS, ITEMS, NOW, PTS, by_title, mo, two_chart):
         )
         return (
             f"<div title='{(it['title'] or '').replace(chr(39), '&#39;')}' style='width:{w}px;border:{ring};background:#000'>{img}"
-            f"<div style='font-size:10.5px;line-height:1.2;color:#9a968f;padding:3px 4px;height:2.5em;overflow:hidden'>{it['title'][:70]}</div></div>"
+            f"<div style='font-size:12px;line-height:1.25;color:#9a968f;padding:3px 4px;height:2.5em;overflow:hidden'>{it['title'][:70]}</div></div>"
         )
 
     def _row(js):
@@ -463,138 +504,246 @@ def _(
     pd,
 ):
     _g = json.loads(e62.GROWTH.read_text()) if e62.GROWTH.exists() else None
-    _rows = [
-        {"what": "covers re-dealt within each source", "v": v} for v in NOW["null_within_source"]
-    ]
-    _rows += [{"what": "covers re-dealt across everything", "v": v} for v in NOW["null_any"]]
-    if _g:
-        _rows += [
-            {"what": f"{N_PENDING} saves withheld at random", "v": v} for v in _g["overlap_mean"]
-        ]
-    _null = pd.DataFrame(_rows)
-    _obs = [
-        {"what": "Nov 22 · the record", "v": THEN["overlap_mean"]},
-        {"what": "Dec 9 · today's store", "v": NOW["overlap_mean"]},
-    ]
+    _obs_now = [("Nov 22 · the record", THEN), ("Dec 9 · today's store", NOW)]
     if PLUS is not None:
-        _obs.append({"what": "Dec 9 · plus new covers", "v": PLUS["overlap_mean"]})
-    _obs = pd.DataFrame(_obs)
-    _kinds = list(dict.fromkeys(_null.what)) + list(_obs.what)
-    _cols = ["#55555f", "#3a3a42", "#7a7a84"][: _null.what.nunique()] + [TEXT, GOLD, "#ff9e6d"][
-        : len(_obs)
+        _obs_now.append(("Dec 9 · plus new covers", PLUS))
+    _mark = {
+        "Nov 22 · the record": {"size": 360, "filled": False, "strokeWidth": 2, "color": TEXT},
+        "Dec 9 · today's store": {"size": 110, "filled": True, "color": GOLD},
+        "Dec 9 · plus new covers": {"size": 110, "filled": True, "color": "#ff9e6d"},
+    }
+
+    def _panel(nulls, obs, rows, x, title, subtitle, labels, edges, chance=None):
+        """One row per question: faint null ticks, white edge ticks, ring = record, dot = today."""
+        _y = alt.Y("row:N", sort=rows, title=None, axis=alt.Axis(labelLimit=320, labelFontSize=12))
+        _x = x
+        layers = []
+        if len(nulls):
+            layers.append(
+                alt.Chart(nulls)
+                .mark_tick(color=MUTED, opacity=0.12, thickness=1.5, size=26)
+                .encode(
+                    x=_x,
+                    y=_y,
+                    tooltip=["row", alt.Tooltip("v:Q", format=".3f", title="one draw")],
+                )
+            )
+        if len(edges):
+            layers.append(
+                alt.Chart(edges)
+                .mark_tick(color=TEXT, thickness=2, size=34)
+                .encode(
+                    x=_x,
+                    y=_y,
+                    tooltip=["row", "edge", alt.Tooltip("v:Q", format=".3f")],
+                )
+            )
+        if chance is not None:
+            _c = pd.DataFrame({"v": [chance], "t": [f"chance {chance:.3g}"]})
+            layers.append(
+                alt.Chart(_c)
+                .mark_rule(color=MUTED, strokeDash=[5, 4], strokeWidth=1.5)
+                .encode(x=_x)
+            )
+            layers.append(
+                alt.Chart(_c)
+                .mark_text(
+                    align="left",
+                    dx=5,
+                    dy=-6,
+                    baseline="bottom",
+                    font="serif",
+                    fontSize=12,
+                    color=MUTED,
+                )
+                .encode(x=_x, y=alt.value(0), text="t:N")
+            )
+        for _who, _kw in _mark.items():
+            _o = obs[obs.who == _who]
+            if len(_o):
+                layers.append(
+                    alt.Chart(_o)
+                    .mark_point(opacity=1, **_kw)
+                    .encode(
+                        x=_x,
+                        y=_y,
+                        tooltip=["row", "who", alt.Tooltip("v:Q", format=".3f")],
+                    )
+                )
+        layers.append(
+            alt.Chart(labels)
+            .mark_text(align="left", dx=16, font="serif", fontSize=13, color=TEXT)
+            .encode(x=_x, y=_y, text="label:N")
+        )
+        return alt.layer(*layers).properties(
+            width=900 if len(rows) > 2 else 400,
+            height=62 * len(rows),
+            title=alt.TitleParams(title, subtitle=subtitle),
+        )
+
+    # panel 1: the mean overlap against two chances and against a different sample
+    _r = [
+        "chance: covers re-dealt within each source",
+        "chance: covers re-dealt across all saves",
     ]
-    _sc = alt.Scale(domain=_kinds, range=_cols)
-    _dens = (
-        alt.Chart(_null)
-        .transform_density("v", groupby=["what"], as_=["v", "density"], extent=[0, 0.17], steps=400)
-        .mark_area(opacity=0.75, interpolate="monotone")
-        .encode(
-            x=alt.X(
-                "v:Q",
-                title="share of subject neighbors that are also cover neighbors",
-                scale=alt.Scale(domain=[0, 0.17]),
-            ),
-            y=alt.Y("density:Q", title=None, axis=None, stack=None),
-            color=alt.Color(
-                "what:N",
-                scale=_sc,
-                legend=alt.Legend(title=None, orient="top", columns=3, labelLimit=320),
-            ),
-        )
-    )
-    # the record is drawn dashed over today's line: identical values show as a gold line striped white
-    _ticks = (
-        alt.Chart(_obs.iloc[::-1])
-        .mark_rule(strokeWidth=2.6)
-        .encode(
-            x="v:Q",
-            color=alt.Color("what:N", scale=_sc, legend=None),
-            strokeDash=alt.StrokeDash(
-                "what:N",
-                scale=alt.Scale(
-                    domain=list(_obs.what), range=[[7, 5], [1, 0], [1, 0]][: len(_obs)]
-                ),
-                legend=None,
-            ),
-            tooltip=["what", alt.Tooltip("v:Q", format=".4f")],
-        )
-    )
-    _main = (_dens + _ticks).properties(
-        width=1000,
-        height=260,
-        title="The mean overlap, then (white dashes) and now (gold), inside what chance and a different sample give",
-    )
-
-    _yt = pd.DataFrame(
-        [
-            {"q": "chance", "v": NOW["youtube_chance"], "k": "chance"},
-            {"q": "YouTube, all neighbors", "v": NOW["youtube_overlap"], "k": "today"},
-            {
-                "q": "same creator dropped",
-                "v": NOW["youtube_overlap_no_same_creator"],
-                "k": "today",
-            },
-            {"q": "YouTube, all neighbors", "v": THEN["youtube_overlap"], "k": "record"},
-            {
-                "q": "same creator dropped",
-                "v": THEN["youtube_overlap_no_same_creator"],
-                "k": "record",
-            },
-        ]
-    )
-    _ys = alt.Scale(domain=["chance", "record", "today"], range=[DIM, MUTED, GOLD])
-    _ytc = (
-        alt.Chart(_yt)
-        .mark_bar(height=12)
-        .encode(
-            y=alt.Y(
-                "q:N", sort=["chance", "YouTube, all neighbors", "same creator dropped"], title=None
-            ),
-            yOffset=alt.YOffset("k:N", sort=["record", "today"]),
-            x=alt.X("v:Q", title="shared neighbors, YouTube saves only"),
-            color=alt.Color("k:N", scale=_ys, legend=alt.Legend(title=None, orient="bottom")),
-            tooltip=["q", "k", alt.Tooltip("v:Q", format=".3f")],
-        )
-    )
+    _nl = [{"row": _r[0], "v": v} for v in NOW["null_within_source"]]
+    _nl += [{"row": _r[1], "v": v} for v in NOW["null_any"]]
+    _ed = [
+        {"row": _r[0], "edge": "highest draw", "v": max(NOW["null_within_source"])},
+        {"row": _r[1], "edge": "highest draw", "v": max(NOW["null_any"])},
+    ]
     if _g:
-        _gy = pd.DataFrame({"v": _g["youtube_no_same_creator"], "q": "same creator dropped"})
-        _ytc = _ytc + alt.Chart(_gy).mark_tick(
-            color="#6a6a74", thickness=1, size=22, opacity=0.5
-        ).encode(
-            x="v:Q",
-            y=alt.Y("q:N", sort=["chance", "YouTube, all neighbors", "same creator dropped"]),
+        _r.append(f"a different sample: {N_PENDING} saves withheld at random")
+        _nl += [{"row": _r[2], "v": v} for v in _g["overlap_mean"]]
+        _ed += [
+            {"row": _r[2], "edge": "lowest draw", "v": min(_g["overlap_mean"])},
+            {"row": _r[2], "edge": "highest draw", "v": max(_g["overlap_mean"])},
+        ]
+    _ob = pd.DataFrame(
+        [{"row": r, "who": w, "v": c["overlap_mean"]} for r in _r for w, c in _obs_now]
+    )
+    _m = NOW["overlap_mean"]
+    _lb = [
+        {"row": _r[0], "v": _m, "label": f"{_m:.3f} · {NOW['ratio']:.1f}x chance"},
+        {
+            "row": _r[1],
+            "v": _m,
+            "label": f"{_m:.3f} · {_m / pd.Series(NOW['null_any']).mean():.1f}x",
+        },
+    ]
+    if _g:
+        _inside = min(_g["overlap_mean"]) <= _m <= max(_g["overlap_mean"])
+        _lb.append(
+            {
+                "row": _r[2],
+                "v": max(_g["overlap_mean"]),
+                "label": "inside the band" if _inside else "outside the band",
+            }
         )
-    _ytc = _ytc.properties(width=420, height=200, title="Not one channel's thumbnail template")
-
-    _src = pd.DataFrame(
+    _main = _panel(
+        pd.DataFrame(_nl),
+        _ob,
+        _r,
+        alt.X(
+            "v:Q",
+            title="mean share of a save's 15 subject neighbors that are also cover neighbors",
+            scale=alt.Scale(domain=[0, 0.17]),
+        ),
+        "Do subject and cover agree more than chance, and would a different sample move it?",
         [
-            {"q": "chance", "v": NOW["same_source_chance"], "k": "chance"},
-            {"q": "subject neighbors", "v": NOW["subject_neighbors_same_source"], "k": "today"},
-            {"q": "cover neighbors", "v": NOW["cover_neighbors_same_source"], "k": "today"},
-            {"q": "subject neighbors", "v": THEN["subject_neighbors_same_source"], "k": "record"},
-            {"q": "cover neighbors", "v": THEN["cover_neighbors_same_source"], "k": "record"},
+            f"grey ticks: {len(NOW['null_within_source'])} re-deals each (a band) · white ticks: the highest draw, "
+            "or the two edges of the withheld band",
+            "white ring: the Nov 22 record · gold dot: today (a dot inside the ring means unchanged)",
+        ],
+        pd.DataFrame(_lb),
+        pd.DataFrame(_ed),
+    )
+
+    # panel 2: YouTube, with and without same-creator neighbors
+    _yr = ["all YouTube neighbors", "same-creator neighbors dropped"]
+    _ynl = pd.DataFrame(
+        [{"row": _yr[1], "v": v} for v in _g["youtube_no_same_creator"]] if _g else [],
+        columns=["row", "v"],
+    )
+    _yed = (
+        pd.DataFrame(
+            [
+                {
+                    "row": _yr[1],
+                    "edge": "lowest withheld draw",
+                    "v": min(_g["youtube_no_same_creator"]),
+                },
+                {
+                    "row": _yr[1],
+                    "edge": "highest withheld draw",
+                    "v": max(_g["youtube_no_same_creator"]),
+                },
+            ]
+        )
+        if _g
+        else pd.DataFrame(columns=["row", "edge", "v"])
+    )
+    _ych = NOW["youtube_chance"]
+    _yob = pd.DataFrame(
+        [{"row": _yr[0], "who": w, "v": c["youtube_overlap"]} for w, c in _obs_now]
+        + [
+            {"row": _yr[1], "who": w, "v": c["youtube_overlap_no_same_creator"]}
+            for w, c in _obs_now
         ]
     )
-    _srcc = (
-        alt.Chart(_src)
-        .mark_bar(height=12)
-        .encode(
-            y=alt.Y("q:N", sort=["chance", "subject neighbors", "cover neighbors"], title=None),
-            yOffset=alt.YOffset("k:N", sort=["record", "today"]),
-            x=alt.X(
-                "v:Q",
-                title="neighbors from the save's own source",
-                axis=alt.Axis(format="%"),
-                scale=alt.Scale(domain=[0, 1]),
-            ),
-            color=alt.Color("k:N", scale=_ys, legend=None),
-            tooltip=["q", "k", alt.Tooltip("v:Q", format=".2f")],
-        )
-        .properties(
-            width=420,
-            height=200,
-            title="The cover space sorts by medium (not a finding about taste)",
-        )
+    _ylb = pd.DataFrame(
+        [
+            {
+                "row": _yr[0],
+                "v": NOW["youtube_overlap"],
+                "label": f"{NOW['youtube_overlap']:.3f} · {NOW['youtube_overlap'] / _ych:.1f}x",
+            },
+            {
+                "row": _yr[1],
+                "v": max(NOW["youtube_overlap_no_same_creator"], _yed.v.max() if len(_yed) else 0),
+                "label": f"{NOW['youtube_overlap_no_same_creator']:.3f} · "
+                f"{NOW['youtube_overlap_no_same_creator'] / _ych:.1f}x",
+            },
+        ]
+    )
+    _ytc = _panel(
+        _ynl,
+        _yob,
+        _yr,
+        alt.X(
+            "v:Q",
+            title="mean share of neighbors shared, YouTube saves only",
+            scale=alt.Scale(domain=[0, 0.24]),
+            axis=alt.Axis(values=[0, 0.05, 0.1, 0.15, 0.2]),
+        ),
+        "Is the YouTube agreement one channel reusing a thumbnail template?",
+        [
+            "dashed line: chance · ring: Nov 22 record · gold dot: today",
+            "No if the dot stays far right of chance once same-creator neighbors are dropped",
+        ],
+        _ylb,
+        _yed,
+        chance=_ych,
+    )
+
+    # panel 3: how much of each space's neighborhood comes from the save's own source
+    _sr = ["subject neighbors", "cover neighbors"]
+    _sob = pd.DataFrame(
+        [{"row": _sr[0], "who": w, "v": c["subject_neighbors_same_source"]} for w, c in _obs_now]
+        + [{"row": _sr[1], "who": w, "v": c["cover_neighbors_same_source"]} for w, c in _obs_now]
+    )
+    _slb = pd.DataFrame(
+        [
+            {
+                "row": _sr[0],
+                "v": NOW["subject_neighbors_same_source"],
+                "label": f"{NOW['subject_neighbors_same_source']:.0%}",
+            },
+            {
+                "row": _sr[1],
+                "v": NOW["cover_neighbors_same_source"],
+                "label": f"{NOW['cover_neighbors_same_source']:.0%}",
+            },
+        ]
+    )
+    _srcc = _panel(
+        pd.DataFrame(columns=["row", "v"]),
+        _sob,
+        _sr,
+        alt.X(
+            "v:Q",
+            title="share of a save's 15 neighbors from its own source (YouTube, Instagram...)",
+            axis=alt.Axis(format="%", values=[0, 0.25, 0.5, 0.75, 1]),
+            scale=alt.Scale(domain=[0, 1]),
+        ),
+        "Does the cover space mostly group saves by medium?",
+        [
+            "dashed line: chance · ring: Nov 22 record · gold dot: today",
+            "covers lean on their own source more than subjects do: a fact about media, not taste",
+        ],
+        _slb,
+        pd.DataFrame(columns=["row", "edge", "v"]),
+        chance=NOW["same_source_chance"],
     )
     _note = (
         f"Withholding {N_PENDING} saves at random ({len(_g['overlap_mean'])} draws) moves the mean between "
@@ -607,9 +756,8 @@ def _(
         [
             mo.md("## Against chance, and against a different sample"),
             mo.md(f"<span style='color:#9a968f'>{_note}</span>"),
-            alt.vconcat(_main, alt.hconcat(_ytc, _srcc).resolve_scale(color="independent"))
-            .resolve_scale(color="independent")
-            .properties(background=BG)
+            alt.vconcat(_main, alt.hconcat(_ytc, _srcc, spacing=60), spacing=40)
+            .properties(background=BG, padding=16)
             .configure_axis(
                 labelColor=MUTED,
                 titleColor=MUTED,
@@ -617,10 +765,19 @@ def _(
                 domainColor=DIM,
                 labelFont="serif",
                 titleFont="serif",
-                labelLimit=260,
+                labelFontSize=12,
+                titleFontSize=12,
             )
-            .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-            .configure_legend(labelColor=TEXT, titleColor=MUTED, labelFont="serif")
+            .configure_title(
+                color=TEXT,
+                font="serif",
+                fontSize=15,
+                anchor="start",
+                subtitleColor=MUTED,
+                subtitleFont="serif",
+                subtitleFontSize=13,
+                offset=10,
+            )
             .configure_view(stroke=None),
         ]
     )
@@ -665,22 +822,34 @@ def _(BG, DIM, GOLD, ITEMS, MUTED, NOW, TEXT, alt, mo, np, pd):
             xOffset=alt.XOffset(
                 "what:N", sort=["covers re-dealt within source (one draw)", "your saves"]
             ),
-            y=alt.Y("saves:Q", scale=alt.Scale(type="symlog"), title="saves (symlog)"),
+            y=alt.Y(
+                "saves:Q",
+                scale=alt.Scale(type="symlog"),
+                title="number of saves (log-like scale)",
+                axis=alt.Axis(values=[0, 1, 3, 10, 30, 100, 300]),
+            ),
             color=alt.Color(
                 "what:N",
                 scale=alt.Scale(
                     domain=["covers re-dealt within source (one draw)", "your saves"],
-                    range=[DIM, GOLD],
+                    range=["#6a6a74", GOLD],
                 ),
                 legend=alt.Legend(title=None, orient="top-right", labelLimit=320),
             ),
             tooltip=["what", "shared", "saves"],
         )
         .properties(
-            width=760,
-            height=260,
+            width=860,
+            height=300,
             background=BG,
-            title="Per save: most share a few neighbors, a handful share most",
+            padding=16,
+            title=alt.TitleParams(
+                "How many neighbors does each save share between subject and cover?",
+                subtitle=[
+                    f"gold: your {_n} saves · grey: the same saves with covers re-dealt within each source, one draw",
+                    f"chance shares at most {_null.max()} of 15; most real saves share a few, a handful share most",
+                ],
+            ),
         )
         .configure_axis(
             labelColor=MUTED,
@@ -689,10 +858,21 @@ def _(BG, DIM, GOLD, ITEMS, MUTED, NOW, TEXT, alt, mo, np, pd):
             domainColor=DIM,
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             labelAngle=0,
         )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-        .configure_legend(labelColor=TEXT, labelFont="serif")
+        .configure_title(
+            color=TEXT,
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+            subtitleFontSize=13,
+            offset=10,
+        )
+        .configure_legend(labelColor=TEXT, labelFont="serif", labelFontSize=12)
         .configure_view(stroke=None)
     )
     mo.vstack([mo.md("## Save by save"), _ch])
@@ -708,8 +888,8 @@ def _(HUB, ITEMS, NOW, mo, np):
         it = ITEMS[j]
         img = f"<img src='{HUB + it['thumb']}' loading='lazy' style='width:150px;height:94px;object-fit:cover;display:block'>"
         return (
-            f"<div style='width:150px;background:#000;border:1px solid #2e2e36'>{img}"
-            f"<div style='font-size:10.5px;color:#9a968f;padding:3px 4px;height:2.5em;overflow:hidden'>"
+            f"<div title='{(it['title'] or '').replace(chr(39), '&#39;')}' style='width:150px;background:#000;border:1px solid #2e2e36'>{img}"
+            f"<div style='font-size:12px;line-height:1.25;color:#9a968f;padding:3px 4px;height:2.5em;overflow:hidden'>"
             f"<span style='color:#f2b950'>{round(15 * _ov[j])}/15</span> {it['title'][:60]}</div></div>"
         )
 
@@ -752,10 +932,10 @@ def _(BG, DIM, GOLD, LAYOUTS, MUTED, ROSE, TEXT, alt, e62, json, mo, norm, np, o
 
         _rec = json.loads((e62.SECTION / "results.json").read_text())
         WHAT = {
-            "seed": "today, one seed against another (the layout null)",
-            "record-other": "Nov 22 layout against today's six other seeds",
-            "seed7-other": "today's seed-7 refit against today's six other seeds",
-            "record": "Nov 22 layout against today's refit, same seed 7",
+            "seed": "any two of today's seeds (the null)",
+            "record-other": "Nov 22 map vs six other seeds",
+            "seed7-other": "today's seed 7 vs six other seeds",
+            "record": "Nov 22 map vs today's seed 7",
         }
         _rows = []
         for _space in ("subject", "cover"):
@@ -787,40 +967,69 @@ def _(BG, DIM, GOLD, LAYOUTS, MUTED, ROSE, TEXT, alt, e62, json, mo, norm, np, o
                     }
                 )
         _df = pd.DataFrame(_rows)
-        _sc = alt.Scale(
-            domain=[WHAT["seed"], WHAT["record-other"], WHAT["seed7-other"], WHAT["record"]],
-            range=[DIM, TEXT, ROSE, GOLD],
-        )
+        _order = [WHAT["seed"], WHAT["record-other"], WHAT["seed7-other"], WHAT["record"]]
+        _sc = alt.Scale(domain=_order, range=[MUTED, TEXT, ROSE, GOLD])
 
-        def _strip(metric, title):
-            return (
-                alt.Chart(_df[_df.metric == metric])
-                .mark_tick(thickness=3, size=22, opacity=0.95)
-                .encode(
-                    x=alt.X("v:Q", title=title, scale=alt.Scale(zero=False)),
-                    y=alt.Y("space:N", title=None),
-                    yOffset=alt.YOffset("what:N", sort=list(WHAT.values())),
-                    color=alt.Color(
-                        "what:N",
-                        scale=_sc,
-                        legend=alt.Legend(title=None, orient="top", columns=2, labelLimit=420),
-                    ),
-                    tooltip=["space", "what", alt.Tooltip("v:Q", format=".3f")],
-                )
-                .properties(width=560, height=220)
+        def _strip(metric, space, title, left):
+            _d = _df[(_df.metric == metric) & (_df.space == space)]
+            _y = alt.Y(
+                "what:N",
+                sort=_order,
+                title=None,
+                axis=alt.Axis(labels=left, ticks=left, labelLimit=320, labelFontSize=12),
+            )
+            _x = alt.X(
+                "v:Q",
+                title=title,
+                scale=alt.Scale(
+                    domain=[0.5, 0.72] if metric == "map neighbors kept" else [0, 0.42]
+                ),
+            )
+            _tip = ["space", "what", alt.Tooltip("v:Q", format=".3f")]
+            _null = (
+                alt.Chart(_d[_d.what == WHAT["seed"]])
+                .mark_tick(thickness=2, size=24, opacity=0.45)
+                .encode(x=_x, y=_y, color=alt.Color("what:N", scale=_sc, legend=None), tooltip=_tip)
+            )
+            _rest = (
+                alt.Chart(_d[_d.what != WHAT["seed"]])
+                .mark_tick(thickness=3, size=24, opacity=1)
+                .encode(x=_x, y=_y, color=alt.Color("what:N", scale=_sc, legend=None), tooltip=_tip)
+            )
+            return (_null + _rest).properties(
+                width=520, height=150, title=alt.TitleParams(space, fontSize=13, subtitle=[])
             )
 
+        _kt = "share of a save's 15 map neighbors kept (local shape)"
+        _dt = "median displacement after the best rotation (map radius = 1)"
         _ch = (
-            alt.hconcat(
-                _strip(
-                    "map neighbors kept", "share of a save's 15 map neighbors kept (local shape)"
+            alt.vconcat(
+                alt.hconcat(
+                    _strip("map neighbors kept", "subject map", _kt, True),
+                    _strip("median displacement (map radius = 1)", "subject map", _dt, False),
+                    spacing=30,
                 ),
-                _strip(
-                    "median displacement (map radius = 1)",
-                    "median displacement after the best rotation (global placement)",
+                alt.hconcat(
+                    _strip("map neighbors kept", "cover map", _kt, True),
+                    _strip("median displacement (map radius = 1)", "cover map", _dt, False),
+                    spacing=30,
+                ),
+                spacing=26,
+            )
+            .properties(
+                background=BG,
+                padding=16,
+                title=alt.TitleParams(
+                    "Does today's refit redraw the November map?",
+                    subtitle=[
+                        "each tick compares two drawings of the same vectors; left: neighbors kept (higher = same), "
+                        "right: how far saves move (lower = same)",
+                        "faint grey ticks: any two of today's seeds, the spread a new seed alone gives · "
+                        "gold: the record against its own seed redrawn today",
+                    ],
+                    fontSize=15,
                 ),
             )
-            .properties(background=BG)
             .configure_axis(
                 labelColor=MUTED,
                 titleColor=MUTED,
@@ -828,8 +1037,18 @@ def _(BG, DIM, GOLD, LAYOUTS, MUTED, ROSE, TEXT, alt, e62, json, mo, norm, np, o
                 domainColor=DIM,
                 labelFont="serif",
                 titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=12,
             )
-            .configure_legend(labelColor=TEXT, labelFont="serif")
+            .configure_title(
+                color=TEXT,
+                font="serif",
+                anchor="start",
+                subtitleColor=MUTED,
+                subtitleFont="serif",
+                subtitleFontSize=13,
+                offset=10,
+            )
             .configure_view(stroke=None)
         )
         _r = _df[_df.what == WHAT["record"]].set_index(["space", "metric"]).v
