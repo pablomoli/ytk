@@ -139,14 +139,26 @@ def house(chart, background):
             tickColor="#3a3a42",
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             labelLimit=280,
         )
-        .configure_title(color="#eceae7", font="serif", fontSize=14, anchor="start")
+        .configure_title(
+            color="#eceae7",
+            font="serif",
+            fontSize=15,
+            anchor="start",
+            subtitleColor="#9a968f",
+            subtitleFont="serif",
+            subtitleFontSize=12,
+        )
         .configure_legend(
             labelColor="#eceae7",
             titleColor="#9a968f",
             labelFont="serif",
             titleFont="serif",
+            labelFontSize=12,
+            titleFontSize=12,
             labelLimit=320,
         )
         .configure_header(labelColor="#eceae7", labelFont="serif", titleColor="#9a968f")
@@ -238,57 +250,60 @@ def _(ARMS, NAMES, mo, np):
 
 
 @app.cell
-def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RECORD, RED, TEXT, alt, mo, pd):
-    _KINDS = [
-        "refit seed × superplanet seed (64 pairs)",
-        "a random set of the same size",
-        "this sky, seed 42",
-        "the record, Aug 10",
-    ]
-    _color = alt.Scale(domain=_KINDS, range=[DIM, DIM, GOLD, TEXT])
-    _shape = alt.Scale(domain=_KINDS, range=["M0,-1.4L0,1.4", "circle", "circle", "diamond"])
+def _(ARMS, BG, GOLD, MUTED, NAMES, RECORD, RED, TEXT, alt, mo, pd):
+    _x = alt.X(
+        "delta:Q",
+        title="trust gain, refit minus slice (trustworthiness)",
+        scale=alt.Scale(domain=[-0.1, 0.16]),
+    )
 
-    def _panel(title, obs, nulls, order):
+    def _panel(title, obs, reseed, rand, order, mark_color, shape):
         y = alt.Y("planet:N", sort=order, title=None)
-        x = alt.X(
-            "delta:Q",
-            title="trust gain, refit minus slice",
-            scale=alt.Scale(domain=[-0.1, 0.16], clamp=True),
-        )
-        enc = {
-            "color": alt.Color(
-                "kind:N", scale=_color, legend=alt.Legend(title=None, orient="bottom")
-            ),
-            "shape": alt.Shape(
-                "kind:N", scale=_shape, legend=alt.Legend(title=None, orient="bottom")
-            ),
-        }
         layers = [
             alt.Chart(pd.DataFrame({"delta": [0.0]}))
             .mark_rule(stroke=RED, strokeDash=[4, 3], strokeWidth=1.5)
             .encode(x="delta:Q")
         ]
-        if len(nulls):
+        if len(reseed):
+            # 64 faint ticks per row pile into the reseed band
             layers += [
-                alt.Chart(nulls[nulls.kind == _KINDS[0]])
-                .mark_point(size=160, strokeWidth=1.6, opacity=0.9, filled=False)
-                .encode(x=x, y=y, **enc),
-                alt.Chart(nulls[nulls.kind == _KINDS[1]])
-                .transform_calculate(j="(random() - 0.5) * 14")
-                .mark_point(size=34, strokeWidth=1.1, filled=False, opacity=1)
-                .encode(x=x, y=y, yOffset=alt.YOffset("j:Q", scale=None), **enc),
+                alt.Chart(reseed)
+                .mark_tick(color=MUTED, opacity=0.22, thickness=1.5, size=22)
+                .encode(
+                    x=_x,
+                    y=y,
+                    tooltip=[
+                        "planet:N",
+                        alt.Tooltip("delta:Q", format="+.4f", title="reseed gain"),
+                    ],
+                ),
+                alt.Chart(rand)
+                .transform_calculate(j="15 + random() * 7")
+                .mark_point(size=40, strokeWidth=1.2, filled=False, color=MUTED, opacity=0.85)
+                .encode(
+                    x=_x,
+                    y=y,
+                    yOffset=alt.YOffset("j:Q", scale=None),
+                    tooltip=[
+                        "planet:N",
+                        alt.Tooltip("delta:Q", format="+.4f", title="random-set gain"),
+                    ],
+                ),
             ]
-        layers.append(
+        layers += [
             alt.Chart(obs)
-            .mark_point(size=150, filled=True, opacity=1, stroke=BG, strokeWidth=0.8)
+            .mark_point(size=150, filled=True, opacity=1, color=mark_color, shape=shape, stroke=BG)
             .encode(
-                x=x,
+                x=_x,
                 y=y,
-                tooltip=["planet:N", "n:Q", alt.Tooltip("delta:Q", format="+.4f")],
-                **enc,
-            )
-        )
-        return alt.layer(*layers).properties(width=420, height=210, title=title)
+                tooltip=["planet:N", "n:Q", alt.Tooltip("delta:Q", format="+.4f", title="gain")],
+            ),
+            alt.Chart(obs)
+            .transform_calculate(label="format(datum.delta, '+.3f')")
+            .mark_text(dy=-14, font="serif", fontSize=12, color=TEXT)
+            .encode(x=_x, y=y, text="label:N"),
+        ]
+        return alt.layer(*layers).properties(width=420, height=260, title=title)
 
     _rec = pd.DataFrame(
         [
@@ -296,44 +311,66 @@ def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RECORD, RED, TEXT, alt, mo, pd):
                 "planet": p["label"],
                 "n": p["n"],
                 "delta": p["refit"]["trust"] - p["slice"]["trust"],
-                "kind": _KINDS[3],
             }
             for p in RECORD
         ]
     )
-    _panels = [_panel("Aug 10 · the record", _rec, pd.DataFrame(), _rec.planet.tolist())]
+    _panels = [
+        _panel(
+            "Aug 10 · the record (no seeds kept)",
+            _rec,
+            pd.DataFrame(),
+            pd.DataFrame(),
+            _rec.planet.tolist(),
+            TEXT,
+            "diamond",
+        )
+    ]
     for _k, _a in ARMS.items():
-        _obs, _nul = [], []
+        _obs, _res, _rnd = [], [], []
         for _p in _a["planets"]:
-            _obs.append(
-                {"planet": _p["label"], "n": _p["n"], "delta": _p["delta"], "kind": _KINDS[2]}
-            )
-            _nul += [
-                {"planet": _p["label"], "delta": r["trust"] - s["trust"], "kind": _KINDS[0]}
+            _obs.append({"planet": _p["label"], "n": _p["n"], "delta": _p["delta"]})
+            _res += [
+                {"planet": _p["label"], "delta": r["trust"] - s["trust"]}
                 for r in _p["null_refit"]
                 for s in _p["null_slice"]
             ]
-            _nul += [
-                {"planet": _p["label"], "delta": r["delta"], "kind": _KINDS[1]}
-                for r in _p["null_random"]
-            ]
+            _rnd += [{"planet": _p["label"], "delta": r["delta"]} for r in _p["null_random"]]
         _order = [p["label"] for p in _a["planets"]]
-        _panels.append(_panel(NAMES[_k], pd.DataFrame(_obs), pd.DataFrame(_nul), _order))
+        _panels.append(
+            _panel(
+                NAMES[_k],
+                pd.DataFrame(_obs),
+                pd.DataFrame(_res),
+                pd.DataFrame(_rnd),
+                _order,
+                GOLD,
+                "circle",
+            )
+        )
 
     mo.vstack(
         [
             mo.md(
                 "## Is the gain bigger than a reseed, and is it about themes at all?\n"
-                "Each row is a planet. Grey bars: the gain under every pairing of 8 refit seeds with 8 "
+                "Each row is a planet. Grey band: the gain under every pairing of 8 refit seeds with 8 "
                 "reseeded superplanets, so where the gain sits when only the dice change. Grey rings: the "
-                "same refit-versus-slice contest run on a random set of items of the same size, no theme at all. "
-                f"<span style='color:{MUTED}'>The dashed red line is no gain.</span>"
+                "same refit-versus-slice contest run on a random set of items of the same size, no theme at all."
             ),
             house(
                 alt.vconcat(
                     alt.hconcat(*_panels[:2], spacing=40),
                     alt.hconcat(*_panels[2:], spacing=40),
                     spacing=30,
+                    title=alt.TitleParams(
+                        "Does fitting a theme alone keep neighbors better than its corner of the big map?",
+                        subtitle=[
+                            "dot: this sky's gain (seed 42), value above it, rings below the band · white diamond: the record's gain"
+                            " · right of the red dashed line = refit wins",
+                            "grey band: 64 reseeds of the same theme · grey rings: 8 random item sets"
+                            " of the same size, no theme",
+                        ],
+                    ),
                 ).resolve_scale(y="independent"),
                 BG,
             ),
@@ -615,6 +652,14 @@ def _(
         ),
         land=LAND,
         width=_w,
+        title=alt.TitleParams(
+            "How many of each item's true neighbors does the globe keep?",
+            subtitle=[
+                "dot color: of its 10 nearest notes by meaning, the share also nearest on the globe",
+                "faint grey caps: each item's coast radius, so piled caps are land"
+                " · slider at 0 is the slice, at 1 the refit",
+            ],
+        ),
         extra_calc={"kept": "(1 - survey) * datum.kept_slice + survey * datum.kept_refit"},
     )
     mo.vstack(
@@ -728,7 +773,6 @@ def _(ARMS, HUB, PLANET, POINTS, SEEDPOS, align, np, pd, sky_pick, then_pick):
 @app.cell
 def _(
     BG,
-    DIM,
     DRIFT,
     GOLD,
     MATCH,
@@ -743,6 +787,7 @@ def _(
     np,
     pd,
     sky_pick,
+    TEXT,
     then_pick,
 ):
     _g = globe(
@@ -756,31 +801,61 @@ def _(
         ),
         width=560,
         states=True,
+        title=alt.TitleParams(
+            "Where did this planet's items go between the two skies?",
+            subtitle=[
+                "dot color: degrees an item moved since then · white ring alone: item new since then",
+                "grey ring: item gone since then, fading out as the slider reaches now (1)",
+            ],
+        ),
     )
     _moved = DRIFT.moved.dropna()
-    _obs = pd.DataFrame({"deg": _moved, "kind": "then → now (same items)"})
-    _nul = pd.DataFrame({"deg": SEED_DRIFT, "kind": "now, refit under another seed"})
-    _kinds = alt.Scale(
-        domain=["now, refit under another seed", "then → now (same items)"], range=[DIM, GOLD]
+    _rows = ["a reseed of the same data", "then → now, same items"]
+    _items = DRIFT.dropna(subset=["moved"]).assign(row=_rows[1])[["row", "moved", "title"]]
+    _nul = pd.DataFrame({"row": _rows[0], "moved": SEED_DRIFT})
+    _meds = pd.DataFrame(
+        [
+            {"row": r, "moved": float(np.median(v)), "label": f"median {np.median(v):.0f}°"}
+            for r, v in ((_rows[0], SEED_DRIFT), (_rows[1], _moved))
+            if len(v)
+        ]
     )
-    _x = alt.X("deg:Q", title="how far an item moved (deg)", scale=alt.Scale(domain=[0, 120]))
-    _c = alt.Color("kind:N", scale=_kinds, legend=alt.Legend(title=None, orient="top-right"))
-    _null_area = (
+    _x = alt.X("moved:Q", title="how far an item moved (degrees)", scale=alt.Scale(domain=[0, 120]))
+    _y = alt.Y("row:N", sort=_rows, title=None, axis=alt.Axis(labelLimit=220))
+    _dens = alt.layer(
         alt.Chart(_nul)
-        .transform_density("deg", groupby=["kind"], as_=["deg", "density"], extent=[0, 120])
-        .mark_area(opacity=0.95, interpolate="monotone")
-        .encode(x=_x, y=alt.Y("density:Q", title=None, axis=None, stack=None), color=_c)
-    )
-    _obs_line = (
-        alt.Chart(_obs)
-        .transform_density("deg", groupby=["kind"], as_=["deg", "density"], extent=[0, 120])
-        .mark_line(strokeWidth=2.6, interpolate="monotone")
-        .encode(x=_x, y=alt.Y("density:Q", stack=None), color=_c)
-    )
-    _dens = (_null_area + _obs_line).properties(
+        .mark_tick(color=MUTED, opacity=0.12, thickness=1.5, size=34)
+        .encode(x=_x, y=_y),
+        alt.Chart(_items)
+        .mark_tick(color=GOLD, opacity=0.55, thickness=1.5, size=34)
+        .encode(
+            x=_x,
+            y=_y,
+            tooltip=["title:N", alt.Tooltip("moved:Q", format=".1f", title="moved (deg)")],
+        ),
+        alt.Chart(_meds)
+        .mark_circle(size=170, opacity=1, stroke=BG, strokeWidth=1)
+        .encode(
+            x=_x,
+            y=_y,
+            color=alt.Color(
+                "row:N", scale=alt.Scale(domain=_rows, range=[TEXT, GOLD]), legend=None
+            ),
+            tooltip=["row:N", alt.Tooltip("moved:Q", format=".1f", title="median (deg)")],
+        ),
+        alt.Chart(_meds)
+        .mark_text(dy=-24, font="serif", fontSize=13, color=TEXT)
+        .encode(x=_x, y=_y, text="label:N"),
+    ).properties(
         width=440,
-        height=280,
-        title="Drift then to now (gold), inside the drift a reseed alone makes (grey)",
+        height=200,
+        title=alt.TitleParams(
+            "Did the planet move more than a reseed alone moves it?",
+            subtitle=[
+                "each tick: one item · grey row: the same planet refit under other seeds",
+                "gold row: then to now · dot: the row's median, labeled",
+            ],
+        ),
     )
     _medn = float(np.median(SEED_DRIFT)) if SEED_DRIFT else float("nan")
     mo.vstack(
@@ -824,6 +899,7 @@ def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RAMP, RECORD, TEXT, alt, mo, pd):
         _pts.append(
             {
                 "sky": _skies[0],
+                "top": 1,
                 "planet": _p["label"],
                 "slice": _p["slice"]["land_frac"],
                 "refit": _p["refit"]["land_frac"],
@@ -834,6 +910,7 @@ def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RAMP, RECORD, TEXT, alt, mo, pd):
             _pts.append(
                 {
                     "sky": NAMES[_k],
+                    "top": 0,
                     "planet": _p["label"],
                     "slice": _p["slice"]["land_frac"],
                     "refit": _p["refit"]["land_frac"],
@@ -858,23 +935,32 @@ def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RAMP, RECORD, TEXT, alt, mo, pd):
         .encode(x=alt.X("v:Q", scale=_ax), y=alt.Y("v:Q", scale=_ax))
     )
     _boxes = (
-        alt.Chart(pd.DataFrame(_rng).assign(kind="seed spread: 8 superplanets × 8 refits"))
-        .mark_rect(opacity=0.45, stroke=DIM)
+        alt.Chart(pd.DataFrame(_rng))
+        .mark_rect(fillOpacity=0.14, strokeOpacity=0.7, strokeWidth=1)
         .encode(
             fill=alt.Fill(
-                "kind:N",
-                scale=alt.Scale(range=[DIM]),
-                legend=alt.Legend(title=None, orient="bottom-right", symbolOpacity=0.8),
+                "sky:N",
+                scale=_sc,
+                legend=alt.Legend(title=None, orient="bottom-right", symbolOpacity=1),
             ),
-            x=alt.X("x0:Q", scale=_ax, title="land fraction, slice"),
+            stroke=alt.Stroke("sky:N", scale=_sc, legend=None),
+            x=alt.X("x0:Q", scale=_ax, title="land fraction, slice", axis=alt.Axis(format="%")),
             x2="x1:Q",
-            y=alt.Y("y0:Q", scale=_ax, title="land fraction, refit"),
+            y=alt.Y("y0:Q", scale=_ax, title="land fraction, refit", axis=alt.Axis(format="%")),
             y2="y1:Q",
+            tooltip=[
+                "sky",
+                "planet",
+                alt.Tooltip("x0:Q", format=".0%", title="slice, lowest seed"),
+                alt.Tooltip("x1:Q", format=".0%", title="slice, highest seed"),
+                alt.Tooltip("y0:Q", format=".0%", title="refit, lowest seed"),
+                alt.Tooltip("y1:Q", format=".0%", title="refit, highest seed"),
+            ],
         )
     )
     _dots = (
         alt.Chart(pd.DataFrame(_pts))
-        .mark_point(size=110, filled=True, opacity=1)
+        .mark_point(size=110, filled=True, opacity=1, stroke=BG, strokeWidth=1)
         .encode(
             x=alt.X("slice:Q", scale=_ax),
             y=alt.Y("refit:Q", scale=_ax),
@@ -894,16 +980,27 @@ def _(ARMS, BG, DIM, GOLD, MUTED, NAMES, RAMP, RECORD, TEXT, alt, mo, pd):
             ],
         )
     )
-    _ch = (_diag + _boxes + _dots).properties(
+    _ch = (
+        _diag
+        + _boxes
+        + _dots.transform_filter("datum.top == 0")
+        + _dots.transform_filter("datum.top == 1")
+    ).properties(
         width=560,
         height=520,
-        title="Refit worlds are Pangeas: every planet above the dashed no-change line",
+        title=alt.TitleParams(
+            "Refit worlds are Pangeas: every planet sits above the dashed no-change line",
+            subtitle=[
+                "dot: one planet's land fraction, slice across, refit up · diamond: the record",
+                "box in the dot's color: the range over 8 superplanet seeds across, 8 refit seeds up",
+            ],
+        ),
     )
     mo.vstack(
         [
             mo.md(
                 "## The Pangea finding\n"
-                "Each dot is a planet's land fraction under the slice (across) and the refit (up). The grey box "
+                "Each dot is a planet's land fraction under the slice (across) and the refit (up). The box "
                 "around each re-asked planet spans 8 reseeded superplanets across and 8 refit seeds up: what the land "
                 "fraction does when only the seed changes."
             ),
@@ -1045,6 +1142,19 @@ def _(
             ],
         )
     )
+    _tips = (
+        alt.Chart(_curves)
+        .mark_point(size=60, opacity=0)
+        .encode(
+            x=_xs,
+            y=alt.Y("activity:Q", scale=_ys),
+            tooltip=[
+                "planet:N",
+                alt.Tooltip("date:T", format="%b %-d, %Y"),
+                alt.Tooltip("activity:Q", format=".0%"),
+            ],
+        )
+    )
     _rule = (
         alt.Chart(pd.DataFrame({"x": [0]}))
         .transform_calculate(date="datetime(2026, 7, 10 + day)")
@@ -1057,12 +1167,20 @@ def _(
         .encode(y=alt.Y("y:Q", scale=_ys))
     )
     _ch = (
-        alt.layer(_bg, _null, _vfloor, _lines, _rule, _now, _blab)
+        alt.layer(_bg, _null, _vfloor, _lines, _tips, _rule, _now, _blab)
         .add_params(_day)
         .properties(
             width=900,
             height=420,
-            title="A planet's temperature is the calendar's: every theme cools at once",
+            title=alt.TitleParams(
+                "A planet's temperature is the calendar's: every theme cools at once",
+                subtitle=[
+                    "line: one planet's activity on each day · grey band: 95% of random same-size"
+                    " sets, so a line inside it is no hotter than chance",
+                    "shaded bands: classes I to V (labeled right) · red dashed: class V floor"
+                    " · dotted rule and dots: the day on the slider",
+                ],
+            ),
         )
     )
     mo.vstack(
