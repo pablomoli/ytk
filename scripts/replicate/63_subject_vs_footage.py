@@ -1185,7 +1185,8 @@ _FIELD_CSS = r"""
   linear-gradient(180deg, var(--bg) 0%, rgba(0,0,0,0) 100%); opacity: 0.92; }
 .sf-fade.b { bottom: 0; height: 96px; background: linear-gradient(0deg, var(--bg) 0%, var(--bg) 18%, rgba(0,0,0,0) 100%); opacity: 0.9; }
 .sf-top { position: absolute; left: 22px; top: 16px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 2; }
-.sf-row { display: flex; gap: 20px; align-items: baseline; pointer-events: auto; flex-wrap: wrap; }
+.sf-row { display: flex; gap: 20px; align-items: baseline; pointer-events: auto; flex-wrap: wrap; width: fit-content;
+  background: rgba(8, 8, 10, 0.8); padding: 2px 10px; margin-left: -10px; border-radius: 2px; }
 .sf-row.sm { gap: 16px; }
 .sf-root button { background: none; border: 0; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }
 .sf-spaces button { font-size: 21px; letter-spacing: 0.005em; }
@@ -1194,12 +1195,14 @@ _FIELD_CSS = r"""
 .sf-root button:hover { color: var(--text); }
 .sf-root button.on:hover { color: var(--gold); }
 .sf-top .sep { color: var(--frame); font-size: 14px; }
-.sf-top sup { font-size: 10px; color: var(--muted); margin-left: 2px; }
-.sf-read { position: absolute; left: 22px; bottom: 16px; max-width: min(64%, 900px); font-size: 15px; line-height: 1.45; pointer-events: none; z-index: 2; }
+.sf-top sup { font-size: 11px; color: var(--muted); margin-left: 2px; }
+.sf-read { position: absolute; left: 22px; bottom: 16px; max-width: min(64%, 900px); font-size: 15px; line-height: 1.45; pointer-events: none; z-index: 2;
+  background: rgba(8, 8, 10, 0.84); padding: 6px 12px; margin-left: -12px; border-radius: 2px; }
+.sf-read:empty { display: none; }
 .sf-read .big { font-size: 20px; color: var(--text); }
 .sf-read .g { color: var(--gold); } .sf-read .d { color: var(--muted); } .sf-read .r { color: var(--red); }
-.sf-legend { position: absolute; right: 22px; bottom: 16px; max-width: min(440px, 34%); font-size: 12px; line-height: 1.55; color: var(--muted); text-align: right; z-index: 2; }
-.sf-legend .sf-key { font-size: 13px; border-bottom: 1px solid var(--frame); }
+.sf-legend { position: absolute; right: 22px; bottom: 16px; max-width: min(440px, 34%); font-size: 13px; line-height: 1.55; color: var(--muted); text-align: right; z-index: 2; }
+.sf-legend .sf-key { font-size: 13px; border-bottom: 1px solid var(--frame); background: rgba(8, 8, 10, 0.84); padding: 4px 8px; }
 .sf-legend .sf-keybody { display: none; text-align: left; margin-bottom: 8px; padding: 10px 12px; background: rgba(8, 8, 10, 0.9); border: 1px solid var(--frame); }
 .sf-legend.open .sf-keybody { display: block; }
 .sf-legend.open { display: flex; flex-direction: column-reverse; }
@@ -1242,7 +1245,7 @@ attribute vec4 aLook;
 varying vec2 vUv; varying vec2 vCell; varying float vW; varying float vFoot; varying vec4 vLook;
 varying float vHot; varying vec2 vKind; varying float vLift;
 void main(){
-  float w = clamp((uMix - aDelay * uStag) / (1.0 - ${STAGGER.toFixed(2)} * uStag), 0.0, 1.0);
+  float w = clamp((uMix - aDelay * ${STAGGER.toFixed(2)} * uStag) / (1.0 - ${STAGGER.toFixed(2)} * uStag), 0.0, 1.0);
   w = w * w * (3.0 - 2.0 * w);
   float lift = sin(3.14159265 * w);
   vec3 p = mix(aFrom, aTo, w);
@@ -1266,7 +1269,13 @@ varying vec2 vUv; varying vec2 vCell; varying float vW; varying float vFoot; var
 varying float vHot; varying vec2 vKind; varying float vLift;
 vec3 pic(float kind, vec2 uv){
   float layer = kind < 0.5 ? 0.0 : (kind < 1.5 ? vFoot : uMeasured);
-  return texture(uAtlas, vec3(uv, layer)).rgb;
+  vec3 c = texture(uAtlas, vec3(uv, layer)).rgb;
+  if (kind > 1.5) {  // a mean of hundreds of tiles is a dull grey: lift it into the visible ramp
+    float g = dot(c, vec3(0.299, 0.587, 0.114));
+    c = clamp(mix(vec3(g), c, 1.8), 0.0, 1.0);
+    c = pow(c, vec3(0.72));
+  }
+  return c;
 }
 void main(){
   vec2 d = min(vUv, 1.0 - vUv);
@@ -1281,7 +1290,7 @@ void main(){
   vec2 uv = (vCell + vec2(vUv.x, 1.0 - vUv.y)) / uGrid;
   vec3 c = mix(pic(vKind.x, uv), pic(vKind.y, uv), vW);
   float g = dot(c, vec3(0.299, 0.587, 0.114));
-  c = mix(c, vec3(g) * 0.5, vLook.w);
+  c = mix(c, vec3(g) * 0.8, vLook.w);
   vec2 e2 = smoothstep(0.0, 0.1, vUv) * smoothstep(0.0, 0.1, 1.0 - vUv);
   float a = mix(e2.x * e2.y, 1.0, vHot);
   float border = 1.0 - smoothstep(0.045, 0.075, edge);
@@ -1583,7 +1592,7 @@ async function render({ model, el, signal }) {
   }
   function wOf(i, m = mixv) {
     const st = uniforms.uStag.value;
-    let w = Math.min(Math.max((m - cDelay[i] * st) / (1 - STAGGER * st), 0), 1);
+    let w = Math.min(Math.max((m - cDelay[i] * STAGGER * st) / (1 - STAGGER * st), 0), 1);
     return w * w * (3 - 2 * w);
   }
   function retarget(instant, opts = {}) {
@@ -1826,7 +1835,7 @@ async function render({ model, el, signal }) {
   legend.innerHTML =
     `<button class="sf-key">how to read the field</button><div class="sf-keybody">` +
     `<b>Each picture is one save</b>, ${n} YouTube saves. In subject and cover it shows its cover; in shown it plays eight tiles of its own footage; ` +
-    `in measured it shows its mean tile blurred, a picture of what pixel statistics keep, not the statistics.<br>` +
+    `in measured it shows its mean tile blurred, its color lifted so it reads on the dark, a picture of what pixel statistics keep, not the statistics.<br>` +
     `Flicker: less steady footage flickers faster (norm of the mean tile vector), an expressive mapping with no test behind it. ` +
     `Size: a save shrinks where its map is crowded, so fewer covers hide each other.<br>` +
     `The pour starts at the left of the subject map as drawn and crosses it; each save rises while it travels, its grey ghosts a moment behind.<br>` +

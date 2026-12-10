@@ -273,7 +273,7 @@ def _(ROWS, get_view, mo, r63):
 
 
 @app.cell
-def _(CEIL, RAMP, ROWS, alt, base64, field, get_view, house, mo, pd, r63):
+def _(CEIL, MUTED, RAMP, ROWS, alt, base64, field, get_view, house, mo, pd, r63):
     def _looks_panel(p):
         import io
 
@@ -305,7 +305,7 @@ def _(CEIL, RAMP, ROWS, alt, base64, field, get_view, house, mo, pd, r63):
                 x=alt.X(
                     "distance:Q",
                     bin=alt.Bin(maxbins=30),
-                    axis=alt.Axis(format=".2f", tickCount=8),
+                    axis=alt.Axis(format=".3f", tickCount=8),
                     title="cosine distance between a save's first-half and second-half footage",
                 ),
                 y=alt.Y("count():Q", title="saves"),
@@ -314,14 +314,36 @@ def _(CEIL, RAMP, ROWS, alt, base64, field, get_view, house, mo, pd, r63):
                     scale=alt.Scale(domain=["every save", "this save"], range=[RAMP[0], RAMP[3]]),
                     title=None,
                 ),
+                tooltip=[
+                    alt.Tooltip("distance:Q", bin=alt.Bin(maxbins=30), format=".3f", title="from"),
+                    alt.Tooltip("count():Q", title="saves"),
+                ],
             )
         )
         me = (
             alt.Chart(pd.DataFrame({"distance": [float(dist[p])], "what": ["this save"]}))
             .mark_rule(strokeWidth=3)
-            .encode(x="distance:Q", color=alt.Color("what:N"))
+            .encode(
+                x="distance:Q",
+                color=alt.Color("what:N"),
+                tooltip=[alt.Tooltip("distance:Q", format=".4f", title="this save")],
+            )
         )
         pct = float((dist < dist[p]).mean())
+        title = alt.TitleParams(
+            (
+                f"How much does this save's footage change? Less than {1 - pct:.0%} of saves' footage does"
+                if pct < 0.5
+                else f"How much does this save's footage change? More than {pct:.0%} of saves' footage does"
+            ),
+            subtitle=[
+                "bars: every save, by how far its first half of footage sits from its second half",
+                "gold line: this save",
+            ],
+            subtitleColor=MUTED,
+            subtitleFontSize=12,
+            subtitleFont="Besley, Georgia, serif",
+        )
         return mo.vstack(
             [
                 mo.md(
@@ -333,7 +355,7 @@ def _(CEIL, RAMP, ROWS, alt, base64, field, get_view, house, mo, pd, r63):
                 ),
                 mo.Html(strip),
                 mo.ui.altair_chart(
-                    house((bars + me).properties(width="container", height=140)),
+                    house((bars + me).properties(width="container", height=170, title=title)),
                     chart_selection=False,
                     legend_selection=False,
                 ),
@@ -411,10 +433,10 @@ def _(NULLS, REC, REPRO, RESEEDS, THEN_NN, mo, np, pd, r63, table):
 
 
 @app.cell
-def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
+def _(CEIL, GOLD, MUTED, RAMP, TEXT, THEN, alt, house, mo, pd, r63):
     _ch = THEN["chance"]["count"] / r63.K  # a shared-neighbor share under no association
     _order = [f"{a} · {b}" for a, b in r63.ALL_PAIRS] + ["shown · shown (ceiling)"]
-    _rows = []
+    _rows, _obs_rows = [], []
     for (_a, _b), _lab in zip(r63.ALL_PAIRS, _order, strict=False):
         _q = THEN["pairs"][f"{_a}|{_b}"]
         _lab2 = _lab + ("  (new)" if _q["new"] else "")
@@ -432,6 +454,9 @@ def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
                 "x2": _q["boot_ci95"][1],
             }
         )
+        _rows.append(
+            {"pair": _lab2, "mark": "99.5% of shuffles", "x": _q["null_p99_5"], "x2": None}
+        )
     _cl = "shown · shown (ceiling)"
     _hh = float(CEIL["contiguous_half_half"].mean() / r63.K)
     _hf = float(CEIL["contiguous_half_full"].mean() / r63.K)
@@ -446,25 +471,15 @@ def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
     FLOOR_DF["x"] = FLOOR_DF["x"] / _ch
     FLOOR_DF["x2"] = FLOOR_DF["x2"] / _ch
     FLOOR_DF["share"] = FLOOR_DF["x"] * _ch
+    FLOOR_DF["share2"] = FLOOR_DF["x2"] * _ch
+    FLOOR_DF["label"] = FLOOR_DF["share"].map(lambda v: f"{v:.3f}")
     _pairs = list(FLOOR_DF["pair"].unique())
-    _dom = [
-        "pairing shuffled (200)",
-        "observed",
-        "same creator removed",
-        "95% over saves",
-        "ceiling, first vs second half",
-        "ceiling, random halves",
-        "written before computing",
-    ]
-    _r5 = r63._magma_hex([0.5, 0.62, 0.74, 0.86, 0.95])
-    _rng = [DIM, _r5[2], _r5[1], _r5[0], _r5[4], _r5[3], MUTED]
-    _col = alt.Color("mark:N", scale=alt.Scale(domain=_dom, range=_rng), title=None)
     _y = alt.Y("pair:N", sort=_pairs, title=None, axis=alt.Axis(labelLimit=260, labelFontSize=13))
     _x = alt.X(
         "x:Q",
         scale=alt.Scale(type="log", domain=[0.7, 32]),
         axis=alt.Axis(values=[0.75, 1, 1.5, 2, 3, 5, 7, 10, 15, 20, 30], format="~g"),
-        title="shared-neighbor share as a multiple of chance (log scale; 1 = no association)",
+        title="neighbors shared, as a multiple of chance (log scale; 1 = no association)",
     )
     _tip = [
         "pair",
@@ -472,26 +487,49 @@ def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
         alt.Tooltip("share:Q", format=".3f", title="share of 15"),
         alt.Tooltip("x:Q", format=".2f", title="times chance"),
     ]
+    _tip2 = [
+        "pair",
+        "mark",
+        alt.Tooltip("share:Q", format=".3f", title="from (share of 15)"),
+        alt.Tooltip("share2:Q", format=".3f", title="to (share of 15)"),
+    ]
     _pick = alt.selection_point(fields=["pair"], on="click", name="pick")
     _base = alt.Chart(FLOOR_DF).encode(y=_y)
+    # each shuffle is one faint tick; 200 of them build the grey band
     _null = (
         _base.transform_filter(alt.datum.mark == "pairing shuffled (200)")
-        .mark_tick(thickness=1, size=22, opacity=0.5)
-        .encode(x=_x, color=_col)
+        .mark_tick(color=MUTED, thickness=1.5, size=24, opacity=0.08)
+        .encode(x=_x)
+    )
+    _p995 = (
+        _base.transform_filter(alt.datum.mark == "99.5% of shuffles")
+        .mark_tick(color=TEXT, thickness=2, size=30)
+        .encode(x=_x, tooltip=_tip)
     )
     _ci = (
         _base.transform_filter(alt.datum.mark == "95% over saves")
-        .mark_rule(strokeWidth=7, opacity=0.55)
-        .encode(x=_x, x2="x2:Q", color=_col)
+        .mark_rule(color=GOLD, strokeWidth=8, opacity=0.45)
+        .encode(x=_x, x2="x2:Q", tooltip=_tip2)
     )
     _ceil = (
-        _base.transform_filter(alt.FieldOneOfPredicate(field="mark", oneOf=_dom[4:6]))
-        .mark_rule(strokeWidth=4)
+        _base.transform_filter(
+            alt.FieldOneOfPredicate(
+                field="mark", oneOf=["ceiling, first vs second half", "ceiling, random halves"]
+            )
+        )
+        .mark_rule(strokeWidth=5)
         .encode(
             x=_x,
             x2="x2:Q",
-            color=_col,
-            tooltip=["mark", alt.Tooltip("x:Q", format=".1f"), alt.Tooltip("x2:Q", format=".1f")],
+            color=alt.Color(
+                "mark:N",
+                scale=alt.Scale(
+                    domain=["ceiling, first vs second half", "ceiling, random halves"],
+                    range=[RAMP[3], RAMP[1]],
+                ),
+                legend=None,
+            ),
+            tooltip=_tip2,
         )
     )
     _ceil_t = (
@@ -499,54 +537,89 @@ def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
             pd.DataFrame(
                 {
                     "pair": [_cl, _cl],
-                    "x": [(_hh * _hf) ** 0.5 / _ch, (_rh * _rf) ** 0.5 / _ch],
-                    "t": ["first half vs second, to half vs whole", "random halves"],
-                    "dy": [-14, 16],
+                    "x": [_hh / _ch, _rh / _ch],
+                    "t": [
+                        f"first half vs second {_hh:.2f}, to half vs whole {_hf:.2f}",
+                        f"random halves {_rh:.2f} to {_rf:.2f}",
+                    ],
+                    "dy": [-16, 18],
                 }
             )
         )
-        .mark_text(fontSize=11, color=MUTED, font="Besley, Georgia, serif")
+        .mark_text(fontSize=12, color=TEXT, font="Besley, Georgia, serif", align="right", dx=-4)
         .encode(x="x:Q", y=alt.Y("pair:N", sort=_pairs), text="t:N", yOffset="dy:Q")
+    )
+    _ns = (
+        _base.transform_filter(alt.datum.mark == "same creator removed")
+        .mark_point(shape="diamond", filled=False, size=110, strokeWidth=2, color=RAMP[1])
+        .encode(x=_x, tooltip=_tip)
     )
     _obs = (
         _base.transform_filter(alt.datum.mark == "observed")
-        .mark_tick(thickness=4, size=26)
+        .mark_circle(size=170, color=GOLD)
         .encode(
             x=_x,
-            color=_col,
-            opacity=alt.condition(_pick, alt.value(1), alt.value(0.4)),
+            opacity=alt.condition(_pick, alt.value(1), alt.value(0.35)),
             tooltip=_tip,
         )
         .add_params(_pick)
     )
-    _ns = (
-        _base.transform_filter(alt.datum.mark == "same creator removed")
-        .mark_point(shape="diamond", filled=False, size=120, strokeWidth=2)
-        .encode(x=_x, color=_col, tooltip=_tip)
+    _obs_t = (
+        _base.transform_filter(alt.datum.mark == "observed")
+        .mark_text(dy=-17, fontSize=12, color=TEXT, font="Besley, Georgia, serif")
+        .encode(x=_x, text="label:N")
     )
     _fork = (
         _base.transform_filter(alt.datum.mark == "written before computing")
-        .mark_tick(thickness=1.5, size=30, strokeDash=[3, 3])
-        .encode(x=_x, color=_col)
+        .mark_tick(color=MUTED, thickness=1.5, size=30, strokeDash=[3, 3])
+        .encode(x=_x, tooltip=_tip)
     )
+    _fv = list(r63.FORK.values())
     _forkt = (
         alt.Chart(
             pd.DataFrame(
                 {
                     "pair": [_sixth, _sixth],
-                    "x": [v / _ch for v in r63.FORK.values()],
-                    "t": ["cover is mostly subject", "cover carries kind of screen"],
+                    "x": [v / _ch for v in _fv],
+                    "t": [
+                        f"written first: near {_fv[0]:.3f}, cover is mostly subject",
+                        f"near {_fv[1]:.3f}, cover carries the kind of screen",
+                    ],
+                    "align": ["right", "left"],
+                    "dx": [-4, 4],
                 }
             )
         )
-        .mark_text(dy=24, fontSize=11, color=MUTED, font="Besley, Georgia, serif")
+        .mark_text()
         .encode(x="x:Q", y=alt.Y("pair:N", sort=_pairs), text="t:N")
+    )
+    # Vega-Lite cannot encode text alignment per row, so the two readings are two layers
+    _forkt = alt.layer(
+        _forkt.transform_filter(alt.datum.align == "right").mark_text(
+            dy=25, dx=-6, align="right", fontSize=12, color=MUTED, font="Besley, Georgia, serif"
+        ),
+        _forkt.transform_filter(alt.datum.align == "left").mark_text(
+            dy=25, dx=6, align="left", fontSize=12, color=MUTED, font="Besley, Georgia, serif"
+        ),
+    )
+    _title = alt.TitleParams(
+        "Every pair of spaces agrees well above chance, and well under footage agreeing with itself",
+        subtitle=[
+            "grey band: 200 shuffled pairings, one faint tick each · white tick: 99.5% of shuffles fall left of it",
+            "gold dot: the observed share (value above it) · gold bar: 95% over resampled saves · "
+            "hollow diamond: with same-creator neighbors removed",
+            "last row, the ceiling: the same footage split in two, two ways · dashed ticks: the two readings "
+            "written down before cover · measured was computed",
+        ],
+        subtitleColor=MUTED,
+        subtitleFontSize=12,
+        subtitleFont="Besley, Georgia, serif",
     )
     floor_chart = mo.ui.altair_chart(
         house(
-            (_null + _ci + _ceil + _ceil_t + _obs + _ns + _fork + _forkt).properties(
-                width="container", height=470
-            )
+            (
+                _null + _ci + _p995 + _ceil + _ceil_t + _fork + _forkt + _ns + _obs + _obs_t
+            ).properties(width="container", height=520, title=_title)
         ),
         legend_selection=False,
     )
@@ -573,7 +646,7 @@ def _(CEIL, DIM, MUTED, THEN, alt, house, mo, pd, r63):
                 f"<b style='color:#eceae7'>{_sm['minus_subject_measured']:+.3f}</b> above it (95% "
                 f"{_sm['minus_subject_measured_ci95'][0]:.3f} to {_sm['minus_subject_measured_ci95'][1]:.3f}; "
                 f"{_sm['minus_share_at_or_below_zero']:.1%} of draws at or below zero), so the cover carries a "
-                "little of the kind of screen too. A reading, not a test. Click a row to light its five most "
+                "little of the kind of screen too. A reading, not a test. Click a row's gold dot to light its five most "
                 "agreeing saves in the field.</span>"
             ),
             floor_chart,
@@ -599,7 +672,7 @@ def _(THEN, field, floor_chart, r63):
 
 
 @app.cell
-def _(DIM, NULLS, ROWS, THEN, alt, get_view, house, mo, np, pd, r63):
+def _(MUTED, NULLS, ROWS, THEN, alt, get_view, house, mo, np, pd, r63):
     _v = get_view()
     _pi = _v["pair"]
     if _v["pinned"] >= 0 and _v["pin_space"] >= 0 and _v["pin_space"] != _v["space"]:
@@ -629,27 +702,37 @@ def _(DIM, NULLS, ROWS, THEN, alt, get_view, house, mo, np, pd, r63):
                 "lo": float(_lo[_c]),
                 "hi": float(_hi[_c]),
                 "titles": " | ".join(ROWS[i]["title"][:60] for i in _top),
-                "what": "observed",
+                "what": "saves, observed",
             }
         )
     HIST_DF = pd.DataFrame(_rows)
     HIST_IDX = {c: np.flatnonzero(_obs == c).tolist() for c in range(_K + 1)}
-    _dom = ["observed", "pairing shuffled, 99% of 200"]
+    _dom = ["saves, observed", "where 99% of 200 shuffled pairings put each bar"]
     _mid = r63._magma_hex([0.62])[0]
-    _col = alt.Color("what:N", scale=alt.Scale(domain=_dom, range=[_mid, DIM]), title=None)
+    _col = alt.Color(
+        "what:N",
+        scale=alt.Scale(domain=_dom, range=[_mid, MUTED]),
+        title=None,
+        legend=alt.Legend(symbolOpacity=1),
+    )
     _hpick = alt.selection_point(fields=["shared"], on="click", name="bar")
     _env = (
         alt.Chart(HIST_DF.assign(what=_dom[1]))
-        .mark_bar(opacity=0.9, width=30)
+        .mark_bar(opacity=0.35, width=34)
         .encode(
             x=alt.X(
                 "shared:O",
                 axis=alt.Axis(labelAngle=0),
-                title=f"neighbors shared by {_a} and {_b}, of 15",
+                title=f"neighbors a save keeps between {_a} and {_b} (of 15)",
             ),
             y="lo:Q",
             y2="hi:Q",
             color=_col,
+            tooltip=[
+                alt.Tooltip("shared:O", title="shared"),
+                alt.Tooltip("lo:Q", format=".0f", title="shuffled, 0.5th percentile"),
+                alt.Tooltip("hi:Q", format=".0f", title="shuffled, 99.5th percentile"),
+            ],
         )
     )
     _bars = (
@@ -669,8 +752,19 @@ def _(DIM, NULLS, ROWS, THEN, alt, get_view, house, mo, np, pd, r63):
         .add_params(_hpick)
     )
     _z = THEN["pairs"][_key]["zero_share"]
+    _htitle = alt.TitleParams(
+        f"Do saves keep more of their {_a} neighbors in {_b} than a shuffled pairing would?",
+        subtitle=[
+            "colored bars: how many saves keep 0, 1, 2 ... of their 15 neighbors",
+            "grey boxes: where 99% of 200 shuffled pairings put each bar; bars above the box at the "
+            "right and below it at the left mean real agreement",
+        ],
+        subtitleColor=MUTED,
+        subtitleFontSize=12,
+        subtitleFont="Besley, Georgia, serif",
+    )
     hist_chart = mo.ui.altair_chart(
-        house((_env + _bars).properties(width="container", height=260)),
+        house((_env + _bars).properties(width="container", height=280, title=_htitle)),
         legend_selection=False,
     )
     mo.vstack(
@@ -737,7 +831,7 @@ def _(LAYERS, ROWS, THEN, base64, mo, np, r63):
 
 
 @app.cell
-def _(DIM, NOW, NOW_NOTE, RAMP, THEN, TODAY, alt, house, mo, pd, r63, table):
+def _(GOLD, MUTED, NOW, NOW_NOTE, TEXT, THEN, TODAY, alt, house, mo, pd, r63, table):
     _rows, _diff = [], []
     for _a, _b in r63.ALL_PAIRS:
         _k = f"{_a}|{_b}"
@@ -769,8 +863,9 @@ def _(DIM, NOW, NOW_NOTE, RAMP, THEN, TODAY, alt, house, mo, pd, r63, table):
             },
         ]
     _dom = ["a resample of the saves alone (95%)", "today minus then"]
-    _col = alt.Color("what:N", scale=alt.Scale(domain=_dom, range=[DIM, RAMP[2]]), title=None)
+    _col = alt.Color("what:N", scale=alt.Scale(domain=_dom, range=[MUTED, GOLD]), legend=None)
     _df = pd.DataFrame(_diff)
+    _df["label"] = _df["x"].map(lambda v: f"{v:+.3f}")
     _x = alt.X(
         "x:Q",
         title="difference in shared-neighbor share",
@@ -781,14 +876,47 @@ def _(DIM, NOW, NOW_NOTE, RAMP, THEN, TODAY, alt, house, mo, pd, r63, table):
     _band = (
         alt.Chart(_df)
         .transform_filter(alt.datum.what == _dom[0])
-        .mark_rule(strokeWidth=14)
-        .encode(x=_x, x2="x2:Q", y=_y, color=_col)
+        .mark_rule(strokeWidth=14, opacity=0.35)
+        .encode(
+            x=_x,
+            x2="x2:Q",
+            y=_y,
+            color=_col,
+            tooltip=[
+                "pair",
+                alt.Tooltip("x:Q", format="+.4f", title="95% from"),
+                alt.Tooltip("x2:Q", format="+.4f", title="95% to"),
+            ],
+        )
     )
     _tick = (
         alt.Chart(_df)
         .transform_filter(alt.datum.what == _dom[1])
-        .mark_tick(thickness=4, size=24)
-        .encode(x=_x, y=_y, color=_col)
+        .mark_circle(size=150, opacity=1)
+        .encode(
+            x=_x,
+            y=_y,
+            color=_col,
+            tooltip=["pair", alt.Tooltip("x:Q", format="+.4f", title="today minus then")],
+        )
+    )
+    _tick_t = (
+        alt.Chart(_df)
+        .transform_filter(alt.datum.what == _dom[1])
+        .mark_text(dx=12, align="left", fontSize=12, color=TEXT, font="Besley, Georgia, serif")
+        .encode(x=_x, y=_y, text="label:N")
+    )
+    _maxd = float(_df.loc[_df["what"] == _dom[1], "x"].abs().max())
+    _dtitle = alt.TitleParams(
+        "Did any pair's agreement change between then and today? "
+        + ("No: every difference is zero" if _maxd == 0 else f"At most {_maxd:.4f}"),
+        subtitle=[
+            "gold dot: today's shared-neighbor share minus the record's, per pair",
+            "grey bar: how far resampling the saves alone moves that share (95%), for scale",
+        ],
+        subtitleColor=MUTED,
+        subtitleFontSize=12,
+        subtitleFont="Besley, Georgia, serif",
     )
     _v = {
         "cover_is_one_in_five": "The cover and the footage agree on about one neighbor in five, far above the shuffle.",
@@ -831,7 +959,11 @@ def _(DIM, NOW, NOW_NOTE, RAMP, THEN, TODAY, alt, house, mo, pd, r63, table):
             ),
             table(_rows, _cols, num=tuple(_cols[1:])),
             mo.ui.altair_chart(
-                house((_band + _tick).properties(width="container", height=230)),
+                house(
+                    (_band + _tick + _tick_t).properties(
+                        width="container", height=230, title=_dtitle
+                    )
+                ),
                 chart_selection=False,
                 legend_selection=False,
             ),
@@ -864,7 +996,7 @@ confirmed nor refuted.
 
 
 @app.cell
-def _(ALIGN, DIM, RAMP, RESEEDS, alt, house, mo, np, pd, r63):
+def _(ALIGN, GOLD, MUTED, RESEEDS, TEXT, alt, house, mo, np, pd, r63):
     _rows = []
     _others = [k for k in range(r63.N_RESEEDS) if k != r63.SEED]
     for _i, _s in enumerate(r63.SPACES):
@@ -876,52 +1008,100 @@ def _(ALIGN, DIM, RAMP, RESEEDS, alt, house, mo, np, pd, r63):
                     "residual": float(RESEEDS["residual"][_i][_seed]),
                 }
             )
-        _rows.append({"space": _s, "what": "today's layout", "residual": 0.0})
+        _rows.append(
+            {
+                "space": _s,
+                "what": "today's layout",
+                "residual": float(RESEEDS["residual"][_i][r63.SEED]),
+            }
+        )
     _df = pd.DataFrame(_rows)
-    _col = alt.Color(
-        "what:N",
-        scale=alt.Scale(domain=["19 other UMAP seeds", "today's layout"], range=[DIM, RAMP[2]]),
-        title=None,
+    _df["label"] = _df["residual"].map(lambda v: f"{v:.3f}")
+    _rx = alt.X(
+        "residual:Q",
+        scale=alt.Scale(domain=[-0.012, float(_df["residual"].max()) * 1.04], nice=False),
+        axis=alt.Axis(values=[0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35], format=".2f"),
+        title="Procrustes residual against the record's layout (0 = the same map)",
     )
-    _c = (
+    _ry = alt.Y("space:N", sort=list(r63.SPACES), title=None, axis=alt.Axis(labelFontSize=13))
+    _rtip = ["space", "what", alt.Tooltip("residual:Q", format=".3f")]
+    _seeds_m = (
         alt.Chart(_df)
-        .mark_tick(thickness=3, size=26)
-        .encode(
-            x=alt.X(
-                "residual:Q",
-                axis=alt.Axis(tickCount=8, format=".2f"),
-                title="Procrustes residual against the record's layout (0 = the same map)",
-            ),
-            y=alt.Y("space:N", sort=list(r63.SPACES), title=None),
-            color=_col,
-            tooltip=["space", "what", alt.Tooltip("residual:Q", format=".3f")],
+        .transform_filter(alt.datum.what == "19 other UMAP seeds")
+        .mark_tick(color=MUTED, thickness=2, size=24, opacity=0.55)
+        .encode(x=_rx, y=_ry, tooltip=_rtip)
+    )
+    _today_m = (
+        alt.Chart(_df)
+        .transform_filter(alt.datum.what == "today's layout")
+        .mark_circle(color=GOLD, size=150, opacity=1)
+        .encode(x=_rx, y=_ry, tooltip=_rtip)
+    )
+    _today_t = (
+        alt.Chart(_df)
+        .transform_filter(alt.datum.what == "today's layout")
+        .mark_text(
+            dx=10, dy=-11, align="left", fontSize=12, color=TEXT, font="Besley, Georgia, serif"
+        )
+        .encode(x=_rx, y=_ry, text="label:N")
+    )
+    _c = (_seeds_m + _today_m + _today_t).properties(
+        title=alt.TitleParams(
+            "Did the maps move between then and today? No: today's layout sits on the record's, at zero",
+            subtitle=[
+                "grey ticks: the same vectors refit with 19 other UMAP seeds, how far a refit alone moves the map",
+                "gold dot: today's layout (seed 7), its distance from the record's",
+            ],
+            subtitleColor=MUTED,
+            subtitleFontSize=12,
+            subtitleFont="Besley, Georgia, serif",
         )
     )
     _med = {s: float(np.median(RESEEDS["residual"][i][_others])) for i, s in enumerate(r63.SPACES)}
-    _ar = []
+    _ar, _ap = [], []
     for _s, _q in ALIGN.items():
         for _v in _q["null"]:
             _ar.append(
                 {"space": _s, "what": "row-shuffled, then turned onto subject (200)", "r": _v}
             )
-        _ar.append({"space": _s, "what": "the map as drawn", "r": _q["observed"]})
-    _adom = ["row-shuffled, then turned onto subject (200)", "the map as drawn"]
+        _ap.append(
+            {"space": _s, "r": _q["observed"], "p99": _q["p99"], "label": f"{_q['observed']:.2f}"}
+        )
+    _ax = alt.X(
+        "r:Q",
+        scale=alt.Scale(domain=[-0.05, 0.4]),
+        axis=alt.Axis(format=".2f", tickCount=9),
+        title="rank correlation of x with subject's x, as drawn in the field",
+    )
+    _ay = alt.Y("space:N", sort=list(r63.SPACES), title=None, axis=alt.Axis(labelFontSize=13))
+    _apdf = pd.DataFrame(_ap)
     _ac = (
         alt.Chart(pd.DataFrame(_ar))
-        .mark_tick(thickness=2, size=24)
+        .mark_tick(color=MUTED, thickness=1.5, size=24, opacity=0.1)
+        .encode(x=_ax, y=_ay)
+        + alt.Chart(_apdf)
+        .mark_tick(color=TEXT, thickness=2, size=30)
         .encode(
-            x=alt.X(
-                "r:Q",
-                scale=alt.Scale(domain=[-0.05, 0.4]),
-                axis=alt.Axis(format=".2f", tickCount=9),
-                title="rank correlation of x with subject's x, as drawn in the field",
-            ),
-            y=alt.Y("space:N", sort=list(r63.SPACES), title=None),
-            color=alt.Color(
-                "what:N", scale=alt.Scale(domain=_adom, range=[DIM, RAMP[1]]), title=None
-            ),
-            opacity=alt.condition(alt.datum.what == _adom[1], alt.value(1), alt.value(0.5)),
-            tooltip=["space", "what", alt.Tooltip("r:Q", format=".3f")],
+            x=alt.X("p99:Q", scale=alt.Scale(domain=[-0.05, 0.4])),
+            y=_ay,
+            tooltip=["space", alt.Tooltip("p99:Q", format=".3f", title="99% of shuffles below")],
+        )
+        + alt.Chart(_apdf)
+        .mark_circle(color=GOLD, size=150, opacity=1)
+        .encode(x=_ax, y=_ay, tooltip=["space", alt.Tooltip("r:Q", format=".3f", title="as drawn")])
+        + alt.Chart(_apdf)
+        .mark_text(dx=12, align="left", fontSize=12, color=TEXT, font="Besley, Georgia, serif")
+        .encode(x=_ax, y=_ay, text="label:N")
+    ).properties(
+        title=alt.TitleParams(
+            "Does each map line up with subject more than turning it alone would make it?",
+            subtitle=[
+                "grey band: 200 maps with their rows shuffled, then turned onto subject, one faint tick each",
+                "white tick: 99% of those fall left of it · gold dot: the map as drawn",
+            ],
+            subtitleColor=MUTED,
+            subtitleFontSize=12,
+            subtitleFont="Besley, Georgia, serif",
         )
     )
     _al = "; ".join(
@@ -944,7 +1124,7 @@ def _(ALIGN, DIM, RAMP, RESEEDS, alt, house, mo, np, pd, r63):
                 "refits as a jitter, then lands.</span>"
             ),
             mo.ui.altair_chart(
-                house(_c.properties(width="container", height=200)),
+                house(_c.properties(width="container", height=220)),
                 chart_selection=False,
                 legend_selection=False,
             ),
@@ -957,7 +1137,7 @@ def _(ALIGN, DIM, RAMP, RESEEDS, alt, house, mo, np, pd, r63):
                 "depend on any turn.</span>"
             ),
             mo.ui.altair_chart(
-                house(_ac.properties(width="container", height=160)),
+                house(_ac.properties(width="container", height=190)),
                 chart_selection=False,
                 legend_selection=False,
             ),
