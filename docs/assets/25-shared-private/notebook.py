@@ -43,6 +43,44 @@ def _():
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.3, 0.45, 0.6, 0.75, 0.9, 0.98)]
     # 200 permutations x 25 dims x 3 widths are inlined as rows
     _ = alt.data_transformers.disable_max_rows()
+
+    def house(ch):
+        """The record's dark serif chart chrome; text no smaller than 11 px."""
+        return (
+            ch.properties(background=BG)
+            .configure_axis(
+                labelColor=MUTED,
+                titleColor=MUTED,
+                gridColor="#1a1a20",
+                domainColor="#2e2e36",
+                labelFont="serif",
+                titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=13,
+            )
+            .configure_title(
+                color=TEXT,
+                font="serif",
+                fontSize=15,
+                anchor="start",
+                subtitleColor=MUTED,
+                subtitleFont="serif",
+                subtitleFontSize=12,
+            )
+            .configure_legend(
+                labelColor=TEXT,
+                titleColor=MUTED,
+                labelFont="serif",
+                titleFont="serif",
+                labelFontSize=12,
+                titleFontSize=12,
+                fillColor=BG,
+                labelLimit=320,
+                titleLimit=420,
+            )
+            .configure_view(stroke=None)
+        )
+
     return (
         BG,
         CYAN,
@@ -56,6 +94,7 @@ def _():
         alt,
         cache,
         e3r,
+        house,
         json,
         mo,
         np,
@@ -231,7 +270,9 @@ def _(CLAIMS, mo):
     def _label(j):
         _f = CLAIMS["then"]["loadings"][j][0]
         _n = (_f["name"] or f"feature {_f['index']}").rstrip("*")
-        return f"shared {j + 1} · {_n[:48]}"
+        if len(_n) > 56:
+            _n = _n[:56].rsplit(" ", 1)[0] + "…"
+        return f"shared {j + 1} · {_n}"
 
     _opts = {_label(j): j for j in range(25)}
     _keys = list(_opts)
@@ -302,18 +343,45 @@ def _(HUB, d_pick, np, pd, sky, x_pick, y_pick):
             }
         )
 
-    CENT = pd.concat(
-        [
-            _centroids("theme then", SKYDF.ax, SKYDF.ay, "then"),
-            _centroids("theme now", SKYDF.bx, SKYDF.by, "now"),
-        ]
-    )
-    CENT = CENT[CENT.theme != ""]
+    def _repel(c, xs, ys):
+        """Push overlapping labels apart vertically; 1100 x 720 px is the chart's plot area."""
+        sx = 1100 / max(xs.max() - xs.min(), 1e-9)
+        sy = 720 / max(ys.max() - ys.min(), 1e-9)
+        c = c.reset_index(drop=True).copy()
+        c["short"] = [t if len(t) <= 30 else t[:29] + "…" for t in c.theme]
+        px, py = c.cx.to_numpy() * sx, c.cy.to_numpy() * sy
+        w = np.array([len(t) * 6.6 + 6 for t in c.short])
+        ly = py.copy()
+        for _ in range(300):
+            moved = False
+            for a in range(len(c)):
+                for b in range(a + 1, len(c)):
+                    if abs(px[a] - px[b]) < (w[a] + w[b]) / 2 and abs(ly[a] - ly[b]) < 16:
+                        d = (16 - abs(ly[a] - ly[b])) / 2 + 0.5
+                        sgn = 1 if ly[a] >= ly[b] else -1
+                        ly[a] += sgn * d
+                        ly[b] -= sgn * d
+                        moved = True
+            if not moved:
+                break
+        c["lx"], c["ly"] = c.cx, ly / sy
+        return c
+
+    _allx = np.concatenate([SKYDF.ax, SKYDF.bx])
+    _ally = np.concatenate([SKYDF.ay, SKYDF.by])
+    _parts = []
+    for _col, _xs, _ys, _when in (
+        ("theme then", SKYDF.ax, SKYDF.ay, "then"),
+        ("theme now", SKYDF.bx, SKYDF.by, "now"),
+    ):
+        _c = _centroids(_col, _xs, _ys, _when)
+        _parts.append(_repel(_c[_c.theme != ""], _allx, _ally))
+    CENT = pd.concat(_parts, ignore_index=True)
     return CENT, SKYDF, SKY_SHIFT
 
 
 @app.cell
-def _(BG, CENT, GOLD, MUTED, RAMP, SKYDF, TEXT, alt, x_pick, y_pick):
+def _(BG, CENT, GOLD, RAMP, SKYDF, TEXT, alt, house, x_pick, y_pick):
     _tm = alt.param(
         name="tmix", value=0.0, bind=alt.binding_range(min=0, max=1, step=0.01, name="then → now ")
     )
@@ -330,10 +398,13 @@ def _(BG, CENT, GOLD, MUTED, RAMP, SKYDF, TEXT, alt, x_pick, y_pick):
             x=alt.X("x:Q", title=_xt, axis=alt.Axis(labelLimit=400)),
             y=alt.Y("y:Q", title=_yt, axis=alt.Axis(labelLimit=400)),
             color=alt.Color(
-                "loglen:Q",
-                scale=alt.Scale(range=RAMP),
+                "length (chars):Q",
+                scale=alt.Scale(type="log", range=RAMP),
                 legend=alt.Legend(
-                    title="note length (log chars)", orient="bottom-left", gradientLength=160
+                    title="note length (characters)",
+                    orient="bottom-left",
+                    gradientLength=180,
+                    format="~s",
                 ),
             ),
             shape=alt.Shape(
@@ -362,43 +433,51 @@ def _(BG, CENT, GOLD, MUTED, RAMP, SKYDF, TEXT, alt, x_pick, y_pick):
         )
         .add_params(_hover)
     )
-    _lab = (
-        alt.Chart(CENT)
-        .transform_calculate(
-            a="datum.when == 'then' ? 1 - tmix : tmix",
-            short="length(datum.theme) > 30 ? substring(datum.theme, 0, 29) + '…' : datum.theme",
-        )
-        .mark_text(font="serif", fontSize=12.5, fontWeight=500, dy=-2)
-        .encode(
-            x="cx:Q",
-            y="cy:Q",
-            text="short:N",
-            color=alt.Color(
-                "when:N",
-                scale=alt.Scale(domain=["then", "now"], range=[TEXT, GOLD]),
-                legend=alt.Legend(title="theme centroids", orient="top-right", symbolType="circle"),
-            ),
-            opacity=alt.Opacity("a:Q", scale=None),
-            tooltip=[alt.Tooltip("theme:N"), alt.Tooltip("n:Q", title="members"), "when:N"],
-        )
+    _cent = alt.Chart(CENT).transform_calculate(a="datum.when == 'then' ? 1 - tmix : tmix")
+    _halo = _cent.mark_text(
+        font="serif", fontSize=12.5, fontWeight=500, stroke=BG, strokeWidth=4, strokeJoin="round"
+    ).encode(x="lx:Q", y="ly:Q", text="short:N", opacity=alt.Opacity("a:Q", scale=None))
+    _lead = _cent.mark_rule(strokeWidth=0.8).encode(
+        x="cx:Q",
+        y="cy:Q",
+        x2="lx:Q",
+        y2="ly:Q",
+        color=alt.Color(
+            "when:N", scale=alt.Scale(domain=["then", "now"], range=[TEXT, GOLD]), legend=None
+        ),
+        opacity=alt.Opacity("a:Q", scale=None),
     )
-    SKYCHART = (
-        alt.layer(_pts, _lab)
+    _lab = _cent.mark_text(font="serif", fontSize=12.5, fontWeight=500).encode(
+        x="lx:Q",
+        y="ly:Q",
+        text="short:N",
+        color=alt.Color(
+            "when:N",
+            scale=alt.Scale(domain=["then", "now"], range=[TEXT, GOLD]),
+            legend=alt.Legend(
+                title="theme names, at each theme's center",
+                orient="top-right",
+                symbolType="circle",
+                labelExpr="datum.label == 'then' ? 'Aug 8 themes (slider left)' : 'Oct 27 themes (slider right)'",
+            ),
+        ),
+        opacity=alt.Opacity("a:Q", scale=None),
+        tooltip=[alt.Tooltip("theme:N"), alt.Tooltip("n:Q", title="members"), "when:N"],
+    )
+    SKYCHART = house(
+        alt.layer(_pts, _lead, _halo, _lab)
         .add_params(_tm)
-        .properties(width=1100, height=720, background=BG)
-        .configure_axis(
-            labelColor=MUTED,
-            titleColor=MUTED,
-            gridColor="#16161b",
-            domainColor="#2e2e36",
-            labelFont="serif",
-            titleFont="serif",
-            titleFontSize=13,
+        .properties(
+            width=1100,
+            height=720,
+            title=alt.TitleParams(
+                "Do the themes sit apart on the directions both lenses agree on?",
+                subtitle=[
+                    "dot: one note (diamond Instagram, circle YouTube and web), colored by length",
+                    "name: a theme's center, joined by a thin line when pushed clear of a neighbor · slider below trades August's themes for October's",
+                ],
+            ),
         )
-        .configure_legend(
-            labelColor=TEXT, titleColor=MUTED, labelFont="serif", titleFont="serif", fillColor=BG
-        )
-        .configure_view(stroke=None)
     )
     return (SKYCHART,)
 
@@ -428,10 +507,8 @@ def _(SKYCHART, SKY_SHIFT, d_pick, mo, x_pick, y_pick):
 
 @app.cell
 def _(
-    BG,
     CLAIMS,
     CYAN,
-    DIM,
     GOLD,
     MUTED,
     RECORD,
@@ -439,98 +516,123 @@ def _(
     TEXT,
     alt,
     d_pick,
+    house,
     mo,
+    np,
     pd,
 ):
     _d = str(d_pick.value)
-    _perm = []
-    for _p in CLAIMS["then"]["spectra"][_d]["perm"]:
-        _perm += [{"dim": j + 1, "r": r} for j, r in enumerate(_p)]
+    _inputs = ["Aug 8 · the record", "Dec · Aug 8 themes", "Dec · Oct 27 themes"]
+    # the three readings sit side by side inside each dimension's column
+    _off = dict(zip(_inputs, (-0.24, 0.0, 0.24)))
+    _permarr = np.asarray(CLAIMS["then"]["spectra"][_d]["perm"])
+    _perm = [{"pos": j + 1, "r": float(r)} for _p in _permarr for j, r in enumerate(_p)]
+    _p95 = pd.DataFrame(
+        {"pos": np.arange(1, _permarr.shape[1] + 1), "p95": np.percentile(_permarr, 95, axis=0)}
+    )
+    _p95["dim"] = _p95.pos
     _res = []
     if _d == "50":
-        for _u in ("then", "now"):
-            for _s in RESAMPLES[_u]:
-                _res += [{"dim": j + 1, "r": r} for j, r in enumerate(_s["heldout"])]
+        for _u, _name in (("then", _inputs[1]), ("now", _inputs[2])):
+            for _s0 in RESAMPLES[_u]:
+                _res += [{"pos": j + 1 + _off[_name], "r": r} for j, r in enumerate(_s0["heldout"])]
     _obs = []
-    for _u, _name in (("then", "Dec · Aug 8 themes"), ("now", "Dec · Oct 27 themes")):
+    for _u, _name in (("then", _inputs[1]), ("now", _inputs[2])):
         _obs += [
-            {"dim": j + 1, "r": r, "input": _name}
+            {"dim": j + 1, "pos": j + 1 + _off[_name], "r": r, "input": _name}
             for j, r in enumerate(CLAIMS[_u]["spectra"][_d]["heldout"])
         ]
     _obs += [
-        {"dim": j + 1, "r": r, "input": "Aug 8 · the record"}
+        {"dim": j + 1, "pos": j + 1 + _off[_inputs[0]], "r": r, "input": _inputs[0]}
         for j, r in enumerate(RECORD["sweep"][_d]["heldout"])
     ]
-    _strat = [{"dim": j + 1, "r": r} for j, r in enumerate(CLAIMS["then"]["strat_mean"])]
-    _inputs = ["Aug 8 · the record", "Dec · Aug 8 themes", "Dec · Oct 27 themes"]
+    _strat = pd.DataFrame(
+        [{"pos": j + 1, "r": r} for j, r in enumerate(CLAIMS["then"]["strat_mean"])]
+    )
     _cs = alt.Scale(domain=_inputs, range=[TEXT, CYAN, GOLD])
-    _x = alt.X("dim:O", title="canonical dimension", axis=alt.Axis(labelAngle=0))
-    _y = alt.Y("r:Q", title="held-out canonical correlation", scale=alt.Scale(domain=[-0.3, 1]))
+    _x = alt.X(
+        "pos:Q",
+        title="shared dimension (strongest first)",
+        scale=alt.Scale(domain=[0.4, 25.6], nice=False),
+        axis=alt.Axis(values=list(range(1, 26)), format="d", grid=False),
+    )
+    _y = alt.Y(
+        "r:Q",
+        title="held-out correlation between the two lenses",
+        scale=alt.Scale(domain=[-0.3, 1]),
+    )
+    # each shuffled pairing is one faint tick; 200 of them build the grey band
     _nullm = (
         alt.Chart(pd.DataFrame(_perm))
-        .mark_tick(color=DIM, thickness=1.2, size=16, opacity=0.55)
+        .mark_tick(color=MUTED, opacity=0.07, thickness=1.5, size=34, orient="horizontal")
+        .encode(x=_x, y=_y)
+    )
+    _p95m = (
+        alt.Chart(_p95)
+        .mark_tick(color=TEXT, thickness=2, size=36, orient="horizontal")
+        .encode(
+            x=_x,
+            y=alt.Y("p95:Q"),
+            tooltip=[
+                alt.Tooltip("dim:Q", title="shared dim"),
+                alt.Tooltip("p95:Q", format=".3f", title="95% of shuffles below"),
+            ],
+        )
+    )
+    _resm = (
+        alt.Chart(pd.DataFrame(_res) if _res else pd.DataFrame({"pos": [], "r": []}))
+        .mark_tick(color=MUTED, opacity=0.25, thickness=1.2, size=9, orient="horizontal")
         .encode(x=_x, y=_y)
     )
     _strm = (
-        alt.Chart(pd.DataFrame(_strat).assign(what="within-medium shuffle (mean)"))
-        .mark_line(strokeDash=[4, 3], color="#6a6a74", strokeWidth=1.4)
+        alt.Chart(_strat)
+        .mark_line(strokeDash=[4, 3], color=MUTED, strokeWidth=1.4)
         .encode(x=_x, y=_y)
     )
-    _resm = (
-        alt.Chart(pd.DataFrame(_res) if _res else pd.DataFrame({"dim": [], "r": []}))
-        .mark_tick(color="#6a6a74", thickness=1.5, size=10, opacity=0.6)
-        .encode(x=_x, y=_y)
+    _o = alt.Chart(pd.DataFrame(_obs)).encode(
+        x=_x,
+        y=_y,
+        color=alt.Color(
+            "input:N",
+            scale=_cs,
+            legend=alt.Legend(orient="top-right", title="the real fit, three readings"),
+        ),
+        tooltip=[
+            "input",
+            alt.Tooltip("dim:Q", title="shared dim"),
+            alt.Tooltip("r:Q", format=".3f", title="held-out r"),
+        ],
     )
-    _o = (
-        alt.Chart(pd.DataFrame(_obs))
-        .mark_line(point=alt.OverlayMarkDef(size=36, filled=True), strokeWidth=1.8)
-        .encode(
-            x=_x,
-            y=_y,
-            color=alt.Color(
-                "input:N", scale=_cs, legend=alt.Legend(orient="bottom-left", title=None)
+    _ol = _o.mark_line(strokeWidth=1, opacity=0.5)
+    _od = _o.mark_circle(size=46, opacity=1)
+    _notes = pd.DataFrame(
+        [
+            {
+                "pos": 1.5,
+                "r": float(_strat.r.iloc[0]) - 0.02,
+                "t": "← medium kept, notes shuffled (dashed)",
+            },
+            {"pos": 13, "r": -0.24, "t": "grey band: 200 fits with the note pairing shuffled"},
+        ]
+    )
+    _nt = (
+        alt.Chart(_notes)
+        .mark_text(align="left", font="serif", fontSize=12, color=MUTED)
+        .encode(x=_x, y=_y, text="t:N")
+    )
+    _ch = house(
+        alt.layer(_nullm, _resm, _strm, _p95m, _ol, _od, _nt).properties(
+            width=1100,
+            height=420,
+            title=alt.TitleParams(
+                "Is each shared dimension stronger than chance?",
+                subtitle=[
+                    "grey band: fits with the note pairing shuffled · white tick: 95% of them fall below it",
+                    "dots: the real fit (record, December on August themes, December on October themes, left to right)"
+                    + (" · faint ticks around the dots: 90% resamples" if _res else ""),
+                ],
             ),
-            strokeDash=alt.condition(
-                alt.datum.input == "Aug 8 · the record", alt.value([2, 2]), alt.value([1, 0])
-            ),
-            tooltip=["input", "dim", alt.Tooltip("r:Q", format=".3f")],
         )
-    )
-    _key = pd.DataFrame(
-        {
-            "what": [
-                "pairing shuffled (200 nulls)",
-                "90% resamples (null)",
-                "medium kept, notes shuffled",
-            ],
-            "x": [0, 0, 0],
-        }
-    )
-    _keyc = (
-        alt.Chart(_key)
-        .mark_point(opacity=0)
-        .encode(
-            color=alt.Color(
-                "what:N",
-                scale=alt.Scale(domain=list(_key.what), range=[DIM, "#6a6a74", "#6a6a74"]),
-                legend=alt.Legend(title="nulls", orient="top-right", symbolType="stroke"),
-            )
-        )
-    )
-    _ch = (
-        alt.layer(_nullm, _resm, _strm, _o, _keyc)
-        .resolve_scale(color="independent")
-        .properties(width=1100, height=380, background=BG)
-        .configure_axis(
-            labelColor=MUTED,
-            titleColor=MUTED,
-            gridColor="#16161b",
-            domainColor="#2e2e36",
-            labelFont="serif",
-            titleFont="serif",
-        )
-        .configure_legend(labelColor=TEXT, titleColor=MUTED, labelFont="serif", fillColor=BG)
-        .configure_view(stroke=None)
     )
     _s = CLAIMS["now"]["spectra"][_d]
     mo.vstack(
@@ -540,7 +642,7 @@ def _(
                 f"<span style='color:#9a968f'>At width {_d}, {_s['n_survive']} of 25 dimensions clear their "
                 f"permutation null's 95th percentile; the best any shuffled pairing ever reached is "
                 f"{max(_s['perm_max']):.3f}. The dashed grey line is the within-medium shuffle: it stays high "
-                f"only on the one medium axis. The two December lines coincide: the spectrum never reads the theme labels, and the labels are all that changed.{' Resample ticks are drawn at width 50, where they were run.' if _d != '50' else ''}</span>"
+                f"only on the one medium axis. The two December readings coincide: the spectrum never reads the theme labels, and the labels are all that changed.{' Resample ticks are drawn at width 50, where they were run.' if _d != '50' else ''}</span>"
             ),
             d_pick,
             _ch,
@@ -550,9 +652,10 @@ def _(
 
 
 @app.cell
-def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
+def _(CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, house, mo, pd):
+    _inputs = ["Dec · Aug 8 themes", "Dec · Oct 27 themes"]
     _rows = []
-    for _u, _name in (("then", "Dec · Aug 8 themes"), ("now", "Dec · Oct 27 themes")):
+    for _u, _name in zip(("then", "now"), _inputs):
         for _r, _l in zip(CLAIMS[_u]["dims"], CLAIMS[_u]["loadings"]):
             _rows.append(
                 {
@@ -563,15 +666,39 @@ def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
             )
     _df = pd.DataFrame(_rows)
     _top = float(max(_df.theme.max(), _df.medium.max())) * 1.08
-    _cs = alt.Scale(domain=["Dec · Aug 8 themes", "Dec · Oct 27 themes"], range=[CYAN, GOLD])
-    _diag = (
-        alt.Chart(pd.DataFrame({"x": [0, _top], "y": [0, _top]}))
-        .mark_line(color=RED, strokeDash=[5, 4], strokeWidth=1)
-        .encode(x="x:Q", y="y:Q")
+    _cs = alt.Scale(domain=_inputs, range=[CYAN, GOLD])
+    _sc = alt.Scale(domain=[-0.02, _top], nice=False)
+    _guides = pd.DataFrame(
+        [
+            {"x": 0, "y": 0, "g": "equal"},
+            {"x": _top, "y": _top, "g": "equal"},
+            {"x": 0, "y": 0, "g": "half"},
+            {"x": _top, "y": _top / 2, "g": "half"},
+        ]
+    )
+    _diag = alt.layer(
+        *[
+            alt.Chart(_guides[_guides.g == g])
+            .mark_line(strokeDash=[5, 4], strokeWidth=1, color=col)
+            .encode(x=alt.X("x:Q", scale=_sc), y=alt.Y("y:Q", scale=_sc))
+            for g, col in (("equal", RED), ("half", MUTED))
+        ]
+    )
+    _gl = (
+        alt.Chart(
+            pd.DataFrame(
+                [
+                    {"x": _top * 0.62, "y": _top * 0.62, "t": "theme = medium"},
+                    {"x": _top * 0.80, "y": _top * 0.40, "t": "theme = 2 × medium"},
+                ]
+            )
+        )
+        .mark_text(align="left", dx=8, dy=10, font="serif", fontSize=12, color=MUTED)
+        .encode(x="x:Q", y="y:Q", text="t:N")
     )
     _pairs = (
         alt.Chart(_df)
-        .mark_line(color="#55555e", strokeWidth=0.8)
+        .mark_line(color="#6a6a74", strokeWidth=1)
         .encode(x="theme:Q", y="medium:Q", detail="dim:O")
     )
     _pts = (
@@ -580,16 +707,14 @@ def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
         .encode(
             x=alt.X(
                 "theme:Q",
-                title="theme explains (excess eta²)",
-                scale=alt.Scale(domain=[-0.02, _top]),
+                title="share of the dimension explained by theme (excess eta²)",
+                scale=_sc,
             ),
-            y=alt.Y(
-                "medium:Q",
-                title="medium explains (excess eta²)",
-                scale=alt.Scale(domain=[-0.02, _top]),
-            ),
+            y=alt.Y("medium:Q", title="share explained by medium (excess eta²)", scale=_sc),
             color=alt.Color(
-                "input:N", scale=_cs, legend=alt.Legend(orient="top-right", title=None)
+                "input:N",
+                scale=_cs,
+                legend=alt.Legend(orient="top-left", title="one dot per dimension, theme labels"),
             ),
             tooltip=[
                 "input",
@@ -601,30 +726,48 @@ def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
             ],
         )
     )
-    _txt = (
-        alt.Chart(_df[_df.input == "Dec · Aug 8 themes"])
-        .mark_text(dx=9, dy=-6, font="serif", fontSize=11, color=MUTED)
-        .encode(x="theme:Q", y="medium:Q", text="dim:O")
+    _means = pd.DataFrame(
+        [
+            {
+                "input": _name,
+                "theme": CLAIMS[_u]["excess_theme"],
+                "medium": CLAIMS[_u]["excess_medium"],
+            }
+            for _u, _name in zip(("then", "now"), _inputs)
+        ]
     )
-    _ch = (
-        alt.layer(_diag, _pairs, _pts, _txt)
-        .properties(
-            width=560,
-            height=520,
-            background=BG,
-            title="each shared dimension: topic or medium? (red: equal)",
+    _mean = (
+        alt.Chart(_means)
+        .mark_point(shape="cross", size=260, strokeWidth=2.5, filled=False, opacity=1)
+        .encode(
+            x="theme:Q",
+            y="medium:Q",
+            color=alt.Color("input:N", scale=_cs, legend=None),
+            tooltip=[
+                "input",
+                alt.Tooltip("theme:Q", format=".3f", title="mean theme"),
+                alt.Tooltip("medium:Q", format=".3f", title="mean medium"),
+            ],
         )
-        .configure_axis(
-            labelColor=MUTED,
-            titleColor=MUTED,
-            gridColor="#16161b",
-            domainColor="#2e2e36",
-            labelFont="serif",
-            titleFont="serif",
+    )
+    # numbers only where the dots stand clear of the crowd near the origin
+    _txt = (
+        alt.Chart(_df[(_df.input == _inputs[1]) & ((_df.theme > 0.45) | (_df.medium > 0.1))])
+        .mark_text(dx=10, dy=-8, font="serif", fontSize=12, color=TEXT)
+        .encode(x="theme:Q", y="medium:Q", text=alt.Text("dim:O"))
+    )
+    _ch = house(
+        alt.layer(_diag, _gl, _pairs, _pts, _mean, _txt).properties(
+            width=600,
+            height=560,
+            title=alt.TitleParams(
+                "Does theme explain the shared dimensions more than medium does?",
+                subtitle=[
+                    "dot: one shared dimension, read with each theme set (a grey line joins the two)",
+                    "below the red line theme wins · cross: the mean, which must sit below the grey 2× line",
+                ],
+            ),
         )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-        .configure_legend(labelColor=TEXT, labelFont="serif", fillColor=BG)
-        .configure_view(stroke=None)
     )
     _t, _n = CLAIMS["then"], CLAIMS["now"]
     mo.vstack(
@@ -632,7 +775,7 @@ def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
             mo.md("## Clause 2: topic, or medium?"),
             mo.md(
                 f"<span style='color:#9a968f'>Each dot is one of the 25 shared directions; a thin line joins its "
-                f"two readings. Below the red line, theme explains it better than medium. Under August's themes "
+                f"two readings; numbered dots are the ones standing clear of the crowd. Below the red line, theme explains it better than medium. Under August's themes "
                 f"the mean is {_t['excess_theme']:.3f} theme against {_t['excess_medium']:.3f} medium "
                 f"({_t['excess_theme'] / max(_t['excess_medium'], 1e-9):.1f}x); under October's, "
                 f"{_n['excess_theme']:.3f} against {_n['excess_medium']:.3f} "
@@ -646,62 +789,99 @@ def _(BG, CLAIMS, CYAN, GOLD, MUTED, RED, TEXT, alt, mo, pd):
 
 
 @app.cell
-def _(BG, CLAIMS, CYAN, DIM, GOLD, MUTED, RECORD, TEXT, alt, mo, pd):
+def _(CLAIMS, CYAN, GOLD, MUTED, RECORD, TEXT, alt, house, mo, pd):
+    _inputs = ["Aug 8 · the record", "Dec · Aug 8 themes", "Dec · Oct 27 themes"]
+    _off = dict(zip(_inputs, (-0.25, 0.0, 0.25)))
+    _ms = [1, 2, 5, 10, 25]
     _obs, _ctrl = [], []
-    for _u, _name in (("then", "Dec · Aug 8 themes"), ("now", "Dec · Oct 27 themes")):
-        for _m, _v in CLAIMS[_u]["payoff"]["sweep"].items():
-            _obs.append(
-                {
-                    "m": int(_m),
-                    "input": _name,
-                    "ARI vs themes": _v["ari_themes"],
-                    "source purity": _v["purity"],
-                }
-            )
-            _ctrl += [
-                {
-                    "m": int(_m),
-                    "input": _name,
-                    "ARI vs themes": c["ari_themes"],
-                    "source purity": c["purity"],
-                }
-                for c in _v["control"]
-            ]
-    for _m, _v in RECORD["payoff"]["m_sweep"].items():
+
+    def _add(name, m, v, ctrl):
+        pos = _ms.index(m) + _off[name]
         _obs.append(
             {
-                "m": int(_m),
-                "input": "Aug 8 · the record",
-                "ARI vs themes": _v["qwen_private"]["ari_themes"],
-                "source purity": _v["qwen_private"]["purity"],
+                "m": m,
+                "pos": pos,
+                "input": name,
+                "ARI vs themes": v["ari_themes"],
+                "source purity": v["purity"],
             }
         )
-    _O, _C = pd.DataFrame(_obs), pd.DataFrame(_ctrl)
-    _inputs = ["Aug 8 · the record", "Dec · Aug 8 themes", "Dec · Oct 27 themes"]
-    _cs = alt.Scale(domain=_inputs, range=[TEXT, CYAN, GOLD])
-    _x = alt.X("m:O", title="shared directions removed from Qwen", axis=alt.Axis(labelAngle=0))
+        _ctrl.extend(
+            {
+                "m": m,
+                "pos": pos,
+                "input": name,
+                "ARI vs themes": c["ari_themes"],
+                "source purity": c["purity"],
+            }
+            for c in ctrl
+        )
 
-    def _panel(q, title, refs):
+    for _m, _v in RECORD["payoff"]["m_sweep"].items():
+        _add(_inputs[0], int(_m), _v["qwen_private"], _v["random_control"])
+    for _u, _name in (("then", _inputs[1]), ("now", _inputs[2])):
+        for _m, _v in CLAIMS[_u]["payoff"]["sweep"].items():
+            _add(_name, int(_m), _v, _v["control"])
+    _O, _C = pd.DataFrame(_obs), pd.DataFrame(_ctrl)
+    _cs = alt.Scale(domain=_inputs, range=[TEXT, CYAN, GOLD])
+    _x = alt.X(
+        "pos:Q",
+        title="shared directions removed from Qwen",
+        scale=alt.Scale(domain=[-0.5, 5.9], nice=False),
+        axis=alt.Axis(
+            values=list(range(5)),
+            labelExpr=f"{_ms}[datum.value]",
+            grid=False,
+        ),
+    )
+
+    def _panel(q, title, subtitle, refs):
+        y = alt.Y(f"{q}:Q", title=q, scale=alt.Scale(zero=False))
         c = (
             alt.Chart(_C)
-            .mark_tick(color=DIM, thickness=2.2, size=22, opacity=0.95)
-            .encode(
-                x=_x, y=alt.Y(f"{q}:Q", title=q, scale=alt.Scale(zero=False)), xOffset="input:N"
-            )
-        )
-        o = (
-            alt.Chart(_O)
-            .mark_line(point=alt.OverlayMarkDef(size=60, filled=True), strokeWidth=2)
+            .mark_tick(color=MUTED, thickness=1.5, size=22, opacity=0.45, orient="horizontal")
             .encode(
                 x=_x,
-                y=f"{q}:Q",
-                color=alt.Color(
-                    "input:N", scale=_cs, legend=alt.Legend(orient="bottom", title=None)
-                ),
-                tooltip=["input", "m", alt.Tooltip(f"{q}:Q", format=".3f")],
+                y=y,
+                tooltip=[
+                    alt.Tooltip("input:N", title="random removal for"),
+                    alt.Tooltip("m:Q", title="directions removed"),
+                    alt.Tooltip(f"{q}:Q", format=".3f"),
+                ],
             )
         )
-        lay = [c, o]
+        lo = (
+            alt.Chart(_C)
+            .mark_tick(color=TEXT, thickness=2, size=26, orient="horizontal")
+            .encode(
+                x=alt.X("pos:Q"),
+                y=alt.Y(f"min({q}):Q"),
+                detail="pos:Q",
+                tooltip=[
+                    alt.Tooltip("input:N"),
+                    alt.Tooltip(f"min({q}):Q", format=".3f", title="lowest random removal"),
+                ],
+            )
+        )
+        o = alt.Chart(_O).encode(
+            x=_x,
+            y=f"{q}:Q",
+            color=alt.Color(
+                "input:N",
+                scale=_cs,
+                legend=alt.Legend(
+                    orient="bottom",
+                    title="residual after removing shared directions",
+                    direction="horizontal",
+                ),
+            ),
+            tooltip=[
+                "input",
+                alt.Tooltip("m:Q", title="directions removed"),
+                alt.Tooltip(f"{q}:Q", format=".3f"),
+            ],
+        )
+        lay = [c, lo, o.mark_line(strokeWidth=1.5, opacity=0.6), o.mark_circle(size=80, opacity=1)]
         if refs:
             rdf = pd.DataFrame(refs)
             lay.append(
@@ -709,7 +889,16 @@ def _(BG, CLAIMS, CYAN, DIM, GOLD, MUTED, RECORD, TEXT, alt, mo, pd):
                 .mark_rule(strokeDash=[3, 3], color=MUTED)
                 .encode(y="v:Q", tooltip=["what", alt.Tooltip("v:Q", format=".3f")])
             )
-        return alt.layer(*lay).properties(width=520, height=340, title=title)
+            lay.append(
+                alt.Chart(rdf.assign(pos=4.5))
+                .mark_text(align="left", dy=-8, font="serif", fontSize=12, color=MUTED)
+                .encode(x=_x, y="v:Q", text="what:N")
+            )
+        return alt.layer(*lay).properties(
+            width=520,
+            height=360,
+            title=alt.TitleParams(title, subtitle=subtitle),
+        )
 
     _ref = CLAIMS["then"]["payoff"]["ref"]
     _p25 = {u: CLAIMS[u]["payoff"]["sweep"]["25"]["purity"] for u in ("then", "now")}
@@ -718,44 +907,39 @@ def _(BG, CLAIMS, CYAN, DIM, GOLD, MUTED, RECORD, TEXT, alt, mo, pd):
         c["purity"] for u in ("then", "now") for c in CLAIMS[u]["payoff"]["sweep"]["25"]["control"]
     )
     _maj = _ref["purity_majority"]
-    _ch = (
+    _ch = house(
         alt.hconcat(
             _panel(
                 "ARI vs themes",
-                "agreement with the themes, private residual vs random removal (grey)",
+                "Does removing shared directions erase the themes?",
+                [
+                    "grey ticks: random directions removed instead · white tick: the lowest of them",
+                    "dot below its white tick: themes lost beyond any random removal",
+                ],
                 [],
             ),
             _panel(
                 "source purity",
-                "source purity: lower is more source-neutral (dashed: plain re-cluster, majority share)",
+                "Does the residual cluster more source-neutrally?",
                 [
-                    {"what": "plain Qwen re-cluster", "v": _ref["purity_recluster"]},
-                    {
-                        "what": "majority share (clusters carrying no source signal)",
-                        "v": _ref["purity_majority"],
-                    },
+                    "lower is more neutral · ticks as on the left · dashed: plain Qwen re-cluster,",
+                    "and the majority share that clusters with no source signal would show",
+                ],
+                [
+                    {"what": "plain re-cluster", "v": _ref["purity_recluster"]},
+                    {"what": "majority share", "v": _ref["purity_majority"]},
                 ],
             ),
+            spacing=60,
         )
-        .properties(background=BG)
-        .configure_axis(
-            labelColor=MUTED,
-            titleColor=MUTED,
-            gridColor="#16161b",
-            domainColor="#2e2e36",
-            labelFont="serif",
-            titleFont="serif",
-        )
-        .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
-        .configure_legend(labelColor=TEXT, labelFont="serif", fillColor=BG)
-        .configure_view(stroke=None)
     )
     mo.vstack(
         [
             mo.md("## Clause 3: does the private residual buy anything?"),
             mo.md(
                 f"<span style='color:#9a968f'>Grey ticks: the same number of random directions removed "
-                f"({len(CLAIMS['then']['payoff']['sweep']['25']['control'])} seeds per step, per input; this is "
+                f"({len(CLAIMS['then']['payoff']['sweep']['25']['control'])} seeds per step for each December input, "
+                f"{len(RECORD['payoff']['m_sweep']['25']['random_control'])} in the record; this is "
                 "the null). Removing shared directions destroys the themes; removing random ones does not. "
                 f"Source purity is where the record and this rerun disagree with the record's prose: with 25 "
                 f"directions out, the residual's purity ({_p25['then']:.3f} then, {_p25['now']:.3f} now; the "
@@ -774,16 +958,15 @@ def _(BG, CLAIMS, CYAN, DIM, GOLD, MUTED, RECORD, TEXT, alt, mo, pd):
 
 @app.cell
 def _(
-    BG,
     CLAIMS,
     CYAN,
-    DIM,
     GOLD,
     MUTED,
     RECORD,
     RESAMPLES,
     TEXT,
     alt,
+    house,
     mo,
     pd,
 ):
@@ -831,45 +1014,62 @@ def _(
         "resample · Oct 27 themes",
         "Dec · Oct 27 themes",
     ]
-    _cs = alt.Scale(domain=_kinds, range=[DIM, TEXT, CYAN, DIM, GOLD])
+    _cs = alt.Scale(domain=_kinds, range=[MUTED, TEXT, CYAN, MUTED, GOLD])
+    _plain = {
+        "held-out r, dim 1": "lens agreement, strongest dimension",
+        "held-out r, dim 25": "lens agreement, 25th dimension",
+        "excess eta² theme": "share explained by theme",
+        "excess eta² medium": "share explained by medium",
+        "Qwen-private ARI (25 out)": "theme agreement after 25 removed (ARI)",
+        "Qwen-private purity (25 out)": "source purity after 25 removed",
+    }
 
     def _one(w):
         return (
             alt.Chart(_df[_df.what == w])
-            .transform_calculate(jitter="(random() - 0.5) * 14")
-            .mark_circle(opacity=0.9)
+            .transform_calculate(
+                rs="indexof(datum.kind, 'resample') == 0",
+            )
+            .transform_calculate(jitter="datum.rs ? (random() - 0.5) * 16 : 0")
+            .mark_circle()
             .encode(
-                x=alt.X("v:Q", title=w, scale=alt.Scale(zero=False)),
-                y=alt.Y("kind:N", sort=_kinds, title=None, axis=alt.Axis(labelLimit=150)),
+                x=alt.X(
+                    "v:Q",
+                    title=_plain[w],
+                    scale=alt.Scale(zero=False),
+                    axis=alt.Axis(tickCount=5, labelOverlap=True),
+                ),
+                y=alt.Y(
+                    "kind:N",
+                    sort=_kinds,
+                    title=None,
+                    scale=alt.Scale(type="point", padding=0.5),
+                    axis=alt.Axis(labelLimit=200, labelPadding=6),
+                ),
                 yOffset=alt.YOffset("jitter:Q", scale=None),
-                size=alt.condition(
-                    "indexof(datum.kind, 'resample') == 0", alt.value(40), alt.value(140)
-                ),
-                color=alt.Color(
-                    "kind:N", scale=_cs, legend=alt.Legend(orient="bottom", title=None, columns=5)
-                ),
+                size=alt.condition("datum.rs", alt.value(36), alt.value(150)),
+                opacity=alt.condition("datum.rs", alt.value(0.35), alt.value(1)),
+                color=alt.Color("kind:N", scale=_cs, legend=None),
                 tooltip=["kind", alt.Tooltip("v:Q", format=".3f")],
             )
-            .properties(width=280, height=170)
+            .properties(width=250, height=180)
         )
 
     _ks = list(_q)
-    _ch = (
+    _ch = house(
         alt.vconcat(
-            alt.hconcat(*[_one(k) for k in _ks[:3]]),
-            alt.hconcat(*[_one(k) for k in _ks[3:]]),
+            alt.hconcat(*[_one(k) for k in _ks[:3]], spacing=24),
+            alt.hconcat(*[_one(k) for k in _ks[3:]], spacing=24),
+            spacing=30,
+        ).properties(
+            title=alt.TitleParams(
+                "Is the change from August to now bigger than resampling noise?",
+                subtitle=[
+                    "grey cloud: the same claim on 90% subsamples of each input · big dot: the full input",
+                    "a change counts only where a colored dot leaves the other input's grey cloud",
+                ],
+            )
         )
-        .properties(background=BG)
-        .configure_axis(
-            labelColor=MUTED,
-            titleColor=MUTED,
-            gridColor="#16161b",
-            domainColor="#2e2e36",
-            labelFont="serif",
-            titleFont="serif",
-        )
-        .configure_legend(labelColor=TEXT, labelFont="serif", fillColor=BG)
-        .configure_view(stroke=None)
     )
     _n = len(RESAMPLES["then"])
     mo.vstack(
