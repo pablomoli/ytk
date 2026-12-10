@@ -17,7 +17,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-SETTLE_MS = 40_000  # first render: every cell runs and every chart compiles
+SELECTOR = ".vega-embed, .marimo-anywidget, [data-anywidget]"
+STABLE_S = 15  # chart count unchanged this long = every cell has rendered
+MAX_S = 600  # section 17 takes about 150 s on first render
 
 
 def main(url: str, out: Path) -> None:
@@ -27,9 +29,16 @@ def main(url: str, out: Path) -> None:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1600, "height": 1100})
         page.goto(url, wait_until="networkidle", timeout=180_000)
-        page.wait_for_timeout(SETTLE_MS)
+        last, since = -1, 0
+        for _ in range(MAX_S):
+            n = page.locator(SELECTOR).count()
+            since = since + 1 if n == last else 0
+            last = n
+            if since >= STABLE_S and n > 0:
+                break
+            page.wait_for_timeout(1000)
         page.screenshot(path=str(out / "00-page.png"))
-        charts = page.locator(".vega-embed, .marimo-anywidget, [data-anywidget]")
+        charts = page.locator(SELECTOR)
         n = charts.count()
         for i in range(n):
             el = charts.nth(i)
