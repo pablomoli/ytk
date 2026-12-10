@@ -45,6 +45,19 @@ dev = [
 # before writing GLSL (labs/). Separate from dev so CI never pulls it.
 lab = ["marimo>=0.10", "matplotlib>=3.9", "numpy>=1.26", "pillow>=10.0"]
 
+# Experiment figures and their notebooks (docs/assets/): locked here so a redraw
+# uses the versions that drew the record. Run with `uv run --group figures`.
+[dependency-groups]
+figures = [
+    "marimo>=0.10",
+    "matplotlib>=3.9",
+    "altair>=5.4",
+    "pandas>=2.2",
+    "vl-convert-python>=1.7",  # Altair charts to PNG without a browser
+    "umap-learn>=0.5.12",
+    "pillow>=10.0",
+]
+
 [project.scripts]
 ytk = "ytk.cli:cli"
 
@@ -166,3 +179,6 @@ filterwarnings = [
     "ignore:Tensorflow not installed:ImportWarning:umap",
     "ignore:The keyword argument 'nopython=False' was supplied:Warning:numba\\..*",
 ]
+
+[tool.marimo.display]
+theme = "dark"
