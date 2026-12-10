@@ -32,3 +32,8 @@ body, #root { background: #08080a; }
 }
 #vg-tooltip-element img { max-width: 280px; max-height: 180px; display: block; }
 #vg-tooltip-element td.key { color: #9a968f !important; }
+/* Vega-bound sliders (alt.param bind=binding_range) run in the browser */
+.vega-bindings { color: #eceae7; font-family: "Besley", Georgia, serif; padding: 6px 0 0 4px; }
+.vega-bindings .vega-bind { display: inline-flex; align-items: center; gap: 6px; margin-right: 22px; }
+.vega-bindings .vega-bind-name { color: #9a968f; }
+.vega-bindings input[type="range"] { accent-color: #f2b950; width: 180px; }

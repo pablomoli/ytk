@@ -169,10 +169,7 @@ def _(MAPS, mo):
     names = list(MAPS)
     then_pick = mo.ui.dropdown(names, value=names[0], label="then")
     now_pick = mo.ui.dropdown(names, value=names[min(1, len(names) - 1)], label="now")
-    t = mo.ui.slider(0, 1, step=0.02, value=1.0, label="then → now", show_value=True)
-    lon = mo.ui.slider(-180, 180, step=2, value=-20, label="turn", show_value=True)
-    lat = mo.ui.slider(-90, 90, step=2, value=-15, label="tilt", show_value=True)
-    return lat, lon, now_pick, t, then_pick
+    return now_pick, then_pick
 
 
 @app.cell
@@ -201,37 +198,33 @@ def _(DIRS, align, now_pick, np, then_pick):
 
 
 @app.cell
-def _(HUB, ITEMS, np, pd, t):
-    def slerp(a, b, s):
-        w = np.arccos(np.clip(a @ b, -1, 1))
-        if w < 1e-6:
-            return a
-        return (np.sin((1 - s) * w) * a + np.sin(s * w) * b) / np.sin(w)
-
+def _(HUB, ITEMS, np, pd):
     def lonlat(v):
         return float(np.degrees(np.arctan2(v[1], v[0]))), float(np.degrees(np.arcsin(v[2])))
 
     _out = []
     for _r in ITEMS:
-        _v = slerp(_r["a"], _r["b"], t.value)
-        _lo, _la = lonlat(_v)
-        if _r.get("new"):
-            _state, _alpha = "new since then", t.value
-        elif _r.get("gone"):
-            _state, _alpha = "gone since then", 1 - t.value
-        else:
-            _state, _alpha = "in both", 1.0
+        _state = (
+            "new since then"
+            if _r.get("new")
+            else "gone since then"
+            if _r.get("gone")
+            else "in both"
+        )
         _p = _r["p"]
         _out.append(
             {
-                "lon": _lo,
-                "lat": _la,
+                "ax": float(_r["a"][0]),
+                "ay": float(_r["a"][1]),
+                "az": float(_r["a"][2]),
+                "bx": float(_r["b"][0]),
+                "by": float(_r["b"][1]),
+                "bz": float(_r["b"][2]),
                 "title": _p["t"],
                 "source": _p["c"],
                 "date": _p.get("d") or "",
                 "state": _state,
                 "moved": _r["moved"],
-                "alpha": _alpha,
                 "image": HUB + _p["thumb"] if _p.get("thumb") else None,
             }
         )
@@ -240,7 +233,7 @@ def _(HUB, ITEMS, np, pd, t):
 
 
 @app.cell
-def _(MAPS, ROT, e32, lonlat, now_pick, np, t, then_pick):
+def _(MAPS, ROT, e32, lonlat, now_pick, np, then_pick):
     def caps(name, rot=None):
         """Planet discs as true spherical caps: radius = K_ship * n^(1/3)."""
         s = e32.sky_from_map(_path_of(name))
@@ -254,11 +247,15 @@ def _(MAPS, ROT, e32, lonlat, now_pick, np, t, then_pick):
     def _path_of(name):
         from pathlib import Path
 
-        return Path.home() / ".ytk/replications/32-galaxy" / {
-            "Aug 12 · refit of the record": "map-2026-08-11.json",
-            "Dec · August themes": "map-2026-12-aug-themes.json",
-            "Dec · October themes": "map-2026-12-oct-themes.json",
-        }[name]
+        return (
+            Path.home()
+            / ".ytk/replications/32-galaxy"
+            / {
+                "Aug 12 · refit of the record": "map-2026-08-11.json",
+                "Dec · August themes": "map-2026-12-aug-themes.json",
+                "Dec · October themes": "map-2026-12-oct-themes.json",
+            }[name]
+        )
 
     def ring(v, r_deg, n=64):
         """GeoJSON ring of a cap; clockwise on the sphere so d3 fills the
@@ -276,72 +273,123 @@ def _(MAPS, ROT, e32, lonlat, now_pick, np, t, then_pick):
             pts.append(list(lonlat(q)))
         return pts
 
+    def features(caps_list, moved=None):
+        return [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring(_c["v"], _c["r"])]},
+                "properties": {
+                    "label": _c["label"],
+                    "n": _c["n"],
+                    "moved": None if moved is None else round(moved[_k], 1),
+                    "radius_deg": round(_c["r"], 2),
+                },
+            }
+            for _k, _c in enumerate(caps_list)
+        ]
+
     _then_caps = caps(then_pick.value)
     _now_caps = caps(now_pick.value, ROT)
     same_themes = [c["label"] for c in _then_caps] == [c["label"] for c in _now_caps]
-    PLANETS = []
-    if same_themes:
-        for _a, _b in zip(_then_caps, _now_caps):
-            _v = (1 - t.value) * _a["v"] + t.value * _b["v"]
-            _r = (1 - t.value) * _a["r"] + t.value * _b["r"]
-            _moved = float(np.degrees(np.arccos(np.clip(_a["v"] @ _b["v"], -1, 1))))
-            PLANETS.append({**_b, "v": _v, "r": _r, "moved": _moved})
-    else:
-        _src = _now_caps if t.value >= 0.5 else _then_caps
-        PLANETS = [{**c, "moved": None} for c in _src]
-    FEATURES = [
-        {
-            "type": "Feature",
-            "geometry": {"type": "Polygon", "coordinates": [ring(_p["v"], _p["r"])]},
-            "properties": {
-                "label": _p["label"],
-                "n": _p["n"],
-                "moved": round(_p["moved"], 1) if _p["moved"] is not None else None,
-                "radius_deg": round(_p["r"], 2),
-            },
-        }
-        for _p in PLANETS
+    _moved = (
+        [
+            float(np.degrees(np.arccos(np.clip(_a["v"] @ _b["v"], -1, 1))))
+            for _a, _b in zip(_then_caps, _now_caps)
+        ]
+        if same_themes
+        else None
+    )
+    PLANETS = [
+        {**_c, "moved": None if _moved is None else _moved[_k]} for _k, _c in enumerate(_now_caps)
     ]
-    return FEATURES, PLANETS, same_themes
+    THEN_FEATURES = features(_then_caps, _moved)
+    FEATURES = features(_now_caps, _moved)
+    return FEATURES, PLANETS, THEN_FEATURES, same_themes
 
 
 @app.cell
-def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, alt, lat, lon, saturated_magma):
+def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, THEN_FEATURES, alt, saturated_magma):
     from matplotlib.colors import to_hex
 
+    # turn, tilt and then->now are Vega params: they run in the browser, no cell re-run
+    _tm = alt.param(
+        name="tmix", value=1.0, bind=alt.binding_range(min=0, max=1, step=0.01, name="then → now ")
+    )
+    _turn = alt.param(
+        name="turn", value=-20, bind=alt.binding_range(min=-180, max=180, step=1, name="turn ")
+    )
+    _tilt = alt.param(
+        name="tilt", value=-15, bind=alt.binding_range(min=-90, max=90, step=1, name="tilt ")
+    )
     _ramp = [to_hex(saturated_magma()(x)) for x in (0.32, 0.5, 0.66, 0.82, 0.97)]
-    _proj = {"type": "orthographic", "rotate": [lon.value, lat.value, 0]}
     _w = 860
 
     _sphere = alt.Chart(alt.sphere()).mark_geoshape(fill="#101014", stroke=DIM, strokeWidth=1)
     _grat = alt.Chart(alt.graticule(step=[30, 30])).mark_geoshape(
         stroke=DIM, strokeWidth=0.4, strokeOpacity=0.6
     )
+    _cap_tip = [
+        alt.Tooltip("properties.label:N", title="planet"),
+        alt.Tooltip("properties.n:Q", title="members"),
+        alt.Tooltip("properties.radius_deg:Q", title="disc radius (deg)"),
+        alt.Tooltip("properties.moved:Q", title="moved (deg)"),
+    ]
+    _then_discs = (
+        alt.Chart(alt.Data(values=THEN_FEATURES))
+        .mark_geoshape(
+            fillOpacity=0,
+            stroke=MUTED,
+            strokeDash=[3, 3],
+            strokeWidth=1,
+            strokeOpacity=alt.expr("0.8 * (1 - tmix)"),
+        )
+        .encode(tooltip=_cap_tip)
+    )
     _discs = (
         alt.Chart(alt.Data(values=FEATURES))
-        .mark_geoshape(fill=GOLD, fillOpacity=0.10, stroke=GOLD, strokeWidth=1.1, strokeOpacity=0.75)
-        .encode(
-            tooltip=[
-                alt.Tooltip("properties.label:N", title="planet"),
-                alt.Tooltip("properties.n:Q", title="members"),
-                alt.Tooltip("properties.radius_deg:Q", title="disc radius (deg)"),
-                alt.Tooltip("properties.moved:Q", title="moved (deg)"),
-            ]
+        .mark_geoshape(
+            fill=GOLD,
+            fillOpacity=alt.expr("0.10 * tmix"),
+            stroke=GOLD,
+            strokeWidth=1.1,
+            strokeOpacity=alt.expr("0.75 * tmix"),
         )
+        .encode(tooltip=_cap_tip)
     )
     _hover = alt.selection_point(on="pointerover", fields=["title"], empty=False)
-    _base = alt.Chart(SKYDF).encode(
-        longitude="lon:Q",
-        latitude="lat:Q",
-        opacity=alt.Opacity("alpha:Q", scale=None),
-        tooltip=[
-            alt.Tooltip("title:N"),
-            alt.Tooltip("source:N"),
-            alt.Tooltip("date:N", title="saved"),
-            alt.Tooltip("moved:Q", title="moved (deg)", format=".1f"),
-            alt.Tooltip("state:N"),
-            alt.Tooltip("image:N"),
-        ],
+    _base = (
+        alt.Chart(SKYDF)
+        .transform_calculate(
+            d="clamp(datum.ax * datum.bx + datum.ay * datum.by + datum.az * datum.bz, -1, 1)"
+        )
+        .transform_calculate(w="acos(datum.d)")
+        .transform_calculate(
+            s0="datum.w < 1e-6 ? 1 - tmix : sin((1 - tmix) * datum.w) / sin(datum.w)",
+            s1="datum.w < 1e-6 ? tmix : sin(tmix * datum.w) / sin(datum.w)",
+        )
+        .transform_calculate(
+            x="datum.s0 * datum.ax + datum.s1 * datum.bx",
+            y="datum.s0 * datum.ay + datum.s1 * datum.by",
+            z="datum.s0 * datum.az + datum.s1 * datum.bz",
+        )
+        .transform_calculate(
+            lon="atan2(datum.y, datum.x) * 180 / PI",
+            lat="asin(clamp(datum.z / sqrt(datum.x * datum.x + datum.y * datum.y + datum.z * datum.z), -1, 1)) * 180 / PI",
+            alpha="datum.state == 'new since then' ? tmix : datum.state == 'gone since then' ? 1 - tmix : 1",
+        )
+        .encode(
+            longitude="lon:Q",
+            latitude="lat:Q",
+            opacity=alt.Opacity("alpha:Q", scale=None),
+            tooltip=[
+                alt.Tooltip("title:N"),
+                alt.Tooltip("source:N"),
+                alt.Tooltip("date:N", title="saved"),
+                alt.Tooltip("moved:Q", title="moved (deg)", format=".1f"),
+                alt.Tooltip("state:N"),
+                alt.Tooltip("image:N"),
+            ],
+        )
     )
     _both = (
         _base.transform_filter("datum.state == 'in both'")
@@ -360,9 +408,7 @@ def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, alt, lat, lon, saturated_magm
         .encode(
             stroke=alt.Stroke(
                 "state:N",
-                scale=alt.Scale(
-                    domain=["new since then", "gone since then"], range=[TEXT, MUTED]
-                ),
+                scale=alt.Scale(domain=["new since then", "gone since then"], range=[TEXT, MUTED]),
                 legend=alt.Legend(title=None, orient="bottom-right"),
             )
         )
@@ -373,8 +419,9 @@ def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, alt, lat, lon, saturated_magm
         .encode(opacity=alt.condition(_hover, alt.value(1), alt.value(0)))
     )
     SKY = (
-        alt.layer(_sphere, _grat, _discs, _both, _new, _ring)
-        .project(**_proj)
+        alt.layer(_sphere, _grat, _then_discs, _discs, _both, _new, _ring)
+        .add_params(_tm, _turn, _tilt)
+        .project(type="orthographic", rotate=alt.expr("[turn, tilt, 0]"))
         .properties(width=_w, height=_w, background=BG)
         .configure_view(stroke=None)
         .configure_legend(
@@ -385,24 +432,24 @@ def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, alt, lat, lon, saturated_magm
 
 
 @app.cell
-def _(SKY, SHARED, SKYDF, lat, lon, mo, now_pick, same_themes, t, then_pick):
+def _(SKY, SHARED, SKYDF, mo, now_pick, same_themes, then_pick):
     _n_new = int((SKYDF.state == "new since then").sum())
     _n_gone = int((SKYDF.state == "gone since then").sum())
     _med = SKYDF.moved.median()
     _note = (
         ""
         if same_themes
-        else " The two skies cut different themes, so planets swap at the midpoint instead of moving."
+        else " The two skies cut different themes, so planets fade between their two cuts instead of moving."
     )
     mo.vstack(
         [
             mo.md("## The sky"),
-            mo.hstack([then_pick, now_pick, t], justify="start", gap=2),
-            mo.hstack([lon, lat], justify="start", gap=2),
+            mo.hstack([then_pick, now_pick], justify="start", gap=2),
             mo.md(
                 f"<span style='color:#9a968f'>{len(SHARED)} items on both skies, "
                 f"median drift {_med:.1f}° after the best rotation; {_n_new} new, {_n_gone} gone. "
-                f"Gold caps are planets at their render radius. Hover any item for its cover.{_note}</span>"
+                f"Gold caps are planets at their render radius, dashed grey where they were. "
+                f"The sliders under the sky run in the browser. Hover any item for its cover.{_note}</span>"
             ),
             mo.ui.altair_chart(SKY, chart_selection=False, legend_selection=False),
         ]
@@ -429,10 +476,16 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, TEXT, alt, mo, pd):
             tooltip=["sky", "K", alt.Tooltip("hidden:Q", format=".1%")],
         )
     )
-    _bar = alt.Chart(pd.DataFrame({"y": [0.05]})).mark_rule(stroke=DIM, strokeDash=[4, 3]).encode(y="y:Q")
+    _bar = (
+        alt.Chart(pd.DataFrame({"y": [0.05]}))
+        .mark_rule(stroke=DIM, strokeDash=[4, 3])
+        .encode(y="y:Q")
+    )
     _floor = alt.Chart(pd.DataFrame({"x": [_kmin]})).mark_rule(stroke=DIM).encode(x="x:Q")
     _frontier = (_floor + _bar + _lines).properties(
-        width=520, height=320, title="How large a sky each map affords (5% bar dashed, tile floor solid)"
+        width=520,
+        height=320,
+        title="How large a sky each map affords (5% bar dashed, tile floor solid)",
     )
 
     _nrows = []
@@ -443,23 +496,36 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, TEXT, alt, mo, pd):
         alt.Chart(pd.DataFrame(_nrows))
         .transform_density("rho", groupby=["sky"], as_=["rho", "density"], extent=[-0.6, 1])
         .mark_area(opacity=0.35, color=DIM)
-        .encode(x=alt.X("rho:Q", title="agreement with /map (Spearman rho)"), y=alt.Y("density:Q", title=None))
+        .encode(
+            x=alt.X("rho:Q", title="agreement with /map (Spearman rho)"),
+            y=alt.Y("density:Q", title=None),
+        )
     )
     _ticks = (
         alt.Chart(_obs)
         .mark_rule(strokeWidth=2.5)
-        .encode(x="rho:Q", color=alt.Color("sky:N", scale=_sky_scale, legend=None), tooltip=["sky", alt.Tooltip("rho:Q", format=".3f")])
+        .encode(
+            x="rho:Q",
+            color=alt.Color("sky:N", scale=_sky_scale, legend=None),
+            tooltip=["sky", alt.Tooltip("rho:Q", format=".3f")],
+        )
     )
-    _agree = (
-        (_null + _ticks)
-        .properties(width=420, height=320, title="Each sky's agreement against its shuffled-identity null")
+    _agree = (_null + _ticks).properties(
+        width=420, height=320, title="Each sky's agreement against its shuffled-identity null"
     )
     mo.vstack(
         [
             mo.md("## The two clauses"),
             alt.hconcat(_frontier, _agree)
             .properties(background=BG)
-            .configure_axis(labelColor=MUTED, titleColor=MUTED, gridColor="#1a1a20", domainColor=DIM, labelFont="serif", titleFont="serif")
+            .configure_axis(
+                labelColor=MUTED,
+                titleColor=MUTED,
+                gridColor="#1a1a20",
+                domainColor=DIM,
+                labelFont="serif",
+                titleFont="serif",
+            )
             .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
             .configure_legend(labelColor=TEXT, titleColor=MUTED, labelFont="serif")
             .configure_view(stroke=None),
@@ -472,7 +538,10 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, TEXT, alt, mo, pd):
 def _(PLANETS, mo, pd, same_themes):
     _df = (
         pd.DataFrame(
-            [{"planet": p["label"], "members now": p["n"], "moved (deg)": round(p["moved"], 1)} for p in PLANETS]
+            [
+                {"planet": p["label"], "members now": p["n"], "moved (deg)": round(p["moved"], 1)}
+                for p in PLANETS
+            ]
         ).sort_values("moved (deg)", ascending=False)
         if same_themes
         else pd.DataFrame()
@@ -503,14 +572,33 @@ def _(REPL, align, directions, e32, json, mo, np):
             _al, _rot, _sh = align(_dirs[_i], _dirs[_j])
             _a = np.asarray([_dirs[_i][2][x] for x, _ in _sh])
             _b = np.asarray([_al[y] for _, y in _sh])
-            NULL_ITEM.append(float(np.median(np.degrees(np.arccos(np.clip((_a * _b).sum(1), -1, 1))))))
+            NULL_ITEM.append(
+                float(np.median(np.degrees(np.arccos(np.clip((_a * _b).sum(1), -1, 1)))))
+            )
             _pa, _pb = _skies[_i]["pos"], _skies[_j]["pos"] @ _rot
             NULL_PLANET.append(np.degrees(np.arccos(np.clip((_pa * _pb).sum(1), -1, 1))).tolist())
     return NULL_CLAIMS, NULL_ITEM, NULL_PLANET, REFITS
 
 
 @app.cell
-def _(BG, CLAIMS, DIM, GOLD, MUTED, NULL_CLAIMS, NULL_ITEM, NULL_PLANET, PLANETS, REFITS, SKYDF, TEXT, alt, mo, pd, same_themes):
+def _(
+    BG,
+    CLAIMS,
+    DIM,
+    GOLD,
+    MUTED,
+    NULL_CLAIMS,
+    NULL_ITEM,
+    NULL_PLANET,
+    PLANETS,
+    REFITS,
+    SKYDF,
+    TEXT,
+    alt,
+    mo,
+    pd,
+    same_themes,
+):
     if not REFITS:
         _view = mo.md("_No refit null yet: run `scripts/e32_galaxy.py refit-null`._")
     else:
@@ -547,9 +635,13 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, NULL_CLAIMS, NULL_ITEM, NULL_PLANET, PLANETS
             + [{"what": "agreement rho", "v": c["rho"], "kind": "seed refit"} for c in NULL_CLAIMS]
             + [{"what": "K* (deg)", "v": c["k_star"], "kind": k} for k, c in CLAIMS.items()]
             + [{"what": "agreement rho", "v": c["rho"], "kind": k} for k, c in CLAIMS.items()]
-            + [{"what": "K* (deg)", "v": 3.0, "kind": "Aug 11 · the record"}, {"what": "agreement rho", "v": 0.710, "kind": "Aug 11 · the record"}]
+            + [
+                {"what": "K* (deg)", "v": 3.0, "kind": "Aug 11 · the record"},
+                {"what": "agreement rho", "v": 0.710, "kind": "Aug 11 · the record"},
+            ]
         )
         _kinds = ["seed refit", "Aug 11 · the record", *CLAIMS]
+
         def _one(what):
             return (
                 alt.Chart(_cl[_cl.what == what])
@@ -582,7 +674,15 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, NULL_CLAIMS, NULL_ITEM, NULL_PLANET, PLANETS
                 ),
                 alt.hconcat(_planets, _strip)
                 .properties(background=BG)
-                .configure_axis(labelColor=MUTED, titleColor=MUTED, gridColor="#1a1a20", domainColor=DIM, labelFont="serif", titleFont="serif", labelLimit=260)
+                .configure_axis(
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    gridColor="#1a1a20",
+                    domainColor=DIM,
+                    labelFont="serif",
+                    titleFont="serif",
+                    labelLimit=260,
+                )
                 .configure_title(color=TEXT, font="serif", fontSize=13, anchor="start")
                 .configure_view(stroke=None),
             ]
