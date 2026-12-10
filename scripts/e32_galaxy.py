@@ -611,13 +611,125 @@ def write_galaxy_json(r: dict, out: Path) -> None:
     print(f"wrote {out}")
 
 
+def sky_from_map(path: Path | dict) -> dict:
+    """Arm A from a map file alone (no store): the inputs the verdict's two
+    clauses read. Re-asking the claim on any map, past or rebuilt."""
+    data = path if isinstance(path, dict) else json.loads(Path(path).read_text())
+    cpts = [p for p in data["points"] if "c3" in p]
+    c3 = np.asarray([p["c3"] for p in cpts], dtype=float)
+    themes = np.asarray([p.get("th", -1) for p in cpts])
+    groups = data["content"]["groups"]
+    ids = sorted(int(t) for t in np.unique(themes) if t >= 0)
+    planets = [
+        {
+            "theme": t,
+            "label": groups[t]["label"],
+            "n": int((themes == t).sum()),
+            "cbrt": float((themes == t).sum() ** (1 / 3)),
+            "cent_c3": c3[themes == t].mean(axis=0).tolist(),
+            "map_xy": [groups[t]["x"], groups[t]["y"]],
+        }
+        for t in ids
+    ]
+    return {"planets": planets, "pos": arm_a(planets, c3), "c3": c3, "themes": themes}
+
+
+def claim(path: Path | dict, n_probes: int = N_PROBES) -> dict:
+    """E32's verdict as a function: arm A keeps hidden disc area under the
+    5% bar at a scale where every planet draws tile-sized, and its map
+    agreement clears the identity-shuffled null's 95th percentile."""
+    s = sky_from_map(path)
+    planets, a = s["planets"], s["pos"]
+    cbrt = np.asarray([p["cbrt"] for p in planets])
+    order = np.argsort([-p["n"] for p in planets])
+    map_xy = np.asarray([p["map_xy"] for p in planets])
+    ang = probe_angles(a, fibonacci(n_probes))
+    occl = [occlusion(ang, k * cbrt, order) for k in K_GRID]
+    k_star = 0.0
+    for k, o in zip(K_GRID, occl):
+        if o > OCCL_BAR:
+            break
+        k_star = float(k)
+    k_min = float(OCCL_DEG / cbrt.min())
+    rho = spearman_pairs(a, map_xy)
+    null = agreement_null(a, map_xy)
+    null_hi = float(np.quantile(null, 0.95))
+    return {
+        "n_points": len(s["c3"]),
+        "n_planets": len(planets),
+        "k_grid": [float(k) for k in K_GRID],
+        "occl": occl,
+        "k_star": k_star,
+        "k_min": k_min,
+        "rho": rho,
+        "null": null.tolist(),
+        "null_hi": null_hi,
+        "holds": bool(k_star >= k_min and rho > null_hi),
+    }
+
+
+def refit_null(path: Path, seeds: range = range(8)) -> list[dict]:
+    """The same content vectors refit under other UMAP seeds: how far the sky
+    and its verdict move when nothing but the fit changes. Each entry is a
+    minimal map (points with c3 + th, content.groups) that claim() accepts."""
+    import build_map
+
+    data = json.loads(Path(path).read_text())
+    vecs, meta, _ = build_map.load_points()
+    cidx = build_map._content_alignment(data["points"], meta, build_map.CONTENT_CATS)
+    cvecs = np.asarray(vecs)[cidx]
+    cpts = [p for p in data["points"] if "c3" in p]
+    themes = [p.get("th", -1) for p in cpts]
+    groups = data["content"]["groups"]
+    nn = int(data["content"]["params"].get("n_neighbors", 30))
+    md = float(data["content"]["params"].get("min_dist", 0.05))
+    import umap  # type: ignore[import-not-found]
+
+    out = []
+    for seed in seeds:
+        fits = []
+        for dims in (2, 3):
+            xy = umap.UMAP(
+                n_neighbors=nn, min_dist=md, n_components=dims, metric="cosine", random_state=seed
+            ).fit_transform(cvecs)
+            xy -= xy.mean(axis=0)
+            fits.append(xy / np.abs(xy).max())
+        cxy, c3 = fits
+        g = build_map.group_positions(cxy, themes, [{"label": x["label"]} for x in groups])
+        out.append(
+            {
+                "seed": seed,
+                "points": [
+                    {
+                        "u": p.get("u"),
+                        "t": p["t"],
+                        "th": p.get("th", -1),
+                        "c3": np.round(v, 4).tolist(),
+                    }
+                    for p, v in zip(cpts, c3)
+                ],
+                "content": {"groups": g},
+            }
+        )
+        print(f"seed {seed}: refit {len(cpts)} content points", flush=True)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["galaxy", "figures", "assets"])
+    ap.add_argument("stage", choices=["galaxy", "figures", "assets", "refit-null"])
+    ap.add_argument("--map", type=Path, help="refit-null: the map whose content view is refit")
     ap.add_argument("--out", default=os.environ.get("CLAUDE_JOB_DIR", "/tmp") + "/tmp")
     args = ap.parse_args()
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)
+
+    if args.stage == "refit-null":
+        fits = refit_null(args.map)
+        dst = args.map.with_name(args.map.stem + "-refit-null.json")
+        dst.write_text(json.dumps(fits))
+        print(f"wrote {dst}")
+        return
 
     if args.stage == "galaxy" or not CACHE.exists():
         r = build(load_all())
