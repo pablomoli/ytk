@@ -665,43 +665,92 @@ def _(
         _planets = (_null + _dots if same_themes else _null).properties(
             width=520,
             height=420,
-            title="Each planet's move, then to now (gold), inside seed-to-seed refits of the same data (grey)",
+            title=alt.TitleParams(
+                "Did any planet move more than a refit moves it?",
+                subtitle=[
+                    f"grey ticks: how far the planet moves between two seeds on identical data ({len(NULL_PLANET)} pairs)",
+                    "gold dot: how far it moved from August to December; right of every tick = a real move",
+                ],
+                subtitleColor=MUTED,
+            ),
         )
+        _SEEDS = f"{len(REFITS)} seed refits"
+        _rows = [_SEEDS, "Aug 11 · the record", *CLAIMS]
         _cl = pd.DataFrame(
-            [{"what": "K* (deg)", "v": c["k_star"], "kind": "seed refit"} for c in NULL_CLAIMS]
-            + [{"what": "agreement rho", "v": c["rho"], "kind": "seed refit"} for c in NULL_CLAIMS]
-            + [{"what": "K* (deg)", "v": c["k_star"], "kind": k} for k, c in CLAIMS.items()]
-            + [{"what": "agreement rho", "v": c["rho"], "kind": k} for k, c in CLAIMS.items()]
+            [
+                {"what": w, "v": c[key], "kind": _SEEDS, "label": ""}
+                for c in NULL_CLAIMS
+                for w, key in (("K", "k_star"), ("rho", "rho"))
+            ]
             + [
-                {"what": "K* (deg)", "v": 3.0, "kind": "Aug 11 · the record"},
-                {"what": "agreement rho", "v": 0.710, "kind": "Aug 11 · the record"},
+                {"what": w, "v": c[key], "kind": k, "label": f"{c[key]:.2f}"}
+                for k, c in CLAIMS.items()
+                for w, key in (("K", "k_star"), ("rho", "rho"))
+            ]
+            + [
+                {"what": "K", "v": 3.0, "kind": "Aug 11 · the record", "label": "3.00"},
+                {"what": "rho", "v": 0.710, "kind": "Aug 11 · the record", "label": "0.71"},
             ]
         )
-        _kinds = ["seed refit", "Aug 11 · the record", *CLAIMS]
+        _bars = {
+            "K": (min(c["k_min"] for c in CLAIMS.values()), "pass: at least the tile floor"),
+            "rho": (max(c["null_hi"] for c in CLAIMS.values()), "pass: beyond 95% of shuffles"),
+        }
+        _titles = {
+            "K": (
+                "Clause 1: how big can the planets be drawn?",
+                "largest disc scale before 5% of the sky is hidden (deg per cube-root of members)",
+            ),
+            "rho": (
+                "Clause 2: does the sky keep /map's neighbors?",
+                "Spearman rho with /map; both clauses must clear the dotted line",
+            ),
+        }
 
         def _one(what):
-            return (
-                alt.Chart(_cl[_cl.what == what])
-                .transform_calculate(jitter="(random() - 0.5) * 16")
-                .mark_circle(size=90, opacity=0.85)
+            _y = alt.Y("kind:N", sort=_rows, title=None, axis=alt.Axis(labelLimit=200))
+            _x = alt.X("v:Q", title=_titles[what][1], scale=alt.Scale(zero=False, padding=18))
+            _d = _cl[_cl.what == what]
+            _seeds = (
+                alt.Chart(_d[_d.kind == _SEEDS])
+                .mark_tick(color=MUTED, thickness=2, size=16, opacity=0.8)
+                .encode(x=_x, y=_y, tooltip=[alt.Tooltip("v:Q", format=".3f", title="seed refit")])
+            )
+            _skies = _d[_d.kind != _SEEDS]
+            _dots = (
+                alt.Chart(_skies)
+                .mark_circle(size=110, opacity=1)
                 .encode(
-                    yOffset=alt.YOffset("jitter:Q", scale=None),
-                    x=alt.X("v:Q", title=what, scale=alt.Scale(zero=False)),
-                    y=alt.Y("kind:N", sort=_kinds, title=None),
+                    x=_x,
+                    y=_y,
                     color=alt.Color(
                         "kind:N",
                         scale=alt.Scale(
-                            domain=_kinds,
-                            range=["#6a6a74", TEXT, MUTED, GOLD, "#ff4d6d"][: len(_kinds)],
+                            domain=_rows[1:], range=[TEXT, MUTED, GOLD, "#f7e3b0"][: len(_rows) - 1]
                         ),
                         legend=None,
                     ),
                     tooltip=["kind", alt.Tooltip("v:Q", format=".3f")],
                 )
-                .properties(width=300, height=150)
+            )
+            _vals = (
+                alt.Chart(_skies)
+                .mark_text(dx=10, align="left", font="serif", fontSize=12, color=TEXT)
+                .encode(x=_x, y=_y, text="label:N")
+            )
+            _bar_v, _bar_t = _bars[what]
+            _bar = (
+                alt.Chart(pd.DataFrame([{"v": _bar_v, "t": _bar_t}]))
+                .mark_rule(color=TEXT, strokeDash=[2, 3], opacity=0.7)
+                .encode(x=_x, tooltip=["t", alt.Tooltip("v:Q", format=".3f")])
+            )
+            return (_bar + _seeds + _dots + _vals).properties(
+                width=330,
+                height=150,
+                title=alt.TitleParams(_titles[what][0], subtitle=_bar_t, subtitleColor=MUTED),
             )
 
-        _strip = alt.vconcat(_one("K* (deg)"), _one("agreement rho"))
+        _strip = alt.vconcat(_one("K"), _one("rho"))
         _med = float(SKYDF.moved.median())
         _view = mo.vstack(
             [
