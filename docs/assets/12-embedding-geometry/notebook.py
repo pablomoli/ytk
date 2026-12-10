@@ -34,7 +34,7 @@ def _():
 
     REPO = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(REPO / "scripts"))
-    from plot_assets import BG, CYAN, DIM, FRAME, GOLD, MUTED, TEXT, saturated_magma
+    from plot_assets import BG, DIM, FRAME, GOLD, MUTED, PURPLE, TEXT, saturated_magma
 
     _spec = importlib.util.spec_from_file_location(
         "e12", REPO / "scripts" / "replicate" / "12_embedding_geometry.py"
@@ -44,11 +44,17 @@ def _():
 
     HUB = "http://127.0.0.1:6969/vault-media/"
     RAMP = [to_hex(saturated_magma()(x)) for x in (0.32, 0.5, 0.66, 0.82, 0.97)]
+    # one hue per corpus across every chart; no blue in the house palette
+    COLORS = {
+        "Jul 28 · the record": PURPLE,
+        "Aug 4 · section 17 sibling": TEXT,
+        "Dec 9 · today": GOLD,
+    }
     # note-pair and per-item layers inline every row
     _ = alt.data_transformers.disable_max_rows()
     return (
         BG,
-        CYAN,
+        COLORS,
         DIM,
         FRAME,
         GOLD,
@@ -67,7 +73,7 @@ def _():
 
 
 @app.cell
-def _(BG, DIM, MUTED, TEXT):
+def _(BG, DIM, MUTED, TEXT, alt):
     def house(chart):
         """The notebook's one chart theme: dark ground, serif, muted furniture."""
         return (
@@ -84,7 +90,17 @@ def _(BG, DIM, MUTED, TEXT):
                 titleFontSize=12,
                 labelLimit=260,
             )
-            .configure_title(color=TEXT, font="serif", fontSize=14, anchor="start", offset=10)
+            .configure_title(
+                color=TEXT,
+                font="serif",
+                fontSize=15,
+                anchor="start",
+                offset=12,
+                subtitleColor=MUTED,
+                subtitleFont="serif",
+                subtitleFontSize=12,
+                subtitlePadding=6,
+            )
             .configure_legend(
                 labelColor=TEXT,
                 titleColor=MUTED,
@@ -100,7 +116,11 @@ def _(BG, DIM, MUTED, TEXT):
             .configure_view(stroke=None)
         )
 
-    return (house,)
+    def ttl(question, *lines):
+        """A title phrased as the question, with how-to-read lines under it."""
+        return alt.TitleParams(question, subtitle=list(lines))
+
+    return house, ttl
 
 
 @app.cell
@@ -172,36 +192,56 @@ def _(CLAIMS, RECORD, mo, pd):
         return {
             "corpus": name,
             "holds": "yes" if c["holds"] else "NO",
-            "notes": c["n"],
-            "tags": c["n_tags"],
-            "|mean|": f"{c['mean_norm']:.4f}",
-            "x isotropic": f"{c['cone_ratio']:.1f}",
-            "angle to axis": f"{c['median_angle_deg']:.1f}°",
-            "note pairs": f"{c['mean_pair_cos']:+.3f} → {c['mean_pair_cos_centered']:+.3f}",
-            "tag centroids": f"{c['centroid_raw_median']:+.3f} → {c['centroid_cen_median']:+.3f}",
-            "PR": f"{c['participation']:.1f}",
-            "top PC": f"{c['top1']:.1%}",
+            "notes · tags": f"{c['n']} · {c['n_tags']}",
+            "mean length": f"{c['mean_norm']:.4f}",
+            "x chance": f"{c['cone_ratio']:.1f}",
+            "angle": f"{c['median_angle_deg']:.1f}°",
+            "note pairs, cos": f"{c['mean_pair_cos']:+.3f} → {c['mean_pair_cos_centered']:+.3f}",
+            "tag centroids, cos": f"{c['centroid_raw_median']:+.3f} → {c['centroid_cen_median']:+.3f}",
+            "participation": f"{c['participation']:.1f}",
+            "top component": f"{c['top1']:.1%}",
         }
 
+    _long = {
+        "holds": "claim holds",
+        "notes · tags": "notes · tags",
+        "mean length": "length of the corpus mean",
+        "x chance": "times longer than chance",
+        "angle": "median angle to the shared direction",
+        "note pairs, cos": "mean note-pair cosine, stored → centered",
+        "tag centroids, cos": "median tag-centroid cosine, stored → centered",
+        "participation": "participation ratio (effective directions)",
+        "top component": "top component's share of centered variance",
+    }
     _iso = RECORD["isotropy"]
     _rec = {
         "corpus": "Jul 28 · as written (README)",
         "holds": "yes",
-        "notes": RECORD["n_notes"],
-        "tags": RECORD["n_tags"],
-        "|mean|": f"{_iso['mean_norm']:.4f}",
-        "x isotropic": f"{_iso['mean_norm'] / _iso['mean_norm_isotropic']:.1f}",
-        "angle to axis": "—",
-        "note pairs": f"{_iso['mean_pairwise_cos']:+.3f} → {_iso['mean_pairwise_cos_centered']:+.3f}",
-        "tag centroids": f"{RECORD['centroids']['raw_median']:+.3f} → {RECORD['centroids']['cen_median']:+.3f}",
-        "PR": f"{RECORD['spectrum']['participation_ratio']:.1f}",
-        "top PC": f"{RECORD['spectrum']['explained'][0]:.1%}",
+        "notes · tags": f"{RECORD['n_notes']} · {RECORD['n_tags']}",
+        "mean length": f"{_iso['mean_norm']:.4f}",
+        "x chance": f"{_iso['mean_norm'] / _iso['mean_norm_isotropic']:.1f}",
+        "angle": "—",
+        "note pairs, cos": f"{_iso['mean_pairwise_cos']:+.3f} → {_iso['mean_pairwise_cos_centered']:+.3f}",
+        "tag centroids, cos": f"{RECORD['centroids']['raw_median']:+.3f} → {RECORD['centroids']['cen_median']:+.3f}",
+        "participation": f"{RECORD['spectrum']['participation_ratio']:.1f}",
+        "top component": f"{RECORD['spectrum']['explained'][0]:.1%}",
     }
     mo.vstack(
         [
             mo.md("## The verdict on each corpus"),
+            mo.md(
+                "<span style='color:#9a968f'>Times longer than chance: "
+                "the mean's length over a random corpus's of the same count. Participation ratio: the "
+                "centered cloud's effective number of directions.</span>"
+            ),
             mo.ui.table(
-                pd.DataFrame([_rec] + [_row(k, c) for k, c in CLAIMS.items()]),
+                # one column per corpus: eleven quantities fit down the page, not across it
+                pd.DataFrame([_rec] + [_row(k, c) for k, c in CLAIMS.items()])
+                .set_index("corpus")
+                .astype(str)
+                .T.rename(index=_long)
+                .rename_axis("quantity")
+                .reset_index(),
                 selection=None,
                 show_column_summaries=False,
                 show_download=False,
@@ -313,7 +353,9 @@ def _(CONE_ROWS, HUB, ISO_P, MU_N, MU_T, center, np, pd, t):
             }
         )
     CONE_DF = pd.DataFrame(_out)
-    ISO_DF = pd.DataFrame({"x": ISO_P[:, 0], "y": ISO_P[:, 1], "kind": "isotropic control, same n"})
+    ISO_DF = pd.DataFrame(
+        {"x": ISO_P[:, 0], "y": ISO_P[:, 1], "kind": "random unit vectors, same count"}
+    )
     MU_NOW = (1 - _s) * MU_T + _s * MU_N
     return CONE_DF, ISO_DF, MU_NOW
 
@@ -321,7 +363,6 @@ def _(CONE_ROWS, HUB, ISO_P, MU_N, MU_T, center, np, pd, t):
 @app.cell
 def _(
     CONE_DF,
-    DIM,
     FRAME,
     GOLD,
     ISO_DF,
@@ -334,6 +375,7 @@ def _(
     house,
     np,
     pd,
+    ttl,
 ):
     _lim = 1.02
     _ang = np.linspace(0, 2 * np.pi, 241)
@@ -344,13 +386,13 @@ def _(
             x=alt.X(
                 "x:Q",
                 scale=alt.Scale(domain=[-_lim, _lim]),
-                title="along the shared direction",
+                title="cosine with the shared direction",
                 axis=alt.Axis(values=[-1, -0.5, 0, 0.5, 1]),
             ),
             y=alt.Y(
                 "y:Q",
                 scale=alt.Scale(domain=[-_lim, _lim]),
-                title="first direction of what is left",
+                title="cosine with the first leftover direction",
                 axis=alt.Axis(values=[-1, -0.5, 0, 0.5, 1]),
             ),
             order="o:Q",
@@ -358,15 +400,16 @@ def _(
     )
     _iso = (
         alt.Chart(ISO_DF)
-        .mark_circle(size=14, color=DIM, opacity=0.9)
+        .mark_circle(size=14, opacity=0.55)
         .encode(
             x="x:Q",
             y="y:Q",
             fill=alt.Fill(
                 "kind:N",
-                scale=alt.Scale(range=[DIM]),
+                scale=alt.Scale(range=[MUTED]),
                 legend=alt.Legend(title=None, orient="top-left"),
             ),
+            tooltip=[alt.Tooltip("kind:N", title="random unit vector")],
         )
     )
     _mu_len = MU_NOW * (1 - center.value)
@@ -376,6 +419,22 @@ def _(
         )
         .mark_line(stroke=GOLD, strokeWidth=2.5)
         .encode(x="x:Q", y="y:Q", detail="k:N")
+    )
+    _notes = pd.DataFrame(
+        [
+            {"x": 0.0, "y": -0.3, "t": "random directions: a ball, centered here", "c": MUTED},
+        ]
+        + (
+            # short, and left of the note cloud: clear of both point clouds
+            [{"x": min(_mu_len / 2, 0.19), "y": 0.02, "t": f"mean, {_mu_len:.3f}", "c": GOLD}]
+            if _mu_len > 0.05
+            else []
+        )
+    )
+    _labels = (
+        alt.Chart(_notes)
+        .mark_text(font="serif", fontSize=12, baseline="bottom")
+        .encode(x="x:Q", y="y:Q", text="t:N", color=alt.Color("c:N", scale=None))
     )
     _origin = (
         alt.Chart(pd.DataFrame({"x": [0], "y": [0]}))
@@ -408,9 +467,10 @@ def _(
                 "angle:Q",
                 scale=alt.Scale(range=RAMP[::-1], domain=[40, 75], clamp=True),
                 legend=alt.Legend(
-                    title="angle to shared direction (deg)",
+                    title="note in both: angle to shared direction (deg)",
                     orient="bottom-left",
-                    gradientLength=160,
+                    gradientLength=180,
+                    titleLimit=320,
                 ),
             )
         )
@@ -434,10 +494,16 @@ def _(
         .encode(opacity=alt.condition(_hover, alt.value(1), alt.value(0)))
     )
     CONE = house(
-        alt.layer(_circle, _iso, _arrow, _both, _other, _origin, _ring).properties(
+        alt.layer(_circle, _iso, _both, _other, _arrow, _origin, _labels, _ring).properties(
             width=760,
             height=760,
-            title="Every tagged note on the unit sphere, seen from the side the shared direction points to",
+            title=ttl(
+                "The notes lean off to one side; random directions would sit at the center",
+                "each note is drawn by its cosine with the shared direction (x) and the first "
+                "leftover direction (y)",
+                "color: a note's angle to the shared direction · gray dots: random unit vectors, "
+                "same count · gold bar: the corpus mean",
+            ),
         )
     )
     return (CONE,)
@@ -471,114 +537,155 @@ def _(mo):
 
 
 @app.cell
-def _(
-    CORPORA,
-    CYAN,
-    DIM,
-    GOLD,
-    MUTED,
-    NULLS,
-    alt,
-    e12,
-    geometry,
-    house,
-    np,
-    pd,
-):
+def _(COLORS, CORPORA, GOLD, MUTED, NULLS, TEXT, alt, e12, geometry, house, np, pd, ttl):
     _rng = np.random.default_rng(e12.SEED)
-    _rows = []
-    _colors = {
-        "Jul 28 · the record": MUTED,
-        "Aug 4 · section 17 sibling": CYAN,
-        "Dec 9 · today": GOLD,
-    }
+    _null_name = "random directions (null)"
+    _rows = [
+        {"cos": float(c), "row": _null_name} for c in (NULLS["isotropic_pairs"] if NULLS else [])
+    ]
     for _name, (_X, _) in CORPORA.items():
         _M = _X if geometry.value == "as stored" else e12.unit(_X - _X.mean(0))
         _G = _M @ _M.T
         _v = _rng.choice(_G[np.triu_indices(len(_M), 1)], size=8000, replace=False)
-        _rows += [{"cos": float(c), "corpus": _name} for c in _v]
+        _rows += [{"cos": float(c), "row": _name} for c in _v]
     _pairs = pd.DataFrame(_rows)
-    _iso = pd.DataFrame(
-        {"cos": NULLS["isotropic_pairs"] if NULLS else [], "corpus": "isotropic null"}
+    _order = [_null_name, *COLORS]
+    _scale = alt.Scale(domain=_order, range=[MUTED, *COLORS.values()])
+    _stats = (
+        _pairs.groupby("row")
+        .cos.agg(mean="mean", p95=lambda s: float(np.percentile(s, 95)), pairs="size")
+        .reset_index()
     )
-    _x = alt.X("cos:Q", title="cosine between two notes", scale=alt.Scale(domain=[-0.35, 0.9]))
-    _null = (
-        alt.Chart(_iso)
-        .transform_density("cos", as_=["cos", "density"], extent=[-0.35, 0.9], steps=300)
-        .mark_area(color=DIM, opacity=0.85)
-        .encode(x=_x, y=alt.Y("density:Q", title="density"))
+    _stats["label"] = _stats["mean"].map(lambda v: f"mean {v:+.3f}")
+    _y = alt.Y("row:N", sort=_order, title=None, axis=alt.Axis(labelLimit=240))
+    _x = alt.X(
+        "cos:Q",
+        title="cosine between two notes (0 = unrelated)",
+        scale=alt.Scale(domain=[-0.35, 0.9]),
     )
-    _lines = (
+    # each pair is one faint tick; 8000 of them build each row's band
+    _band = (
         alt.Chart(_pairs)
-        .transform_density(
-            "cos", groupby=["corpus"], as_=["cos", "density"], extent=[-0.35, 0.9], steps=300
-        )
-        .mark_line(strokeWidth=2.2)
+        .mark_tick(opacity=0.03, thickness=1.2, size=24)
+        .encode(x=_x, y=_y, color=alt.Color("row:N", scale=_scale, legend=None))
+    )
+    _p95 = (
+        alt.Chart(_stats[_stats.row == _null_name])
+        .mark_tick(color=TEXT, thickness=2, size=32)
         .encode(
-            x=_x,
-            y="density:Q",
-            color=alt.Color(
-                "corpus:N",
-                scale=alt.Scale(
-                    domain=[*_colors, "isotropic null"], range=[*_colors.values(), DIM]
-                ),
-                legend=alt.Legend(title=None, orient="top-right"),
-            ),
+            x="p95:Q",
+            y=_y,
+            tooltip=[alt.Tooltip("p95:Q", format="+.3f", title="95% of random pairs below")],
+        )
+    )
+    _dots = (
+        alt.Chart(_stats)
+        .mark_circle(size=150, opacity=1, stroke="#08080a", strokeWidth=1)
+        .encode(
+            x="mean:Q",
+            y=_y,
+            color=alt.Color("row:N", scale=_scale, legend=None),
             tooltip=[
-                "corpus:N",
-                alt.Tooltip("cos:Q", format=".3f"),
-                alt.Tooltip("density:Q", format=".2f"),
+                alt.Tooltip("row:N", title="corpus"),
+                alt.Tooltip("pairs:Q", title="pairs drawn"),
+                alt.Tooltip("mean:Q", format="+.3f", title="mean cosine"),
+                alt.Tooltip("p95:Q", format="+.3f", title="95th percentile"),
             ],
         )
     )
+    _vals = (
+        alt.Chart(_stats)
+        .mark_text(dy=-17, font="serif", fontSize=12, color=GOLD)
+        .encode(x="mean:Q", y=_y, text="label:N")
+    )
     _zero = (
-        alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(stroke=DIM, strokeDash=[4, 3]).encode(x="x:Q")
+        alt.Chart(pd.DataFrame({"x": [0]}))
+        .mark_rule(stroke=MUTED, strokeDash=[4, 3])
+        .encode(x="x:Q")
     )
     PAIRS = house(
-        (_null + _zero + _lines).properties(
+        (_zero + _band + _p95 + _dots + _vals).properties(
             width=620,
-            height=300,
-            title=f"Note-pair cosines, {geometry.value}, against random directions (gray)",
+            height=260,
+            title=ttl(
+                f"Do two notes lean together more than two random directions? ({geometry.value})",
+                "each row: 8000 note pairs, one faint tick per pair · dot: the row's mean cosine",
+                "top row is the null: random unit vectors in 1024 dimensions; white tick: 95% of "
+                "random pairs fall left of it",
+            ),
         )
     )
     return (PAIRS,)
 
 
 @app.cell
-def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, pd):
-    _colors = {
-        "Jul 28 · the record": MUTED,
-        "Aug 4 · section 17 sibling": CYAN,
-        "Dec 9 · today": GOLD,
-    }
-    _rows = []
-    for _name, _c in CLAIMS.items():
-        _rows.append({"corpus": _name, "v": _c["mean_norm"], "n": _c["n"]})
-    _rows += [
-        {"corpus": "isotropic null, n = 493", "v": r["mean_norm"], "n": 493}
-        for r in (NULLS["isotropic"] if NULLS else [])
-    ]
-    _x = alt.X("v:Q", title="length of the corpus mean vector", scale=alt.Scale(domain=[0, 0.6]))
-    _obs = (
-        alt.Chart(pd.DataFrame(_rows))
-        .mark_tick(thickness=3, size=30)
+def _(CLAIMS, COLORS, GOLD, MUTED, NULLS, TEXT, alt, house, np, pd, ttl):
+    _null_name = "random directions, 493 notes"
+    _order = [_null_name, *COLORS]
+    _scale = alt.Scale(domain=_order, range=[MUTED, *COLORS.values()])
+    _nulls = pd.DataFrame(
+        [{"row": _null_name, "v": r["mean_norm"]} for r in (NULLS["isotropic"] if NULLS else [])]
+    )
+    _obs = pd.DataFrame(
+        [
+            {
+                "row": k,
+                "v": c["mean_norm"],
+                "n": c["n"],
+                "ratio": c["cone_ratio"],
+                "label": f"{c['mean_norm']:.3f}, {c['cone_ratio']:.1f}x chance",
+            }
+            for k, c in CLAIMS.items()
+        ]
+    )
+    _p95 = float(np.percentile(_nulls.v, 95)) if len(_nulls) else 0.0
+    _y = alt.Y("row:N", sort=_order, title=None, axis=alt.Axis(labelLimit=240))
+    _x = alt.X(
+        "v:Q",
+        title="length of the corpus mean vector (0 = no shared lean, 1 = every note identical)",
+        scale=alt.Scale(domain=[0, 0.6]),
+    )
+    _null = (
+        alt.Chart(_nulls)
+        .mark_tick(color=MUTED, opacity=0.35, thickness=1.5, size=24)
+        .encode(x=_x, y=_y, tooltip=[alt.Tooltip("v:Q", format=".4f", title="random corpus")])
+    )
+    _tick = (
+        alt.Chart(pd.DataFrame({"row": [_null_name], "v": [_p95]}))
+        .mark_tick(color=TEXT, thickness=2, size=32)
+        .encode(x="v:Q", y=_y, tooltip=[alt.Tooltip("v:Q", format=".4f", title="95% below")])
+    )
+    _dots = (
+        alt.Chart(_obs)
+        .mark_circle(size=150, opacity=1)
         .encode(
-            x=_x,
-            color=alt.Color(
-                "corpus:N",
-                scale=alt.Scale(
-                    domain=["isotropic null, n = 493", *_colors], range=[DIM, *_colors.values()]
-                ),
-                legend=alt.Legend(title=None, orient="top", columns=4),
-            ),
-            tooltip=["corpus:N", "n:Q", alt.Tooltip("v:Q", format=".4f", title="|mean|")],
+            x="v:Q",
+            y=_y,
+            color=alt.Color("row:N", scale=_scale, legend=None),
+            tooltip=[
+                alt.Tooltip("row:N", title="corpus"),
+                alt.Tooltip("n:Q", title="notes"),
+                alt.Tooltip("v:Q", format=".4f", title="length of mean"),
+                alt.Tooltip("ratio:Q", format=".1f", title="times chance at this n"),
+            ],
         )
     )
+    _vals = (
+        alt.Chart(_obs)
+        .mark_text(dx=-12, align="right", font="serif", fontSize=12, color=GOLD)
+        .encode(x="v:Q", y=_y, text="label:N")
+    )
     MEANLEN = house(
-        _obs.properties(
+        (_null + _tick + _dots + _vals).properties(
             width=620,
-            height=60,
-            title="How far the corpus mean sits from the origin (a ball sits at the left edge)",
+            height=170,
+            title=ttl(
+                "Is the corpus mean longer than chance allows?",
+                f"top row: {len(_nulls)} corpora of 493 random directions, one tick each · white "
+                "tick: 95% fall left of it",
+                "dots: the real corpora; the label gives the length and its multiple of chance at "
+                "that corpus's own count",
+            ),
         )
     )
     return (MEANLEN,)
@@ -591,7 +698,7 @@ def _(MEANLEN, PAIRS, geometry, mo):
             mo.md("## Every pair leans the same way"),
             mo.md(
                 "<span style='color:#9a968f'>Two random directions in 1024 dimensions meet at a cosine near 0 "
-                "(gray). Two vault notes meet near +0.26, on every date. Center the corpus and the curves land on "
+                "(top row). Two vault notes meet near +0.26, on every date. Center the corpus and every row lands on "
                 "the null's axis: the shared lean is a single offset, not a crowd.</span>"
             ),
             geometry,
@@ -603,64 +710,101 @@ def _(MEANLEN, PAIRS, geometry, mo):
 
 
 @app.cell
-def _(CLAIMS, CORPORA, CYAN, DIM, GOLD, MUTED, NULLS, alt, e12, house, pd):
-    _colors = {
-        "Jul 28 · the record": MUTED,
-        "Aug 4 · section 17 sibling": CYAN,
-        "Dec 9 · today": GOLD,
-    }
+def _(CLAIMS, COLORS, CORPORA, MUTED, NULLS, alt, e12, house, pd, ttl):
+    _null_name = "random directions, 493 notes"
     _rows = []
     for _name, (_X, _) in CORPORA.items():
         _ev = e12.spectrum(_X)[:200]
         _rows += [{"k": i + 1, "share": float(v), "corpus": _name} for i, v in enumerate(_ev)]
     _iso = pd.DataFrame(
         [
-            {"k": i + 1, "share": v, "corpus": "isotropic null"}
+            {"k": i + 1, "share": v, "corpus": _null_name}
             for i, v in enumerate(NULLS["isotropic_spectrum"] if NULLS else [])
         ]
     )
-    _dom = [*_colors, "isotropic null"]
-    _rng = [*_colors.values(), DIM]
+    _dom = [*COLORS, _null_name]
+    _rng = [*COLORS.values(), MUTED]
     _x = alt.X(
         "k:Q",
         scale=alt.Scale(type="log", domain=[1, 200], clamp=True),
-        title="component (largest first)",
+        title="component, largest first (log scale)",
     )
     _y = alt.Y(
         "share:Q",
         scale=alt.Scale(type="log", domain=[8e-4, 0.06], clamp=True),
-        title="share of the centered variance",
+        title="share of the centered variance (log scale)",
+        axis=alt.Axis(format=".1%", values=[0.001, 0.002, 0.005, 0.01, 0.02, 0.05]),
     )
-    _null = alt.Chart(_iso).mark_line(color=DIM, strokeWidth=7, opacity=0.95).encode(x=_x, y=_y)
-    _lines = (
-        alt.Chart(pd.DataFrame(_rows))
-        .mark_line(strokeWidth=2)
-        .encode(
-            x=_x,
-            y=_y,
-            color=alt.Color(
-                "corpus:N",
-                scale=alt.Scale(domain=_dom, range=_rng),
-                legend=alt.Legend(title=None, orient="bottom-left"),
-            ),
-            tooltip=["corpus:N", "k:Q", alt.Tooltip("share:Q", format=".2%")],
-        )
+    _color = alt.Color(
+        "corpus:N",
+        scale=alt.Scale(domain=_dom, range=_rng),
+        legend=alt.Legend(title=None, orient="bottom-left"),
     )
-    _pr = pd.DataFrame([{"corpus": k, "pr": c["participation"]} for k, c in CLAIMS.items()])
+    _tip = ["corpus:N", alt.Tooltip("k:Q", title="component"), alt.Tooltip("share:Q", format=".2%")]
+    _null = (
+        alt.Chart(_iso)
+        .mark_line(strokeWidth=7, opacity=0.45)
+        .encode(x=_x, y=_y, color=_color, tooltip=_tip)
+    )
+    _df = pd.DataFrame(_rows)
+    # widest first, so the three nearly identical spectra stay visible on top of each other
+    _lines = [
+        alt.Chart(_df[_df.corpus == _name])
+        .mark_line(strokeWidth=_w)
+        .encode(x=_x, y=_y, color=_color, tooltip=_tip)
+        for _name, _w in zip(COLORS, (4.5, 2.8, 1.4))
+    ]
+    _pr = pd.DataFrame(
+        [
+            {
+                "corpus": k,
+                "pr": c["participation"],
+                "y": yy,
+                "xl": 92.0,
+                "label": f"{k.split(' · ')[0]}: {c['participation']:.0f}",
+            }
+            for (k, c), yy in zip(CLAIMS.items(), (0.042, 0.034, 0.0275))
+        ]
+    )
+    _prx = alt.X("pr:Q", scale=alt.Scale(type="log", domain=[1, 200]))
     _prr = (
         alt.Chart(_pr)
         .mark_rule(strokeDash=[5, 3], strokeWidth=1.4)
         .encode(
-            x=alt.X("pr:Q", scale=alt.Scale(type="log", domain=[1, 200])),
+            x=_prx,
             color=alt.Color("corpus:N", scale=alt.Scale(domain=_dom, range=_rng), legend=None),
             tooltip=["corpus:N", alt.Tooltip("pr:Q", format=".1f", title="participation ratio")],
         )
     )
+    _prt = (
+        alt.Chart(_pr)
+        # labels sit left of the rules, in empty space, so the close rules do not cross them
+        .mark_text(align="right", font="serif", fontSize=12)
+        .encode(
+            x=alt.X("xl:Q", scale=alt.Scale(type="log", domain=[1, 200])),
+            y=alt.Y("y:Q", scale=alt.Scale(type="log", domain=[8e-4, 0.06])),
+            text="label:N",
+            color=alt.Color("corpus:N", scale=alt.Scale(domain=_dom, range=_rng), legend=None),
+        )
+    )
+    _prh = (
+        alt.Chart(pd.DataFrame({"pr": [92.0], "y": [0.052], "t": ["participation ratio"]}))
+        .mark_text(align="right", font="serif", fontSize=12, color=MUTED)
+        .encode(
+            x=_prx, y=alt.Y("y:Q", scale=alt.Scale(type="log", domain=[8e-4, 0.06])), text="t:N"
+        )
+    )
     SPECTRUM = house(
-        (_null + _lines + _prr).properties(
+        alt.layer(_null, *_lines, _prr, _prt, _prh).properties(
             width=620,
-            height=360,
-            title="Behind the offset: the spectrum (dashed: each corpus's participation ratio)",
+            height=380,
+            title=ttl(
+                "Once the offset is removed, does a small set of directions carry the cloud? No",
+                "lines: each centered component's share of variance; the three corpora lie almost "
+                "on top of each other",
+                "wide gray: random directions, the flattest a cloud can be · dashed: each corpus's "
+                "participation ratio, its effective number of directions",
+            ),
         )
     )
     return (SPECTRUM,)
@@ -708,60 +852,80 @@ def _(CORPORA, e12, mo, strip_k):
 
 
 @app.cell
-def _(DIM, GOLD, MUTED, TAGZ, alt, house, pd, strip_k):
+def _(COLORS, MUTED, TAGZ, alt, house, pd, strip_k, ttl):
     _rows = []
     for _name, _z in TAGZ.items():
         for _t, _v in _z.items():
             _rows.append({"tag": _t, "corpus": _name, **_v})
     _df = pd.DataFrame(_rows)
-    _order = _df[_df.corpus == "Dec 9 · today"].sort_values(
-        "z", ascending=False
-    ).tag.tolist() + sorted(set(_df.tag) - set(_df[_df.corpus == "Dec 9 · today"].tag))
-    _y = alt.Y("tag:N", sort=_order, title=None, axis=alt.Axis(labelFontSize=10))
-    _band = (
-        alt.Chart(pd.DataFrame({"x": [-2], "x2": [2], "k": ["null: |z| < 2"]}))
-        .mark_rect(color=DIM, opacity=0.55)
-        .encode(
-            x="x:Q",
-            x2="x2:Q",
-            fill=alt.Fill(
-                "k:N", scale=alt.Scale(range=[DIM]), legend=alt.Legend(title=None, orient="top")
-            ),
-        )
+    _now, _then = "Dec 9 · today", "Jul 28 · the record"
+    _order = _df[_df.corpus == _now].sort_values("z", ascending=False).tag.tolist() + sorted(
+        set(_df.tag) - set(_df[_df.corpus == _now].tag)
     )
-    _dots = (
-        alt.Chart(_df)
-        .mark_circle(size=55, opacity=0.95)
-        .encode(
-            x=alt.X(
-                "z:Q",
-                title="coherence z against size-matched random notes",
-                axis=alt.Axis(orient="top"),
-            ),
-            y=_y,
-            color=alt.Color(
-                "corpus:N",
-                scale=alt.Scale(
-                    domain=["Jul 28 · the record", "Dec 9 · today"], range=[MUTED, GOLD]
+    _xdom = [min(-5.0, float(_df.z.min()) - 2), float(_df.z.max()) * 1.04]
+    _half = (len(_order) + 1) // 2
+
+    def _panel(tags):
+        _y = alt.Y("tag:N", sort=tags, title=None, axis=alt.Axis(labelFontSize=11))
+        _x = alt.X(
+            "z:Q",
+            title="coherence z: standard deviations above random notes",
+            axis=alt.Axis(orient="top"),
+            scale=alt.Scale(domain=_xdom),
+        )
+        _band = (
+            alt.Chart(
+                pd.DataFrame({"z": [-2], "z2": [2], "k": ["where a random set lands: |z| < 2"]})
+            )
+            .mark_rect(opacity=0.3)
+            .encode(
+                x=_x,
+                x2="z2:Q",
+                fill=alt.Fill(
+                    "k:N",
+                    scale=alt.Scale(range=[MUTED]),
+                    legend=alt.Legend(title=None, orient="top"),
                 ),
-                legend=alt.Legend(title=None, orient="top"),
-            ),
-            tooltip=[
-                "tag:N",
-                "corpus:N",
-                alt.Tooltip("n:Q", title="notes"),
-                alt.Tooltip("obs:Q", format="+.3f", title="observed pair cos"),
-                alt.Tooltip("null:Q", format="+.3f", title="null pair cos"),
-                alt.Tooltip("z:Q", format=".1f"),
-            ],
+            )
         )
-    )
+        _dots = (
+            alt.Chart(_df[_df.tag.isin(tags)])
+            # the two dates sit a few pixels apart on each row, so equal values do not hide
+            .transform_calculate(dy=f"datum.corpus == '{_then}' ? -3 : 3")
+            .mark_circle(size=55, opacity=0.95)
+            .encode(
+                x=_x,
+                y=_y,
+                yOffset=alt.YOffset("dy:Q", scale=None),
+                color=alt.Color(
+                    "corpus:N",
+                    scale=alt.Scale(domain=[_then, _now], range=[COLORS[_then], COLORS[_now]]),
+                    legend=alt.Legend(title=None, orient="top"),
+                ),
+                tooltip=[
+                    "tag:N",
+                    "corpus:N",
+                    alt.Tooltip("n:Q", title="notes"),
+                    alt.Tooltip("obs:Q", format="+.3f", title="observed pair cos"),
+                    alt.Tooltip("null:Q", format="+.3f", title="null pair cos"),
+                    alt.Tooltip("z:Q", format=".1f"),
+                ],
+            )
+        )
+        return (_band + _dots).properties(width=330, height=15 * _half)
+
     _label = {-1: "as stored", 0: "centered"}.get(
         strip_k.value, f"centered, top {strip_k.value} removed"
     )
     TAGCHART = house(
-        (_band + _dots).properties(
-            width=620, height=max(10 * len(_order), 300), title=f"Every tag's coherence, {_label}"
+        alt.hconcat(_panel(_order[:_half]), _panel(_order[_half:]), spacing=40).properties(
+            title=ttl(
+                f"Does each tag hold together more than random notes of the same count? ({_label})",
+                "one row per tag, sorted by today's score, continuing in the right column · dot: how "
+                "many standard deviations its notes' mean pair cosine sits above random sets",
+                "gray band: |z| < 2, where a random set lands · purple dot: the Jul 28 record · gold "
+                "dot: today",
+            ),
         )
     )
     TAGSUMM = (
@@ -773,6 +937,7 @@ def _(DIM, GOLD, MUTED, TAGZ, alt, house, pd, strip_k):
             tags=("z", "size"),
         )
         .reset_index()
+        .rename(columns={"mean_z": "mean z", "median_z": "median z", "passing": "tags above z = 2"})
     )
     return TAGCHART, TAGSUMM
 
@@ -786,7 +951,7 @@ def _(TAGCHART, TAGSUMM, mo, strip_k):
                 "<span style='color:#9a968f'>The record measured mean z 5.4 as stored and 23.0 centered, and "
                 "found that also stripping the top components falls back to 5.9. Slide to see both on today's "
                 "notes. The gray band is where a random set of notes of the same size lands. Read the gap between "
-                "gray and gold dots with care: z divides by the null's spread, which shrinks as a tag gains notes, "
+                "purple and gold dots with care: z divides by the null's spread, which shrinks as a tag gains notes, "
                 "so a tag's z climbs with its size even when its notes are no more alike. The observed pair "
                 "cosine in the tooltip is the size-free number.</span>"
             ),
@@ -801,62 +966,83 @@ def _(TAGCHART, TAGSUMM, mo, strip_k):
 
 
 @app.cell
-def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, mo, pd):
+def _(CLAIMS, COLORS, GOLD, MUTED, NULLS, TEXT, alt, house, mo, np, pd, ttl):
     _q = [
-        ("mean_norm", "|mean|"),
-        ("median_angle_deg", "median angle to axis (deg)"),
-        ("mean_pair_cos", "mean note-pair cos"),
-        ("centroid_raw_median", "tag centroid cos, stored"),
-        ("centroid_cen_median", "tag centroid cos, centered"),
-        ("participation", "participation ratio"),
-        ("top1", "top component share"),
+        ("mean_norm", "length of the corpus mean", ".4f"),
+        ("median_angle_deg", "median angle to the shared direction (deg)", ".2f"),
+        ("mean_pair_cos", "mean note-pair cosine", ".4f"),
+        ("centroid_raw_median", "median tag-centroid cosine, as stored", ".3f"),
+        ("centroid_cen_median", "median tag-centroid cosine, centered", "+.3f"),
+        ("participation", "participation ratio (effective directions)", ".1f"),
+        ("top1", "top component's share of variance", ".2%"),
     ]
-    _colors = {
-        "Jul 28 · the record": MUTED,
-        "Aug 4 · section 17 sibling": CYAN,
-        "Dec 9 · today": GOLD,
-    }
-    _dom = ["today, subsampled to 493", *_colors]
-    _rng = [DIM, *_colors.values()]
+    _null_name = "today, resampled to 493"
+    _dom = [_null_name, *COLORS]
+    _scale = alt.Scale(domain=_dom, range=[MUTED, *COLORS.values()])
+    _y = alt.Y("kind:N", sort=_dom, title=None, axis=alt.Axis(labelLimit=240))
 
-    def _one(key, title):
-        _nulls = pd.DataFrame(
-            [{"v": s[key], "kind": _dom[0]} for s in NULLS["subsample_now_at_then_n"]]
+    def _one(key, title, fmt):
+        _vals = [s[key] for s in NULLS["subsample_now_at_then_n"]]
+        _nulls = pd.DataFrame([{"v": v, "kind": _null_name} for v in _vals])
+        _lo, _hi = np.percentile(_vals, [2.5, 97.5])
+        _obs = pd.DataFrame(
+            [
+                {
+                    "v": c[key],
+                    "kind": k,
+                    "n": c["n"],
+                    "where": "inside" if _lo <= c[key] <= _hi else "OUTSIDE",
+                    "label": format(c[key], fmt),
+                }
+                for k, c in CLAIMS.items()
+            ]
         )
-        _obs = pd.DataFrame([{"v": c[key], "kind": k, "n": c["n"]} for k, c in CLAIMS.items()])
-        _x = alt.X("v:Q", title=title, scale=alt.Scale(zero=False))
+        _x = alt.X("v:Q", title=title, scale=alt.Scale(zero=False, nice=False, padding=40))
         _a = (
             alt.Chart(_nulls)
-            .transform_calculate(j="(random() - 0.5) * 18")
-            .mark_circle(size=22, opacity=0.9)
-            .encode(
-                x=_x,
-                yOffset=alt.YOffset("j:Q", scale=None),
-                color=alt.Color(
-                    "kind:N",
-                    scale=alt.Scale(domain=_dom, range=_rng),
-                    legend=alt.Legend(title=None, orient="top") if key == "mean_norm" else None,
-                ),
-            )
+            .mark_tick(color=MUTED, opacity=0.3, thickness=1.5, size=14)
+            .encode(x=_x, y=_y, tooltip=[alt.Tooltip("v:Q", format=fmt, title="one resample")])
+        )
+        _w = (
+            alt.Chart(pd.DataFrame({"v": [_lo, _hi], "kind": _null_name}))
+            .mark_tick(color=TEXT, thickness=2, size=18)
+            .encode(x="v:Q", y=_y, tooltip=[alt.Tooltip("v:Q", format=fmt, title="95% bound")])
         )
         _b = (
             alt.Chart(_obs)
-            .mark_tick(thickness=3, size=34)
+            .mark_circle(size=110, opacity=1)
             .encode(
-                x=_x,
-                color=alt.Color("kind:N", scale=alt.Scale(domain=_dom, range=_rng), legend=None),
-                tooltip=["kind:N", "n:Q", alt.Tooltip("v:Q", format=".4f")],
+                x="v:Q",
+                y=_y,
+                color=alt.Color("kind:N", scale=_scale, legend=None),
+                tooltip=[
+                    alt.Tooltip("kind:N", title="corpus"),
+                    alt.Tooltip("n:Q", title="notes"),
+                    alt.Tooltip("v:Q", format=fmt, title=title),
+                    alt.Tooltip("where:N", title="vs the middle 95% of resamples"),
+                ],
             )
         )
-        return (_a + _b).properties(width=560, height=44)
+        _t = (
+            alt.Chart(_obs)
+            .mark_text(dx=10, align="left", font="serif", fontSize=11, color=GOLD)
+            .encode(x="v:Q", y=_y, text="label:N")
+        )
+        return (_a + _w + _b + _t).properties(width=560, height=76)
 
     if NULLS is None:
         _view = mo.md("_No nulls yet: run `scripts/replicate/12_embedding_geometry.py nulls`._")
     else:
         _view = mo.ui.altair_chart(
             house(
-                alt.vconcat(*[_one(k, t) for k, t in _q], spacing=14).properties(
-                    title="Each quantity, then and now, inside today's corpus resampled to the record's size (gray)"
+                alt.vconcat(*[_one(*q) for q in _q], spacing=18).properties(
+                    title=ttl(
+                        "Did any quantity move more than resampling alone would move it?",
+                        f"top row of each panel: {NULLS['draws']} random 493-note subsets of "
+                        "today's corpus, one gray tick each · white ticks: their middle 95%",
+                        "dots: the three real corpora; a dot outside the white ticks moved more "
+                        "than a resample would",
+                    )
                 )
             ),
             chart_selection=False,
@@ -867,9 +1053,9 @@ def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, mo, pd):
             mo.md("## Is the drift bigger than a resample?"),
             mo.md(
                 f"<span style='color:#9a968f'>Gray: {NULLS['draws'] if NULLS else 0} random 493-note subsets of "
-                "today's corpus, each run through the same function. If July's value sits inside the gray, "
-                "nothing moved but the sample. July sits inside the gray on every row: the record replicates. "
-                "Today's own tick leaves the gray on two rows. Participation ratio grows with n (section 17), so "
+                "today's corpus, each run through the same function. If July's dot sits inside the white ticks, "
+                "nothing moved but the sample. July sits inside on every panel: the record replicates. "
+                "Today's own dot leaves on two panels. Participation ratio grows with n (section 17), so "
                 "115 at 803 notes is the expected count, not a new geometry. The stored tag-centroid median "
                 "(+0.676) sits just below every subsample; the tag set itself grows with n (84 tags at 803 notes "
                 "against 60 to 68 in a 493-note subset), so this too is partly a count effect, and it is the one "
@@ -898,7 +1084,7 @@ def _(mo):
 
 
 @app.cell
-def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, metric, pd):
+def _(CLAIMS, COLORS, GOLD, MUTED, NULLS, alt, house, metric, pd, ttl):
     _key = metric.value
     _g = NULLS["growth"] if NULLS else []
     _df = pd.DataFrame([{"date": r["date"], "n": r["n"], "v": r[_key]} for r in _g])
@@ -908,7 +1094,7 @@ def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, metric, pd):
                 "date": r["date"],
                 "lo": r["band"][_key][0],
                 "hi": r["band"][_key][2],
-                "k": "random subset of today, same n",
+                "k": "middle 95% of random subsets of today, same count",
             }
             for r in _g
             if _key in r["band"]
@@ -920,15 +1106,15 @@ def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, metric, pd):
     if len(_band):
         _layers.append(
             alt.Chart(_band)
-            .mark_area(color=DIM, opacity=0.8)
+            .mark_area(opacity=0.3)
             .encode(
                 x=_x,
                 y=alt.Y("lo:Q", scale=alt.Scale(zero=False)),
                 y2="hi:Q",
                 fill=alt.Fill(
                     "k:N",
-                    scale=alt.Scale(range=[DIM]),
-                    legend=alt.Legend(title=None, orient="bottom-right"),
+                    scale=alt.Scale(range=[MUTED]),
+                    legend=alt.Legend(title=None, orient="bottom-right", labelLimit=360),
                 ),
             )
         )
@@ -936,7 +1122,13 @@ def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, metric, pd):
         alt.Chart(_df)
         .mark_line(color=GOLD, strokeWidth=2, point=alt.OverlayMarkDef(color=GOLD, size=30))
         .encode(
-            x=_x, y=_y, tooltip=[alt.Tooltip("date:T"), "n:Q", alt.Tooltip("v:Q", format=".4f")]
+            x=_x,
+            y=_y,
+            tooltip=[
+                alt.Tooltip("date:T", title="corpus as of"),
+                alt.Tooltip("n:Q", title="notes"),
+                alt.Tooltip("v:Q", format=".4f", title=metric.selected_key),
+            ],
         )
     )
     _snap = {
@@ -959,14 +1151,28 @@ def _(CLAIMS, CYAN, DIM, GOLD, MUTED, NULLS, alt, house, metric, pd):
                 y="v:Q",
                 color=alt.Color(
                     "snapshot:N",
-                    scale=alt.Scale(domain=list(_snap), range=[MUTED, CYAN, GOLD]),
+                    scale=alt.Scale(domain=list(_snap), range=list(COLORS.values())),
                     legend=alt.Legend(title="real snapshots", orient="top-right"),
                 ),
-                tooltip=["snapshot:N", "n:Q", alt.Tooltip("v:Q", format=".4f")],
+                tooltip=[
+                    "snapshot:N",
+                    alt.Tooltip("n:Q", title="notes"),
+                    alt.Tooltip("v:Q", format=".4f", title=metric.selected_key),
+                ],
             )
         )
     GROWTH = house(
-        alt.layer(*_layers).properties(width=760, height=340, title="The cone as the corpus grew")
+        alt.layer(*_layers).properties(
+            width=760,
+            height=340,
+            title=ttl(
+                "Did the cone change with time, or only with the note count?",
+                "gold line: today's notes cut at each ingest date · gray band: the middle 95% of "
+                "random subsets of today with the same count",
+                "rings: the three real snapshots · where gold leaves gray, the corpus changed with "
+                "time, not just with size",
+            ),
+        )
     )
     # the last cut is the whole corpus, where the band has zero width
     _out = [
