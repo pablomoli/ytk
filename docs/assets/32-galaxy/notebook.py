@@ -376,7 +376,11 @@ def _(BG, DIM, FEATURES, GOLD, MUTED, SKYDF, TEXT, THEN_FEATURES, alt, saturated
             lon="atan2(datum.y, datum.x) * 180 / PI",
             lat="asin(clamp(datum.z / sqrt(datum.x * datum.x + datum.y * datum.y + datum.z * datum.z), -1, 1)) * 180 / PI",
             alpha="datum.state == 'new since then' ? tmix : datum.state == 'gone since then' ? 1 - tmix : 1",
+            # d3 clips geoshapes to the front hemisphere but not points; rotate [turn, tilt]
+            # faces the globe toward lon -turn, lat -tilt, so keep points on that side
+            facing="datum.x * cos(-tilt * PI / 180) * cos(-turn * PI / 180) + datum.y * cos(-tilt * PI / 180) * sin(-turn * PI / 180) + datum.z * sin(-tilt * PI / 180)",
         )
+        .transform_filter("datum.facing > 0")
         .encode(
             longitude="lon:Q",
             latitude="lat:Q",
