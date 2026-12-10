@@ -53,6 +53,9 @@ figures = [
     "matplotlib>=3.9",
     "altair>=5.4",
     "pandas>=2.2",
+    # marimo ships chart data as Arrow; pyarrow 21+ needs NumPy 2, and 1.26 is locked
+    "pyarrow>=17,<21",
+    "anywidget>=0.9",  # section 63's three.js field
     "vl-convert-python>=1.7",  # Altair charts to PNG without a browser
     "umap-learn>=0.5.12",
     "pillow>=10.0",
