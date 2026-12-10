@@ -267,6 +267,47 @@ alongside the original claim — which was never edited.
   (K\* 3.25-3.75°, rho 0.698-0.750). Three planets drifted past that noise.
   First section with a then/now notebook (`32-galaxy/notebook.py`).
 
+The 2026-12-09 notebook pass re-asked nine more sections on today's store,
+each against its own null; every section's `notebook.py` and **Later:**
+blockquote carry the numbers and the hashed inputs under
+`~/.ytk/replications/`.
+
+- **12** (the cone) ← its notebook. Holds to three decimals on 63% more
+  notes (mean length 0.5104 to 0.5105). New: from 06-18 to 07-17 the
+  participation ratio sat below its same-size band at 12 consecutive cuts, so
+  the early cone's shape depended on what was ingested first, not only how much.
+- **15** (the 8.4x pair) ← its notebook. Holds; the record's pair is a high
+  draw (beats 91% of 400 random pairs), the vault-wide median is 7.5x, and k,
+  never swept by the record, moves separation from 6.7 to 2.2.
+- **17** (the geometry survives growth) ← its notebook. Weakened: the mean
+  length holds to four decimals, but the cone's axis turned 4.6° against a
+  chance 2.5° (3.2° with the source mix held), and the record's own 2.3° turn
+  was already outside a null it never drew (1.8°). Roads pave where notes are
+  already dense on short roads, and the opposite on long ones.
+- **22** (two lenses) ← its notebook. Holds, and the record's 532-note input
+  was recovered by replaying its own keying (0.949 / 0.718 / 0.605, ARI 0.239).
+  Under October's themes the voice-lens gap is inside a null that re-cuts the
+  topic partition.
+- **25** (the residual stays source-neutral) ← its notebook. Weakened: three
+  clauses hold, but the record's own sidecar contradicts its sentence — with
+  25 shared directions removed the residual is more source-mixed than random
+  removal (purity 0.639 against controls 0.650-0.703), not equally neutral.
+- **31** (refit wins everywhere) ← its notebook. Flipped: refit beats slice
+  almost as much on random same-size item sets as on themes, and on both
+  December skies the shader theme loses (a coin flip across seeds). Pangea
+  holds. The taxonomy flipped from class V to class I because only 8 of 799
+  map items are dated September or later: a calendar effect, not a finding.
+- **62** (subject and cover disagree) ← its notebook. Holds exactly (all 713
+  per-save overlaps, 0.143 against a within-source 0.026). The November map's
+  seed does not replay today, but the map sits inside seed-to-seed variation.
+- **63** (shown follows subject as much as cover) ← its notebook. Weakened to
+  undecided: shown sits +0.014 above cover at every k, but the interval holds
+  zero under 34% of bootstrap seeds and a creator-cluster bootstrap spans
+  -0.002 to +0.029. The other two sentences hold bit for bit.
+- **71** (maps move together) ← its notebook. Holds on every sibling of the
+  record's 417 frames (recomputed, JPEG q40, half size, cropped); no fresh
+  sample yet, so this is robustness, not new data.
+
 - **43** (the wall's evidence is 55.9% pictures) ← 49. Segments inherit their
   parent video's thumbnail, so the mosaics overstated their evidence;
   re-rendered one exemplar per note, distinct-image coverage is 45.9%. The
