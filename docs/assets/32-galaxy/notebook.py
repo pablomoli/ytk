@@ -495,27 +495,60 @@ def _(BG, CLAIMS, DIM, GOLD, MUTED, TEXT, alt, mo, pd):
     _nrows = []
     for name, c in CLAIMS.items():
         _nrows += [{"sky": name, "rho": r} for r in c["null"]]
-    _obs = pd.DataFrame([{"sky": k, "rho": c["rho"]} for k, c in CLAIMS.items()])
+    _obs = pd.DataFrame(
+        [
+            {"sky": k, "rho": c["rho"], "p95": c["null_hi"], "label": f"{c['rho']:.2f}"}
+            for k, c in CLAIMS.items()
+        ]
+    )
+    _y = alt.Y("sky:N", sort=list(CLAIMS), title=None, axis=alt.Axis(labelLimit=220))
+    _x = alt.X(
+        "rho:Q",
+        title="agreement with /map (Spearman rho)",
+        scale=alt.Scale(domain=[-0.4, 1.0]),
+    )
+    # each shuffle is one faint tick; 2000 of them build the grey band
     _null = (
         alt.Chart(pd.DataFrame(_nrows))
-        .transform_density("rho", groupby=["sky"], as_=["rho", "density"], extent=[-0.6, 1])
-        .mark_area(opacity=0.35, color=DIM)
+        .mark_tick(color=MUTED, opacity=0.06, thickness=1.5, size=26)
+        .encode(x=_x, y=_y)
+    )
+    _p95 = (
+        alt.Chart(_obs)
+        .mark_tick(color=TEXT, thickness=2, size=34)
         .encode(
-            x=alt.X("rho:Q", title="agreement with /map (Spearman rho)"),
-            y=alt.Y("density:Q", title=None),
+            x="p95:Q",
+            y=_y,
+            tooltip=["sky", alt.Tooltip("p95:Q", format=".3f", title="95% of shuffles below")],
         )
     )
-    _ticks = (
+    _dots = (
         alt.Chart(_obs)
-        .mark_rule(strokeWidth=2.5)
+        .mark_circle(size=170, opacity=1)
         .encode(
             x="rho:Q",
+            y=_y,
             color=alt.Color("sky:N", scale=_sky_scale, legend=None),
-            tooltip=["sky", alt.Tooltip("rho:Q", format=".3f")],
+            tooltip=["sky", alt.Tooltip("rho:Q", format=".3f", title="real sky")],
         )
     )
-    _agree = (_null + _ticks).properties(
-        width=420, height=320, title="Each sky's agreement against its shuffled-identity null"
+    _vals = (
+        alt.Chart(_obs)
+        .mark_text(dx=16, align="left", font="serif", fontSize=13, color=TEXT)
+        .encode(x="rho:Q", y=_y, text="label:N")
+    )
+    _agree = (_null + _p95 + _dots + _vals).properties(
+        width=440,
+        height=200,
+        title=alt.TitleParams(
+            "Does each sky agree with /map more than chance?",
+            subtitle=[
+                "grey band: 2000 skies with the planet names shuffled",
+                "white tick: 95% of shuffles fall left of it · dot: the real sky",
+            ],
+            subtitleColor=MUTED,
+            subtitleFont="serif",
+        ),
     )
     mo.vstack(
         [
