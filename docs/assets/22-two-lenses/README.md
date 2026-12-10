@@ -71,6 +71,36 @@ from sections 18–21 — and see how the two portraits differ.
 | source purity — Qwen themes | 0.72 |
 | source purity — majority baseline | 0.61 |
 
+> **Later (2026-12-09): re-asked on today's data; the verdict holds, and the
+> record's own numbers reproduce.** The Gemma side cannot be recomputed without
+> the model, so only the Qwen side can move. The record's 532 notes are
+> recoverable: replaying this script's keying on today's store (file stem, last
+> store row wins) gives back exactly 532 notes, 210 of them Instagram. A plain
+> re-alignment finds 556 rows. The extra 24 are 12 Instagram notes fingerprinted
+> twice in the section-18 batch. Their last store row is a chunk id outside the
+> snapshot, so the record dropped them both times. On the 532, with the
+> record's settings: SAE purity 0.949 against themes 0.718 (baseline 0.605),
+> ARI 0.239 against a ceiling of 0.333 (record 0.335), triplet 0.644. Under the
+> October 27 themes (20 themes, same notes and vectors): 0.949 against 0.694,
+> ARI 0.193, ceiling 0.397, triplet 0.644. The claim holds on all 40 refits per
+> side (a new KMeans seed on a random 90% of notes). October's themes purity,
+> 0.694, falls below the then-refit range of 0.708-0.733. But those refits hold
+> the themes fixed. Re-cutting the topic partition itself (KMeans on the same
+> Qwen vectors, 17-20 groups, ten seeds each) spreads themes purity over
+> 0.667-0.752. So the drop is within what a fresh topic cut alone produces. The
+> October themes are not shown to sit further from the voice lens. The
+> instrument is aging: coverage of the themed corpus fell from 88% (532/604) to
+> 67% (532/789). The noise floor holds: 10 scored runs since the record, on the
+> same cohort, span 0.553-0.772. Explore it with
+> `uv run --group figures marimo edit docs/assets/22-two-lenses/notebook.py`.
+> Inputs in `~/.ytk/replications/22-two-lenses/` (sha256 prefixes):
+> `universe-then.json` 0107e8d6, `universe-now.json` 1a137309,
+> `universe-then.npz` and `universe-now.npz` aa5c8add (identical vectors),
+> `record-subset.json` ec4056c6, `null-reseed-resample-record.json` c28698c8
+> (`null-reseed-resample.json` 93834b8e is the same null over the 556 rows; it
+> is superseded because it counts 12 notes twice). They are written by
+> `scripts/replicate/22_two_lenses.py dump`, `record` and `null-record --draws 40`.
+
 > **Later:** section 25 retracts the "% of ceiling" reading below. E3's
 > random-direction control puts ARI-vs-themes anywhere in 0.31-0.48 when 25
 > arbitrary directions are removed from the 1024-d space, so 0.335 is one draw
