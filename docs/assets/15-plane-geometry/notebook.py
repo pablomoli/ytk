@@ -175,14 +175,14 @@ def _(CLAIMS, NULLS, mo, np, pd):
             "harvest": name,
             "holds": "yes" if c["holds"] else "NO",
             "notes": c["n"],
-            "pair, as stored": f"{c['raw_x']:.1f}x",
-            "isotropic control": f"{c['isotropic_x']:.2f}x",
-            "shared direction removed": f"{c['centered_x']:.1f}x",
+            "pair": f"{c['raw_x']:.1f}x",
+            "isotropic": f"{c['isotropic_x']:.2f}x",
+            "centered": f"{c['centered_x']:.1f}x",
             "cone basis": f"{c['cone_x']:.1f}x",
-            "separation: arbitrary / similar / fitted": (
+            "sep. arbitrary / similar / fitted": (
                 f"{c['sep']['pair_raw']:.2f} / {c['sep']['similar_pair']:.2f} / {c['sep']['local_pca']:.2f}"
             ),
-            "global SVD separation": f"{c['sep']['svd_top2']:.2f}",
+            "global SVD sep.": f"{c['sep']['svd_top2']:.2f}",
         }
 
     _rows = [
@@ -190,12 +190,12 @@ def _(CLAIMS, NULLS, mo, np, pd):
             "harvest": "Aug 2 · the record (README)",
             "holds": "yes",
             "notes": 493,
-            "pair, as stored": "8.4x",
-            "isotropic control": "0.85x",
-            "shared direction removed": "2.0x",
+            "pair": "8.4x",
+            "isotropic": "0.85x",
+            "centered": "2.0x",
             "cone basis": "12.2x",
-            "separation: arbitrary / similar / fitted": "1.35 / 1.70 / 3.30",
-            "global SVD separation": "1.56",
+            "sep. arbitrary / similar / fitted": "1.35 / 1.70 / 3.30",
+            "global SVD sep.": "1.56",
         }
     ] + [_row(k, c) for k, c in CLAIMS.items()]
     _extra = ""
@@ -217,10 +217,11 @@ def _(CLAIMS, NULLS, mo, np, pd):
         [
             mo.md("## The verdict on each harvest"),
             mo.md(
-                "<span style='color:#9a968f'>Median shadow length over chance (chance = 0.044, "
-                "the share of a random direction that survives in 2 of 1024 dimensions). "
-                "Separation is the neighbors' median shadow over everyone else's, for the 24 nearest "
-                "notes to the interview video.</span>"
+                "<span style='color:#9a968f'>The middle four columns are median shadow length over chance "
+                "(chance = 0.044, the share of a random direction that survives in 2 of 1024 dimensions): "
+                "the record's pair as stored, an isotropic control cloud, the pair with the shared direction "
+                "removed (centered), and a basis along the cone. Separation is the neighbors' median shadow "
+                "over everyone else's, for the 24 nearest notes to the interview video.</span>"
             ),
             mo.ui.table(pd.DataFrame(_rows), selection=None, show_column_summaries=False),
             mo.md(_extra),
@@ -230,7 +231,7 @@ def _(CLAIMS, NULLS, mo, np, pd):
 
 
 @app.cell
-def _(CLAIMS, DIM, GOLD, NULLS, RED, TEXT, alt, mo, pd, style):
+def _(CLAIMS, DIM, GOLD, MUTED, NULLS, RED, TEXT, alt, mo, np, pd, style):
     if not NULLS:
         _view = mo.md("_No nulls yet: run `scripts/replicate/15_plane.py nulls`._")
     else:
@@ -262,6 +263,11 @@ def _(CLAIMS, DIM, GOLD, NULLS, RED, TEXT, alt, mo, pd, style):
                 ("isotropic_x", "isotropic control"),
             ):
                 _obs.append({"plane": _lab, "harvest": _h, "x": _c[_k], "what": _h})
+        _p95 = []
+        for _t, _h in _tags.items():
+            for _k, _lab in _rows_label.items():
+                _v = float(np.percentile(NULLS[_t]["pairs"][_k], 95))
+                _p95.append({"plane": _lab, "harvest": _h, "x": _v})
         _order = list(_rows_label.values())
         _x = alt.X(
             "x:Q",
@@ -282,6 +288,25 @@ def _(CLAIMS, DIM, GOLD, NULLS, RED, TEXT, alt, mo, pd, style):
                 color=alt.Color(
                     "k:N", scale=_nscale, legend=alt.Legend(title="null", orient="right")
                 ),
+                tooltip=[
+                    "harvest",
+                    "plane",
+                    alt.Tooltip("x:Q", format=".2f", title="other pair, x chance"),
+                ],
+            )
+        )
+        _p95m = (
+            alt.Chart(pd.DataFrame(_p95))
+            .mark_tick(color=MUTED, thickness=2, size=22)
+            .encode(
+                x=_x,
+                y=_y,
+                yOffset=_yo,
+                tooltip=[
+                    "harvest",
+                    "plane",
+                    alt.Tooltip("x:Q", format=".2f", title="95% of other pairs fall below"),
+                ],
             )
         )
         _bars = (
@@ -325,14 +350,17 @@ def _(CLAIMS, DIM, GOLD, NULLS, RED, TEXT, alt, mo, pd, style):
             .encode(x="x:Q", text="t:N")
         )
         _chart = (
-            alt.layer(_ticks, _bars, _chance, _lab, _dots)
+            alt.layer(_ticks, _bars, _chance, _lab, _p95m, _dots)
             .resolve_scale(color="independent")
             .properties(
-                width=1100,
+                width=860,
                 height=330,
                 title=alt.Title(
-                    "The record's pair, then and now, inside the spread of every other pair",
-                    subtitle="Each row: upper strip the August harvest, lower strip today's. The vault's cloud sits eight to nine times past chance for any pair; the isotropic control never leaves chance.",
+                    "Is the record's pair special, or does every pair show the offset?",
+                    subtitle=[
+                        "Each row has two strips: upper August, lower December. Grey ticks: 400 other pairs; grey bar: 80% subsamples of the notes;",
+                        "light tick: 95% of other pairs fall left of it; dot: the record's pair; red dashed: chance. Every pair as stored sits eight to nine times past chance.",
+                    ],
                 ),
             )
         )
@@ -642,7 +670,33 @@ def _(
                 ],
             )
         )
-    PLANE = alt.layer(*_layers).resolve_scale(color="independent").properties(width=720, height=720)
+    _layers.insert(
+        1,
+        alt.Chart(
+            pd.DataFrame({"x": [0.0], "y": [-1.015], "t": ["shadow 1: the note lies in the plane"]})
+        )
+        .mark_text(color=MUTED, font="serif", fontSize=12, align="center", baseline="top")
+        .encode(x=_x, y=_y, text="t:N"),
+    )
+    _sub = [
+        "Each dot is a note's shadow, colored by its length; A and B are gold diamonds, the gold arc is the walk between them.",
+        "Grey speck at the center: the same plane built through an isotropic cloud. Red dashed ring: chance (0.044).",
+    ]
+    _ttl = "Where does every note land on the plane through A and B?"
+    if MODE == "local":
+        _ttl = "Where does every note land on the plane fitted around A?"
+        _sub[0] = (
+            "Each dot is a note's shadow on the plane fitted to A's 24 nearest notes, colored by its length; A is a gold diamond."
+        )
+    PLANE = (
+        alt.layer(*_layers)
+        .resolve_scale(color="independent")
+        .properties(
+            width=720,
+            height=720,
+            title=alt.Title(_ttl, subtitle=_sub),
+        )
+    )
     return (PLANE,)
 
 
@@ -669,6 +723,11 @@ def _(DIM, GOLD, ISO, MODE, MUTED, NULLS, RED, VIEWS, alt, np, p15, pd, when):
                 title="shadow length (1 = the note lies in the plane)",
             ),
             y=alt.Y("count():Q", stack=None, title="notes"),
+            tooltip=[
+                alt.Tooltip("cloud:N"),
+                alt.Tooltip("shadow:Q", bin=alt.Bin(extent=[0, 1], step=0.02), title="shadow from"),
+                alt.Tooltip("count():Q", title="notes"),
+            ],
             color=alt.Color(
                 "cloud:N",
                 scale=alt.Scale(
@@ -686,7 +745,13 @@ def _(DIM, GOLD, ISO, MODE, MUTED, NULLS, RED, VIEWS, alt, np, p15, pd, when):
     HIST = (_hist + _cr).properties(
         width=470,
         height=250,
-        title=f"Every note's shadow on this plane ({'December' if _tag == 'now' else 'August'})",
+        title=alt.Title(
+            f"Do the vault's shadows clear chance? ({'December' if _tag == 'now' else 'August'})",
+            subtitle=[
+                "gold: every note's shadow on this plane; grey: the same plane through an isotropic cloud",
+                "red dashed: chance, 0.044. Bars count notes per 0.02 of shadow length.",
+            ],
+        ),
     )
 
     _med = float(np.median(_v["r"])) / _chance
@@ -715,7 +780,27 @@ def _(DIM, GOLD, ISO, MODE, MUTED, NULLS, RED, VIEWS, alt, np, p15, pd, when):
         _null = (
             alt.Chart(_nd)
             .mark_tick(thickness=1.3, size=26, opacity=0.6, color=DIM)
-            .encode(x=_xs, y=_ys)
+            .encode(
+                x=_xs,
+                y=_ys,
+                tooltip=[
+                    alt.Tooltip("k:N", title="null"),
+                    alt.Tooltip("x:Q", format=".2f", title="x chance"),
+                ],
+            )
+        )
+        _p95 = _nd.groupby("k", as_index=False)["x"].quantile(0.95)
+        _p95m = (
+            alt.Chart(_p95)
+            .mark_tick(color=MUTED, thickness=2, size=34)
+            .encode(
+                x=_xs,
+                y=_ys,
+                tooltip=[
+                    alt.Tooltip("k:N", title="null"),
+                    alt.Tooltip("x:Q", format=".2f", title="95% fall below"),
+                ],
+            )
         )
         _rank = float(np.mean(np.asarray(NULLS[_tag]["pairs"][_key]) < _med))
         _obs = (
@@ -749,11 +834,15 @@ def _(DIM, GOLD, ISO, MODE, MUTED, NULLS, RED, VIEWS, alt, np, p15, pd, when):
             .mark_rule(color=RED, strokeDash=[4, 3])
             .encode(x="x:Q")
         )
-        RANK = alt.layer(_null, _cr2, _obs, _obst).properties(
+        RANK = alt.layer(_null, _p95m, _cr2, _obs, _obst).properties(
             width=470,
-            height=150,
+            height=160,
             title=alt.Title(
-                "Your pair against every other pair", subtitle="grey ticks: the null; red: chance"
+                "Is your pair unusual among pairs?",
+                subtitle=[
+                    "grey ticks: 400 random pairs per row; light tick: 95% of them fall left of it",
+                    "gold diamond: your pair's median shadow; red dashed: chance",
+                ],
             ),
         )
     else:
@@ -839,6 +928,7 @@ def _(
     CLAIMS,
     DIM,
     GOLD,
+    MUTED,
     N2T,
     NULLS,
     TEXT,
@@ -918,41 +1008,79 @@ def _(
             ),
         )
     )
+    _odf = pd.DataFrame(_obs)
+    _shape = alt.Shape(
+        "who:N",
+        scale=alt.Scale(
+            domain=["document A as the query", "the record's query (interview video)"],
+            range=["diamond", "circle"],
+        ),
+        legend=alt.Legend(
+            title="query",
+            orient="right",
+            symbolFillColor=TEXT,
+            symbolStrokeColor=TEXT,
+            labelLimit=320,
+        ),
+    )
+    _hcol = alt.Color(
+        "harvest:N",
+        scale=alt.Scale(domain=_names, range=[TEXT, GOLD]),
+        legend=alt.Legend(title="measured on", orient="right"),
+    )
+    _tipo = ["harvest", "plane", "who", alt.Tooltip("sep:Q", format=".2f", title="separation")]
+    # the record's query is filled and small, document A hollow and large, so
+    # the two stay visible when A is the interview video and they coincide
     _ob = (
-        alt.Chart(pd.DataFrame(_obs))
-        .mark_point(size=120, filled=True, stroke="#08080a", strokeWidth=0.8)
+        alt.Chart(_odf[_odf.who != "document A as the query"])
+        .mark_point(size=110, filled=True, stroke="#08080a", strokeWidth=0.8)
+        .encode(x=_x, y=_y, yOffset=_yo, shape=_shape, color=_hcol, tooltip=_tipo)
+    )
+    _oa = (
+        alt.Chart(_odf[_odf.who == "document A as the query"])
+        .mark_point(size=330, filled=False, strokeWidth=1.8)
         .encode(
             x=_x,
             y=_y,
             yOffset=_yo,
-            shape=alt.Shape(
-                "who:N",
-                legend=alt.Legend(
-                    title="query",
-                    orient="right",
-                    symbolFillColor=TEXT,
-                    symbolStrokeColor=TEXT,
-                    labelLimit=320,
-                ),
-                scale=alt.Scale(range=["diamond", "circle"]),
-            ),
+            shape=_shape,
             color=alt.Color(
-                "harvest:N",
-                scale=alt.Scale(domain=_names, range=[TEXT, GOLD]),
-                legend=alt.Legend(title="measured on", orient="right"),
+                "harvest:N", scale=alt.Scale(domain=_names, range=[TEXT, GOLD]), legend=None
             ),
-            tooltip=["harvest", "plane", "who", alt.Tooltip("sep:Q", format=".2f")],
+            tooltip=_tipo,
+        )
+    )
+    _p95 = (
+        pd.DataFrame(_null).groupby(["plane", "harvest"], as_index=False)["sep"].quantile(0.95)
+        if _null
+        else pd.DataFrame(columns=["plane", "harvest", "sep"])
+    )
+    _p95m = (
+        alt.Chart(_p95)
+        .mark_tick(color=MUTED, thickness=2, size=22)
+        .encode(
+            x=_x,
+            y=_y,
+            yOffset=_yo,
+            tooltip=[
+                "harvest",
+                "plane",
+                alt.Tooltip("sep:Q", format=".2f", title="95% fall below"),
+            ],
         )
     )
     _strip = (
-        alt.layer(_nl, _ob)
+        alt.layer(_nl, _p95m, _oa, _ob)
         .resolve_scale(color="independent")
         .properties(
-            width=560,
+            width=860,
             height=300,
             title=alt.Title(
-                "Clause 2: choose the plane, not the points",
-                subtitle="upper strip August, lower strip December",
+                "Does a plane fitted to the neighborhood separate neighbors best?",
+                subtitle=[
+                    "Each row has two strips: upper August, lower December. Grey ticks: the same plane for 200 random query notes;",
+                    "light tick: 95% of them fall left of it. Filled dot: the record's query; hollow diamond: document A from the picker.",
+                ],
             ),
         )
     )
@@ -978,11 +1106,15 @@ def _(
                 scale=alt.Scale(type="log", domain=[5, 110], nice=False),
                 title="neighborhood size k (the record fixed 24)",
             ),
-            y=alt.Y("sep:Q", title="separation of the fitted plane", scale=alt.Scale(zero=False)),
+            y=alt.Y(
+                "sep:Q",
+                title="separation, neighbors over the rest (x)",
+                scale=alt.Scale(zero=False),
+            ),
             color=alt.Color(
                 "harvest:N",
                 scale=alt.Scale(domain=_names, range=[TEXT, GOLD]),
-                legend=alt.Legend(title="harvest", orient="top-right"),
+                legend=alt.Legend(title="harvest", orient="right"),
             ),
             strokeDash=alt.StrokeDash(
                 "query:N",
@@ -995,26 +1127,31 @@ def _(
     _k24 = (
         alt.Chart(pd.DataFrame({"k": [24]})).mark_rule(color=DIM, strokeDash=[3, 3]).encode(x="k:Q")
     )
-    _sweep = (_k24 + _kline).properties(
-        width=420,
+    _k24t = (
+        alt.Chart(pd.DataFrame({"k": [24], "t": ["k = 24, the record's choice"]}))
+        .mark_text(color=MUTED, font="serif", fontSize=12, align="left", dx=5, baseline="top", y=4)
+        .encode(x="k:Q", text="t:N")
+    )
+    _sweep = (_k24 + _k24t + _kline).properties(
+        width=700,
         height=300,
         title=alt.Title(
-            "The sweep the record left open",
-            subtitle="solid: document A as the query; dashed: the record's query. White August, gold December.",
+            "Does the fitted plane's edge depend on the record's k = 24?",
+            subtitle=[
+                "Separation of the fitted plane as the neighborhood grows. White: August; gold: December.",
+                "Solid: document A as the query; dashed: the record's query (the lines coincide when A is the interview video).",
+            ],
         ),
     )
     mo.vstack(
         [
             mo.md("## Does choosing the plane still beat choosing the points?"),
             mo.md(
-                "<span style='color:#9a968f'>Diamonds follow document A from the picker above; circles are the record's query. "
+                "<span style='color:#9a968f'>Hollow diamonds follow document A from the picker above; filled dots are the record's query. "
                 "Grey ticks: the same three planes built for 200 random query notes.</span>"
             ),
-            style(
-                alt.hconcat(_strip, _sweep).resolve_scale(
-                    color="independent", shape="independent", strokeDash="independent"
-                )
-            ),
+            style(_strip),
+            style(_sweep),
         ]
     )
     return
