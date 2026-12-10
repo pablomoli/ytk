@@ -58,6 +58,34 @@ sits in a narrow cone rather than filling its sphere, with every note at cosine
 unrelated note casts a shadow on it that is 8.4x longer than chance. The plane
 looks informative and is not.
 
+> **Later (2026-12-09): re-asked on today's data; both clauses hold, and the
+> 8.4x was a high draw.** The record's input survives (`vectors.npz`, 493
+> notes) and the claim as a function (`claim()` in
+> `scripts/replicate/15_plane.py`) reproduces it exactly: 8.36x, isotropic
+> 0.85x, centered 1.99x, separations 1.35 / 1.70 / 3.30. The same harvest on
+> today's store gives 803 tagged notes (August's 493 rows are 482 distinct
+> notes, 11 stored twice; 477 remain, 5 are gone, 7 were re-embedded):
+> the same pair keeps 8.42x, isotropic 0.86x, centered 1.95x, separations
+> 1.36 / 1.72 / 3.22, all inside the spread of 80% subsamples (8.35-8.46x
+> raw, 2.92-3.72 fitted). What the record could not see from one pair: over
+> 400 random pairs the typical plane keeps 7.5x then and 7.6x now
+> (6.4-8.6x), so the drawn pair sits above 91% (then) and 92% (now) of pairs; every pair clears
+> 4x. Over 200 random query notes the ordering fitted > similar > arbitrary
+> holds for 90% then and 94% now. One number moved past its null: the global
+> SVD plane's separation for the interview query fell from 1.56 to 1.15
+> (August subsamples 1.42-1.70); it was never part of the claim. The k the
+> record left unswept matters a lot: the fitted plane's separation runs from
+> 6.7 at k = 6 to 2.2 at k = 96, the same in both harvests. Explore it:
+> `uv run --group figures marimo edit docs/assets/15-plane-geometry/notebook.py`.
+> Inputs in `~/.ytk/replications/15-plane-geometry/` (sha256):
+> `vectors-2026-12-09.npz`
+> db28257293ffeb01f951258ee6c75a0310ff37e0b0e70bde94f5aaecf3256e28,
+> `meta-2026-12-09.json`
+> 1a16d658b554d7322bc34aeafb7a95650b61643f633721e1d5f2629cd0ef3239,
+> `nulls-2026-12-09.json`
+> 5d42c4e27ceab4c7b7e75827d7deccfad10a2a01a7a4895704f287839e20423a. Built with
+> `scripts/replicate/15_plane.py harvest` then `nulls`.
+
 | plane | median length retained | vs chance |
 |---|---|---|
 | chance for 2 of 1024 dims | 0.044 | 1.0x |
