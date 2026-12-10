@@ -41,6 +41,8 @@ from ytk.mapdomains import (
 
 SNAPSHOT = Path(os.path.expanduser("~/.ytk/interest/latest.json"))
 OUT = Path.home() / ".ytk" / "map.json"
+# Cluster names anchor to the served map even when --out writes elsewhere.
+PREV = OUT
 # The garden's config, read here too — one taste axis, two consumers (#106).
 BUCKETS = user_path("garden_buckets.yaml", "grove_buckets.yaml")
 
@@ -277,10 +279,10 @@ def _point_key(m: dict) -> str:
 def load_previous_clusters() -> list[tuple[str, set[str], str | None]]:
     """Cluster (name, member-key set, domain label) triples from the previous
     map.json, if any. Domain label is None for pre-v2 files."""
-    if not OUT.exists():
+    if not PREV.exists():
         return []
     try:
-        prev = json.loads(OUT.read_text())
+        prev = json.loads(PREV.read_text())
         groups = prev["all"]["groups"]
         domains = prev["all"].get("domains", [])
 
@@ -639,8 +641,11 @@ def attach_galaxy(no_galaxy: bool = False) -> None:
     sphere = data["content"]["sphere"]
     radial_pos = np.array(sphere["radial"])
     lattice_pos = np.array(sphere["lattice"]) if sphere.get("lattice") is not None else None
-    tex_dir = Path.home() / ".ytk" / "galaxy_tex"
-    cache_path = Path.home() / ".ytk" / "galaxy-cache.json"
+    # textures and cache sit beside OUT, so an --out build never repaints the served galaxy
+    tex_dir = OUT.parent / ("galaxy_tex" if OUT == PREV else f"{OUT.stem}-galaxy_tex")
+    cache_path = OUT.parent / (
+        "galaxy-cache.json" if OUT == PREV else f"{OUT.stem}-galaxy-cache.json"
+    )
     print(f"galaxy: {len(cpts)} content points, epoch={EMBEDDING_EPOCH}")
     block = galaxy.attach_payload(
         sub,
@@ -682,7 +687,14 @@ def main() -> None:
         action="store_true",
         help="skip attaching the /galaxy view (content.galaxy) at map build",
     )
+    ap.add_argument("--snapshot", type=Path, help="interest snapshot (default: latest)")
+    ap.add_argument("--out", type=Path, help="write here instead of the served map.json")
     args = ap.parse_args()
+    global SNAPSHOT, OUT
+    if args.snapshot:
+        SNAPSHOT = args.snapshot.expanduser()
+    if args.out:
+        OUT = args.out.expanduser()
     if args.attach_terrain:
         attach_terrain()
         return
