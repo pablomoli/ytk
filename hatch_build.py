@@ -12,6 +12,8 @@ worse than a failed build.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,6 +26,24 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 # still emitting), not a smaller-than-usual one.
 _MIN_BUNDLE_BYTES = 200_000
 
+# Written beside the bundle: the fingerprint of the web/ sources it was built from.
+_STAMP = ".source-hash"
+_NOT_SOURCES = {"node_modules", "dist"}
+
+
+def _source_hash(web: Path) -> str:
+    """Every file under web/ that the bundle could be built from, by path and
+    content; untracked files count, so an unadded new component rebuilds."""
+    files: list[Path] = []
+    for top, dirs, names in os.walk(web):
+        # Pruned before descending: node_modules alone is 25k entries.
+        dirs[:] = [d for d in dirs if not (Path(top) == web and d in _NOT_SOURCES)]
+        files.extend(Path(top) / n for n in names)
+    h = hashlib.sha256()
+    for f in sorted(files):
+        h.update(str(f.relative_to(web)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
 
 class CustomBuildHook(BuildHookInterface):
     PLUGIN_NAME = "custom"
@@ -35,22 +55,27 @@ class CustomBuildHook(BuildHookInterface):
         web = Path(self.root) / "web"
         dist = web / "dist"
 
+        stamp = dist / _STAMP
+        fresh = stamp.is_file() and stamp.read_text().strip() == _source_hash(web)
         vp = shutil.which("vp")
-        if vp is None:
+        if fresh:
+            self.app.display_info("hatch_build: web/ unchanged since the last build, reusing dist")
+        elif vp is None:
             raise RuntimeError(
                 "building the ytk wheel requires `vp` (vite-plus) on PATH to "
                 "compile the SPA — web/dist is not committed, so there is no "
                 "prebuilt bundle to fall back to"
             )
-
-        # A clean export (git archive) has no node_modules; the tracked
-        # web/pnpm-workspace.yaml and lockfile make a fresh install possible.
-        if not (web / "node_modules").is_dir():
-            self.app.display_info("hatch_build: installing web dependencies (vp install)")
-            subprocess.run([vp, "install"], cwd=web, check=True)
-
-        self.app.display_info("hatch_build: building SPA (vp build)")
-        subprocess.run([vp, "build"], cwd=web, check=True)
+        else:
+            # A clean export (git archive) has no node_modules; the tracked
+            # web/pnpm-workspace.yaml and lockfile make a fresh install possible.
+            if not (web / "node_modules").is_dir():
+                self.app.display_info("hatch_build: installing web dependencies (vp install)")
+                subprocess.run([vp, "install"], cwd=web, check=True)
+            self.app.display_info("hatch_build: building SPA (vp build)")
+            subprocess.run([vp, "build"], cwd=web, check=True)
+            # After the build: the router plugin rewrites src/routeTree.gen.ts.
+            stamp.write_text(_source_hash(web))
 
         index = dist / "index.html"
         assets = list((dist / "assets").glob("*.js")) if (dist / "assets").is_dir() else []
