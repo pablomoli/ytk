@@ -210,6 +210,19 @@ def _pin_v1_epoch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_server(monkeypatch):
+    """A test that reaches uvicorn's serve() fails at once. One that served for
+    real bound 127.0.0.1:6969 beside the live hub's *:6969 and took every Claude
+    session's MCP traffic for 7 minutes; pytest-timeout never fired under uvloop."""
+    import uvicorn
+
+    async def refuse(self, sockets=None):
+        raise RuntimeError("a test tried to start a real uvicorn server; stub ytk.cli.hub_server")
+
+    monkeypatch.setattr(uvicorn.Server, "serve", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_detached_fetch_workers(monkeypatch):
     """A fetch under test must never start a real detached Whisper or GPU
     worker: the GPU pass loads a 2 GB model. Tests that spawn patch it back."""
