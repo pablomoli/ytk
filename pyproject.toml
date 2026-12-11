@@ -25,7 +25,7 @@ dependencies = [
     "instagrapi>=2.1",
     "fastapi>=0.136.0",
     "uvicorn[standard]>=0.44.0",
-    "scikit-learn>=1.8.0",
+    "scikit-learn>=1.10",
     "numpy>=1.26.4",
     "playwright>=1.49",
     "scipy>=1.13",
@@ -166,4 +166,13 @@ filterwarnings = [
     "ignore:Please import `random` from the `scipy.sparse` namespace:DeprecationWarning:hyppo\\..*",
     "ignore:Tensorflow not installed:ImportWarning:umap",
     "ignore:The keyword argument 'nopython=False' was supplied:Warning:numba\\..*",
+]
+
+[tool.uv]
+# The lock resolves only where ytk runs. Unrestricted, instagrapi's Android pin
+# held pydantic at 2.12 for every platform while the installed tool, resolved
+# for the Mac alone, ran 2.14.
+environments = [
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'linux'",
 ]

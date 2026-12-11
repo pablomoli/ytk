@@ -70,7 +70,7 @@ def _direction(x: Floats, y: NDArray[np.intp]) -> Floats:
     """The one direction a regularized fit finds between the two answers."""
     from sklearn.linear_model import LogisticRegression  # type: ignore[reportMissingTypeStubs]
 
-    model = cast(Any, LogisticRegression(C=0.1, fit_intercept=False, max_iter=2000))
+    model = cast(Any, LogisticRegression(alpha=10.0, fit_intercept=False, max_iter=2000))
     fit: Any = model.fit(x, y)
     return np.asarray(fit.coef_[0], dtype=np.float64)
 

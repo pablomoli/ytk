@@ -61,7 +61,7 @@ def score(v, pos, neg, test, y_test, spread, skill_from=None):
     total = 0.0
     for f in words.ALL_SPACES:
         x = v.spaces[f]
-        m = LogisticRegression(C=0.1, max_iter=1000)
+        m = LogisticRegression(alpha=10.0, max_iter=1000)
         if f not in skills:
             folds = min(5, len(pos), len(neg))
             skills[f] = float(

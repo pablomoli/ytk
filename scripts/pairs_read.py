@@ -56,11 +56,11 @@ def main() -> None:
         x = np.hstack([v.spaces[s] for s in pairs.IMAGE]) if name == "all image" else v.spaces[name]
         p = np.zeros(len(y))
         for tr, te in GroupKFold(6).split(x[rows], y, group):
-            fit = LogisticRegression(C=0.1, max_iter=2000, class_weight="balanced")
+            fit = LogisticRegression(alpha=10.0, max_iter=2000, class_weight="balanced")
             p[te] = fit.fit(x[rows][tr], y[tr]).decision_function(x[rows][te])
         print(f"  liked over not, subjects held out, {name:10s} AUC {roc_auc_score(y, p):.3f}")
     x = np.hstack([v.spaces[s] for s in pairs.IMAGE])
-    fit = LogisticRegression(C=0.1, max_iter=2000, class_weight="balanced").fit(x[rows], y)
+    fit = LogisticRegression(alpha=10.0, max_iter=2000, class_weight="balanced").fit(x[rows], y)
     score = fit.decision_function(x)
     pct = np.argsort(np.argsort(score)) / len(score)
     print(

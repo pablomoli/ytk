@@ -373,18 +373,19 @@ def build_views(root: Path = CONTENT) -> Views:
         x = _unit(np.stack(rows[f]))
         x = _unit(x - x.mean(0))
         svd = np.linalg.svd(x - x.mean(0), full_matrices=False)  # type: ignore[reportUnknownVariableType]
-        u, s = cast(Floats, svd[0]), cast(Floats, svd[1])
+        u, s = svd[0], svd[1]
         z: Floats = u[:, :DIMS] * s[:DIMS]
         spaces[f] = z / z.std(0).clip(1e-6)
     siglip = _unit(np.stack(rows["siglip2"])) if keys else np.zeros((0, 1))
     t = np.array(traits, dtype=np.float64).reshape(len(keys), len(TRAITS))
-    np.savez(
-        root / "words_views.npz",
-        keys=np.array(keys),
-        siglip_full=siglip.astype(np.float32),
-        traits=t,
+    # Typed Any: numpy's stubs read a dict[str, array] spread as maybe allow_pickle.
+    arrays: dict[str, Any] = {
+        "keys": np.array(keys),
+        "siglip_full": siglip.astype(np.float32),
+        "traits": t,
         **spaces,
-    )
+    }
+    np.savez(root / "words_views.npz", **arrays)
     return Views(keys, spaces, siglip, t)
 
 
@@ -477,7 +478,7 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
     more, more_y, more_w = _spread(v, rows, y, weight)
     for f in ALL_SPACES:
         x = v.spaces[f]
-        m = LogisticRegression(C=0.1, max_iter=1000)
+        m = LogisticRegression(alpha=10.0, max_iter=1000)
         # skill is measured on real answers alone; pushed neighbors only join the final fit
         folds = cast(
             Floats,
