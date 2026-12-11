@@ -64,7 +64,7 @@ chroma-status:
 
 # Reinstall the ytk tool from this checkout.
 install-tool:
-    cd "{{ repo }}" && uv tool install --reinstall .
+    cd "{{ repo }}" && uv tool install --reinstall-package ytk .
 
 # Copy a silent render to a <name>-audio.mp4 beside it. Manim emits no audio
 # stream at all, which social uploaders reject; -c:v copy keeps the video bits.

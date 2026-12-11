@@ -137,7 +137,7 @@ uv run ytk add <url>
 # Bypass all filters
 uv run ytk add <url> --force
 
-# Or after `uv tool install --reinstall .`  (use --reinstall, not --force, to pick up code changes)
+# Or after `uv tool install --reinstall-package ytk .`  (rebuilds ytk only; new dependencies still install)
 ytk add https://www.youtube.com/watch?v=...
 ytk add <url> --force
 ```
@@ -165,11 +165,12 @@ does not load this project's test binary correctly.
 
 `web/dist` is gitignored (#108): the wheel builds its own bundle via
 `hatch_build.py` (`vp build` at build time, loud failure if the bundle is
-missing or trivial), so `uv tool install --reinstall .` needs no prior manual
+missing or trivial), so `uv tool install --reinstall-package ytk .` needs no prior manual
 build or dist commit. `just build-web` only refreshes the local bundle that
 `ytk ui` serves in dev. `just eval` uses the live Chroma
 store and frozen retrieval corpus; never update its baseline merely to clear a
-failure. Installed CLI changes require `uv tool install --reinstall .`.
+failure. Installed CLI changes require `uv tool install --reinstall-package ytk .`
+(`--reinstall` re-copies all 158 dependencies, 2.4 GB, for nothing).
 
 Chroma is a separately managed local server. Run `just chroma-status` before
 debugging storage behavior. Start foreground servers and other long-running
