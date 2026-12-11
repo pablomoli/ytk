@@ -1067,6 +1067,29 @@ async def pairs_word_answer(slug: str, request: Request):
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+@app.get("/api/pairs/ask")
+async def pairs_ask():
+    """The question on show: a group, whether posts belong, what you notice, the odd one out."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import questions
+
+    return await run_in_threadpool(questions.current)
+
+
+@app.post("/api/pairs/ask")
+async def pairs_ask_answer(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import questions
+
+    body = await request.json()
+    try:
+        return await run_in_threadpool(questions.answer, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @app.get("/api/pairs/readout")
 async def pairs_readout(early: bool = False):
     """What the answers say; closed while the sitting runs, so it cannot steer the answers."""

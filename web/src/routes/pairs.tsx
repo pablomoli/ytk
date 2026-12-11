@@ -3,20 +3,22 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ThemePost } from "../api/themes";
 import { mediaUrl, useThemes } from "../api/themes";
-import type { Choice, PairsState, Readout, Seen, Shown, Tally, WordPair } from "../api/pairs";
-import { pairsAnswer, pairsReadout, pairsState, wordPair, wordPairAnswer } from "../api/pairs";
+import type { Ask, AskAnswer, Choice, PairsState, Readout, Seen, Shown, Tally, WordPair } from "../api/pairs";
+import { askAnswer, askState, pairsAnswer, pairsReadout, pairsState, wordPair, wordPairAnswer } from "../api/pairs";
 import { useWords } from "../api/words";
 import "../styles.css";
 
 export const Route = createFileRoute("/pairs")({
   component: PairsRoute,
-  validateSearch: (s: Record<string, unknown>): { w?: string } =>
-    typeof s.w === "string" ? { w: s.w } : {},
+  validateSearch: (s: Record<string, unknown>): { w?: string; readout?: boolean } => ({
+    ...(typeof s.w === "string" ? { w: s.w } : {}),
+    ...(s.readout ? { readout: true } : {}),
+  }),
 });
 
 function PairsRoute() {
-  const { w } = Route.useSearch();
-  return w ? <WordPairs key={w} slug={w} /> : <PairsPage />;
+  const { w, readout } = Route.useSearch();
+  return w ? <WordPairs key={w} slug={w} /> : <PairsPage readout={Boolean(readout)} />;
 }
 
 const fresh = (key: string): Seen => ({ key, loaded: false, played: false, at: 0 });
@@ -235,7 +237,7 @@ function Side({
   );
 }
 
-function PairsPage() {
+function PairsPage({ readout }: { readout: boolean }) {
   const themes = useThemes();
   const [state, setState] = useState<PairsState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -331,7 +333,9 @@ function PairsPage() {
     );
   }
   if (!state || !themes.data) return <p className="p-8 text-mute">Drawing the pairs…</p>;
-  if (state.complete) return <ReadoutView posts={themes.data.posts} />;
+  if (state.complete) {
+    return readout ? <ReadoutView posts={themes.data.posts} /> : <Questions posts={themes.data.posts} />;
+  }
   if (pause) {
     const stop = state.first_cant * 3 >= state.first;
     return (
@@ -554,5 +558,226 @@ function ReadoutView({ posts }: { posts: Record<string, ThemePost> }) {
         </div>
       </section>
     </div>
+  );
+}
+
+const QUESTION: Record<NonNullable<Ask["kind"]>, (a: Ask) => string> = {
+  group: () => "Do these go together?",
+  belong: (a) => `Do these belong with ${a.name}?`,
+  notice: () => "What do you notice?",
+  odd: () => "Which one does not belong?",
+};
+
+/** One question a screen, in plain words: strike, name, describe, or pick the odd one. */
+function Questions({ posts }: { posts: Record<string, ThemePost> }) {
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [struck, setStruck] = useState<string[]>([]);
+  const [odd, setOdd] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [text, setText] = useState("");
+  const since = useRef(performance.now());
+  const busy = useRef(false);
+
+  const take = useCallback((next: Ask) => {
+    setAsk(next);
+    setStruck([]);
+    setOdd(null);
+    setNaming(false);
+    setText("");
+    since.current = performance.now();
+  }, []);
+  useEffect(() => {
+    askState().then(take, (e) => setError(String(e)));
+  }, [take]);
+
+  const send = useCallback(
+    async (extra: Partial<AskAnswer>) => {
+      if (busy.current || !ask?.id) return;
+      busy.current = true;
+      try {
+        take(
+          await askAnswer({
+            id: ask.id,
+            struck,
+            ...extra,
+            ms: Math.round(performance.now() - since.current),
+            session: SESSION,
+          }),
+        );
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        busy.current = false;
+      }
+    },
+    [ask, struck, take],
+  );
+  const toggle = useCallback(
+    (k: string) => setStruck((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k])),
+    [],
+  );
+
+  const typing = naming || ask?.kind === "notice" || (ask?.kind === "odd" && odd !== null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!ask?.id || typing) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= ask.posts.length) {
+        e.preventDefault();
+        if (ask.kind === "odd") setOdd(ask.posts[n - 1]);
+        else toggle(ask.posts[n - 1]);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (ask.kind === "group") setNaming(true);
+        else if (ask.kind === "belong") void send({});
+      } else if (e.key === "n" && ask.kind === "group") {
+        void send({ not_a_thing: true });
+      } else if (e.key === " ") {
+        e.preventDefault();
+        void send({ skip: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ask, typing, toggle, send]);
+
+  if (error) {
+    return (
+      <p role="alert" className="p-8 text-live">
+        {error}
+      </p>
+    );
+  }
+  if (!ask) return <p className="p-8 text-mute">Choosing a question…</p>;
+  if (!ask.id || !ask.kind) {
+    return (
+      <p className="mx-auto max-w-2xl px-6 py-24 font-serif text-xl leading-9 text-ink normal-case!">
+        No question to ask: every group the pictures form is already claimed by a word.
+      </p>
+    );
+  }
+  const strikes = ask.kind === "group" || ask.kind === "belong";
+  const prompt =
+    ask.kind === "group"
+      ? "What would you call the ones left? Enter to go on, empty if they have no name"
+      : ask.kind === "odd"
+        ? "What sets it apart? Enter to go on"
+        : "Anything: a color, a move, a feeling. Enter to go on, Escape to skip";
+  const box = (onEnter: () => void) => (
+    <form
+      className="flex w-full max-w-2xl items-center gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onEnter();
+      }}
+    >
+      <input
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          if (ask.kind === "notice") void send({ skip: true });
+          else {
+            setNaming(false);
+            setOdd(null);
+          }
+        }}
+        placeholder={prompt}
+        aria-label={QUESTION[ask.kind!](ask)}
+        className="w-full border-0 border-b border-line bg-transparent px-1 py-1 font-serif text-lg text-ink outline-none"
+      />
+    </form>
+  );
+  return (
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-bg0 text-ink">
+      <h1 className="m-0 bg-transparent! py-3 text-center font-serif text-2xl! font-normal text-ink! normal-case!">
+        {QUESTION[ask.kind](ask)}
+      </h1>
+      <div
+        className={`grid min-h-0 flex-1 gap-3 px-6 ${
+          ask.kind === "notice" ? "grid-cols-1" : ask.kind === "odd" ? "grid-cols-3" : "grid-cols-3 grid-rows-3"
+        }`}
+      >
+        {ask.posts.map((k, i) => (
+          <Tile
+            key={`${ask.id}-${k}`}
+            id={k}
+            n={ask.posts.length > 1 ? i + 1 : null}
+            post={posts[k]}
+            large={ask.kind === "notice"}
+            off={(strikes && struck.includes(k)) || (odd !== null && odd !== k)}
+            onPick={() => (ask.kind === "odd" ? setOdd(k) : strikes ? toggle(k) : undefined)}
+          />
+        ))}
+      </div>
+      <div className="flex h-16 items-center justify-center gap-6 px-6 text-sm text-ink2 normal-case!">
+        {naming ? (
+          box(() => void send({ name: text }))
+        ) : ask.kind === "notice" ? (
+          box(() => void send({ text }))
+        ) : ask.kind === "odd" && odd ? (
+          box(() => void send({ odd, text }))
+        ) : (
+          <>
+            {strikes && <span>1 to {ask.posts.length} strike what does not belong</span>}
+            {ask.kind === "odd" && <span>1 2 3 pick the odd one</span>}
+            {ask.kind === "group" && <span>Enter name the rest</span>}
+            {ask.kind === "group" && <span>N not a thing</span>}
+            {ask.kind === "belong" && <span>Enter the rest belong</span>}
+            <span>Space skip</span>
+            <Link to="/pairs" search={{ readout: true }} className="text-mute no-underline hover:text-ink">
+              the December sitting
+            </Link>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A post at rest is a still; a video plays only while the pointer is on it. */
+function Tile({
+  id,
+  n,
+  post,
+  large,
+  off,
+  onPick,
+}: {
+  id: string;
+  n: number | null;
+  post: ThemePost | undefined;
+  large: boolean;
+  off: boolean;
+  onPick: () => void;
+}) {
+  const [hover, setHover] = useState(false);
+  const still = post?.frames
+    ? mediaUrl(id, `f-${Math.floor(post.frames / 2)}.jpg`)
+    : post?.slides
+      ? mediaUrl(id, "slide-1.webp")
+      : undefined;
+  const play = (hover || large) && post?.video;
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      className={`relative min-h-0 cursor-pointer overflow-hidden border-0 bg-transparent p-0 transition-opacity ${off ? "opacity-20" : ""}`}
+    >
+      {play ? (
+        <video className="block h-full w-full object-contain" src={mediaUrl(id, post.video!)} muted loop autoPlay playsInline />
+      ) : still ? (
+        <img className="block h-full w-full object-contain" src={still} alt="" />
+      ) : (
+        <span className="grid h-full place-items-center text-mute">no picture</span>
+      )}
+      {n !== null && (
+        <span className="absolute top-1 left-1 bg-bg0/80 px-1.5 font-serif text-base text-ink">{n}</span>
+      )}
+    </button>
   );
 }

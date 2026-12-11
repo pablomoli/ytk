@@ -68,3 +68,26 @@ export const wordPairAnswer = (
   slug: string,
   body: { left: string; right: string; choice: Choice; ms: number; reason: string; shown: Shown; session: string },
 ) => apiSend<WordPair>(`/api/pairs/word/${slug}`, "POST", body);
+
+/** One question on show. A group or belong screen strikes posts; notice and odd take words. */
+export type Ask = {
+  id: string | null;
+  kind: "group" | "belong" | "notice" | "odd" | null;
+  posts: string[];
+  word?: string;
+  name?: string;
+};
+export type AskAnswer = {
+  id: string;
+  skip?: boolean;
+  struck?: string[];
+  name?: string;
+  not_a_thing?: boolean;
+  text?: string;
+  odd?: string;
+  ms: number;
+  session: string;
+};
+
+export const askState = () => apiGet<Ask>("/api/pairs/ask");
+export const askAnswer = (body: AskAnswer) => apiSend<Ask>("/api/pairs/ask", "POST", body);
