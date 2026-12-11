@@ -5,14 +5,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import textwrap
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -2414,7 +2418,50 @@ def ui(ctx, host: str | None, port: int | None, reload: bool):
     if reload:
         uvicorn.run("ytk.ui.server:app", host=host, port=port, reload=True, log_level="warning")
     else:
-        hub_server("ytk.ui.server:app", host, port).run()
+        hublock.record(hub_lock)
+        serve_hub(hub_server("ytk.ui.server:app", host, port))
+
+
+HUB_FDS_ENV = "YTK_HUB_FDS"
+
+
+def _listen_sockets(config: uvicorn.Config) -> list[socket.socket]:
+    """The sockets a handoff passed down, or a fresh bind when there are none."""
+    fds = os.environ.pop(HUB_FDS_ENV, "")
+    try:
+        socks = [socket.socket(fileno=int(fd)) for fd in fds.split(",") if fd]
+    except (OSError, ValueError):
+        socks = []
+    if socks and all(s.getsockname()[1] == config.port for s in socks):
+        return socks
+    for s in socks:  # the port changed in config since the handoff
+        s.close()
+    return [config.bind_socket()]
+
+
+def serve_hub(server: uvicorn.Server) -> None:
+    """Serve; after a SIGHUP, re-run this same command on the same socket.
+
+    The kernel keeps queueing connections on the socket while the old code
+    stops and the new code starts, so a restart is a pause, never a refusal.
+    The pid stays the same, so ytk.app stays the responsible process.
+    """
+    socks = _listen_sockets(server.config)
+    # uvicorn closes the sockets it is given on shutdown; these copies keep
+    # the port listening through the exec.
+    held = [os.dup(s.fileno()) for s in socks]
+    for fd in held:
+        os.set_inheritable(fd, True)
+    server.run(sockets=socks)
+    if not getattr(server, "handoff", False):
+        return
+    os.environ[HUB_FDS_ENV] = ",".join(map(str, held))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execv(sys.executable, sys.orig_argv)
+    except OSError as exc:  # the interpreter moved: exit, launchd starts a fresh hub
+        console.print(f"[red]hub handoff failed:[/] {exc}")
 
 
 def hub_server(app: str | Callable[..., Any], host: str, port: int) -> uvicorn.Server:
@@ -2433,11 +2480,35 @@ def hub_server(app: str | Callable[..., Any], host: str, port: int) -> uvicorn.S
     )
 
     class HubServer(uvicorn.Server):
+        handoff = False
+
         def handle_exit(self, sig: int, frame: Any) -> None:
             super().handle_exit(sig, frame)
             from .ui import listen_drain
 
             listen_drain.stop()
+
+        def handle_handoff(self, sig: int, frame: Any) -> None:
+            # Not through handle_exit: uvicorn re-raises captured signals after
+            # shutdown, and SIGHUP's default action would end the process.
+            self.handoff = True
+            self.should_exit = True
+            from .ui import listen_drain
+
+            listen_drain.stop()
+
+        @contextlib.contextmanager
+        def capture_signals(self) -> Generator[None]:
+            if threading.current_thread() is not threading.main_thread():
+                with super().capture_signals():
+                    yield
+                return
+            previous = signal.signal(signal.SIGHUP, self.handle_handoff)
+            try:
+                with super().capture_signals():
+                    yield
+            finally:
+                signal.signal(signal.SIGHUP, previous)
 
     return HubServer(config)
 
@@ -2499,7 +2570,37 @@ def ui_uninstall():
 
 @ui.command(name="restart")
 def ui_restart():
-    """Restart the hub daemon (picks up code and config changes)."""
+    """Restart the hub daemon (picks up code and config changes).
+
+    A hub that recorded its pid is asked to hand its socket to the new code
+    (SIGHUP): requests wait about a second instead of being refused. Any other
+    hub, or one that does not come back, is restarted through launchd.
+    """
+    import urllib.request
+
+    from . import hublock
+
+    host, port = _hub_addr()
+    held = hublock.holder()
+    if held:
+        pid, started = held
+        t0 = time.monotonic()
+        os.kill(pid, signal.SIGHUP)
+        while time.monotonic() - t0 < 20:
+            now = hublock.holder()
+            if now and now[1] != started:
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ingest/status", timeout=5)
+                except OSError:
+                    pass
+                else:
+                    secs = time.monotonic() - t0
+                    console.print(
+                        f"[bold green]Hub handed off[/] to new code in {secs:.1f} s (pid {pid})"
+                    )
+                    return
+            time.sleep(0.1)
+        console.print("[yellow]handoff did not finish in 20 s; restarting through launchd[/]")
     r = subprocess.run(
         ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{_HUB_LABEL}"],
         capture_output=True,
@@ -2511,7 +2612,6 @@ def ui_restart():
             "Run [bold]ytk ui install[/] first."
         )
         raise SystemExit(1)
-    host, port = _hub_addr()
     console.print(f"[bold green]Hub restarted[/] at http://{host}:{port}")
 
 

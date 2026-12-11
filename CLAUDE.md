@@ -175,10 +175,17 @@ failure. Installed CLI changes require `just install-tool`
 A merge redeploys in two steps (`scripts/post-merge-reinstall.sh`). The install
 takes about 0.5 s: `hatch_build.py` reuses `web/dist` when the fingerprint of
 `web/` matches `web/dist/.source-hash`, and rebuilds (about 1 s more) when any
-file there changed. The hub restart's stop used to wait 3 s on every Claude
-session's `subscriptions/listen` stream; `ytk/ui/listen_drain.py` ends those on
-the stop signal. Measure a change to either with `scripts/hub_shutdown_bench.py`,
-and the new hub's startup with `scripts/hub_startup_bench.py`.
+file there changed. The restart is `ytk ui restart`: it sends the hub SIGHUP,
+and the hub stops, then re-runs its own command on the same listening socket
+(`serve_hub` in `ytk/cli.py`; the pid is in `~/.ytk/hub.lock`). Requests queue
+for about a second instead of being refused, and the pid never changes, so
+ytk.app stays the Full Disk Access holder. launchd socket activation was ruled
+out: a spawned child cannot claim the socket, and rebuilding the launcher resets
+the grant. A hub without a recorded pid falls back to `launchctl kickstart -k`.
+The stop used to wait 3 s on every Claude session's `subscriptions/listen`
+stream; `ytk/ui/listen_drain.py` ends those on the stop signal. Measure with
+`scripts/hub_shutdown_bench.py` (stop) and `scripts/hub_startup_bench.py`
+(startup steps; `handoff` for a restart under steady requests).
 `scripts/install-tool.sh` (both `just install-tool` and the merge hook) pins the
 tool to `uv.lock`: `uv tool install` alone resolves fresh, and the hub once ran
 uvicorn 0.56 against 0.44 under test. The lock covers only Mac arm64 and Linux

@@ -1,6 +1,7 @@
 """Where the hub's startup time goes, step by step, on a spare port.
 
     uv run python scripts/hub_startup_bench.py [runs]
+    uv run python scripts/hub_startup_bench.py handoff [rounds]
 
 Runs the real `ytk ui` path (CLI, hub lock, Chroma check, imports, the
 startup hook, MCP session manager) on 127.0.0.1:6979 with the lock, ledger
@@ -17,12 +18,15 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
+from pathlib import Path
 
 PORT = 6979
 CHILD = """
@@ -77,7 +81,7 @@ def port_open() -> bool:
         return s.connect_ex(("127.0.0.1", PORT)) == 0
 
 
-def one_run() -> dict[str, float]:
+def start_hub() -> tuple[subprocess.Popen[str], str, float]:
     if port_open():
         sys.exit(f"port {PORT} is already in use")
     tmp = tempfile.mkdtemp(prefix="hub-startup-")
@@ -97,30 +101,93 @@ def one_run() -> dict[str, float]:
         stderr=subprocess.STDOUT,
         text=True,
     )
+    while not port_open():
+        if proc.poll() is not None or time.time() - t0 > 60:
+            sys.exit(
+                "the hub never opened its port:\n" + (proc.stdout.read() if proc.stdout else "")
+            )
+        time.sleep(0.01)
+    return proc, f"{tmp}/hub.lock", t0
+
+
+def stop_hub(proc: subprocess.Popen[str]) -> str:
+    proc.terminate()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    return proc.stdout.read() if proc.stdout else ""
+
+
+def one_run() -> dict[str, float]:
+    proc, _, t0 = start_hub()
     out: dict[str, float] = {}
     try:
-        while not port_open():
-            if proc.poll() is not None or time.time() - t0 > 60:
-                sys.exit(
-                    "the hub never opened its port:\n" + (proc.stdout.read() if proc.stdout else "")
-                )
-            time.sleep(0.01)
         out["port open"] = round(time.time() - t0, 3)
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/ingest/status", timeout=30).read()
         out["first answer"] = round(time.time() - t0, 3)
         time.sleep(3)  # lets the background warm-ups report
     finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    for line in (proc.stdout.read() if proc.stdout else "").splitlines():
+        log = stop_hub(proc)
+    for line in log.splitlines():
         if line.startswith(("MARK ", "STEP ")):
             out |= {(line[:4].lower() + ": " + k): v for k, v in json.loads(line[5:]).items()}
     return out
 
 
+def handoff_run(rounds: int) -> list[dict[str, object]]:
+    """SIGHUP the hub under steady requests: none may be refused."""
+    proc, lock, _ = start_hub()
+    url = f"http://127.0.0.1:{PORT}/api/ingest/status"
+    results: list[tuple[float, float, str]] = []  # (sent at, seconds, error or "")
+    stop = threading.Event()
+
+    def hammer() -> None:
+        while not stop.is_set():
+            t = time.time()
+            try:
+                urllib.request.urlopen(url, timeout=30).read()
+                results.append((t, time.time() - t, ""))
+            except OSError as exc:
+                results.append((t, time.time() - t, f"{type(exc).__name__}: {exc}"))
+            time.sleep(0.01)
+
+    threads = [threading.Thread(target=hammer, daemon=True) for _ in range(3)]
+    for th in threads:
+        th.start()
+    out: list[dict[str, object]] = []
+    try:
+        for _ in range(rounds):
+            time.sleep(1)
+            pid, started = Path(lock).read_text().split()
+            sent = time.time()
+            os.kill(proc.pid, signal.SIGHUP)
+            while Path(lock).read_text().split()[1:] == [started]:
+                if time.time() - sent > 30 or proc.poll() is not None:
+                    raise SystemExit("no new generation:\n" + stop_hub(proc))
+                time.sleep(0.01)
+            time.sleep(2)
+            window = [r for r in results if r[0] >= sent - 0.5]
+            out.append(
+                {
+                    "same pid": Path(lock).read_text().split()[0] == pid == str(proc.pid),
+                    "new code took s": round(float(Path(lock).read_text().split()[1]) - sent, 2),
+                    "requests": len(window),
+                    "failed": len([r for r in window if r[2]]),
+                    "errors": sorted({r[2] for r in window if r[2]}),
+                    "slowest s": round(max(r[1] for r in window), 2),
+                }
+            )
+    finally:
+        stop.set()
+        stop_hub(proc)
+    return out
+
+
 if __name__ == "__main__":
-    for _ in range(int(sys.argv[1]) if len(sys.argv) > 1 else 3):
-        print(json.dumps(one_run()))
+    if len(sys.argv) > 1 and sys.argv[1] == "handoff":
+        for row in handoff_run(int(sys.argv[2]) if len(sys.argv) > 2 else 2):
+            print(json.dumps(row))
+    else:
+        for _ in range(int(sys.argv[1]) if len(sys.argv) > 1 else 3):
+            print(json.dumps(one_run()))

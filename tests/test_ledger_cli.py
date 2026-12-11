@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -45,7 +46,7 @@ def test_ui_exits_quietly_when_lock_held(tmp_path, monkeypatch):
     monkeypatch.setenv("YTK_HUB_LOCK", str(tmp_path / "hub.lock"))
     held = hublock.acquire()
     assert held is not None
-    with patch("ytk.cli.hub_server") as serve:
+    with patch("ytk.cli.hub_server"), patch("ytk.cli.serve_hub") as serve:
         result = CliRunner().invoke(cli, ["ui"])
     assert result.exit_code == 0, result.output
     serve.assert_not_called()
@@ -57,14 +58,15 @@ def test_ui_takes_lock_before_serving(tmp_path, monkeypatch):
     lock_free_at_serve: list[bool] = []
     with (
         patch("ytk.chroma_runtime.runtime_config", return_value=MagicMock(mode="embedded")),
-        patch("ytk.cli.hub_server") as serve,
+        patch("ytk.cli.hub_server"),
+        patch("ytk.cli.serve_hub") as serve,
     ):
-        serve.return_value.run.side_effect = lambda: lock_free_at_serve.append(
-            hublock.acquire() is not None
-        )
+        serve.side_effect = lambda server: lock_free_at_serve.append(hublock.acquire() is not None)
         result = CliRunner().invoke(cli, ["ui"])
     assert result.exit_code == 0, result.output
     assert lock_free_at_serve == [False]
+    held = hublock.holder()
+    assert held is not None and held[0] == os.getpid()
 
 
 def test_ledger_backfill_outbox_reports_created_rows(env):
