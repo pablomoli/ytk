@@ -21,6 +21,7 @@ directory per URL under `evidence/fetch/<key>/`:
 | `video.*`, `dense/`, `shown/` | reels and TikToks: the whole video and its frame tier |
 | `slides/slide-NN.jpg`, `slides/slide-NN.mp4` | image posts and carousels: each slide at full size, and video slides |
 | `closeups/`, `span-*.jpg` | what `fetch_frames` made |
+| `../.refine-queue/<key>` | a queued GPU pass: the entry's token, removed when the pass ends |
 
 One writer per entry: `fetch` holds an `flock` on `<key>/.lock`, so a
 second fetch of the same URL waits and then reads. Files are written to a
@@ -64,11 +65,35 @@ that one info dict, side by side:
   downloaded in parallel. The tile interval is the fragment duration over
   nine; 48 evenly spaced tiles make the sheet.
 
-When no caption can be read, Whisper (base, int8, CPU) runs in a detached
-process (`python -m ytk.fetch <dir>`, own session) over the audio track and
-writes back into the same entry; the fetch returns at once saying "pending,
-about N s". A run that dies is reported as a gap on the next fetch, not
-waited on.
+When no caption can be read, Whisper runs in a detached process
+(`python -m ytk.fetch <dir>`, own session) over the audio track and writes
+back into the same entry; the fetch returns at once saying "pending, about
+N s". A run that dies is reported as a gap on the next fetch, not waited on.
+
+**Two Whisper passes.** The first transcript is faster-whisper on the CPU
+(`whisper_model` in `~/.ytk/config.yaml`, default base, int8): in-process
+for short media, detached past 180 s as above, so a fetch returns as fast as
+before. Every entry with media up to 30 min is then queued for a second pass,
+large-v3-turbo through mlx-whisper on the Apple GPU
+(`whisper_refine_model`, default `mlx-community/whisper-large-v3-turbo`;
+`null` turns it off). One detached worker (`python -m ytk.fetch --refine`,
+log `fetch/refine.log`) holds `fetch/.refine.lock`, loads the model once,
+drains `fetch/.refine-queue/` and exits; a second worker started meanwhile
+exits at once on the lock, so a batch of twenty fetches holds one 2 GB
+model, not twenty. An entry whose first transcript is still being made
+detached waits in the queue; that run starts the worker when it finishes.
+The pass overwrites the transcript only when it heard speech, tagged
+`transcript_origin: whisper-large-v3-turbo-mlx`; a failed or silent pass
+leaves the first transcript and records itself in `meta.refine`. It writes
+under the entry's lock and only if the entry still carries the token it was
+queued with: a refetch meanwhile owns the entry and queues its own. Audio is
+decoded through PyAV to a 16 kHz array, because mlx-whisper given a path runs
+ffmpeg by bare name, which launchd's PATH does not have. Earlier text is not
+fed forward (`condition_on_previous_text=False`), and the caption is never a
+prompt: either made large-v3-turbo loop one clip into 40 s of repeats.
+Until the pass lands, `content.md` says it is queued; the curator adopts
+whatever transcript the entry holds when it reads. Carousels' video slides
+get no second pass yet.
 
 **Instagram and TikTok.** yt-dlp downloads the whole video (best mp4; Zen
 cookies for Instagram, never an instagrapi login; nothing for TikTok). The
@@ -112,7 +137,8 @@ gap says so.
 | image carousel, 1-5 slides | 0.6-2 s | metadata 0.4-0.7 s, slides in parallel 0.14-0.4 s |
 | carousel of 7 video slides (88 s, music only) | 22-24 s | Whisper 20.6 s: about 0.23 s per second on music against 0.1 on speech; result `no_speech` |
 | reel frame tier and sheet | 0.14-0.75 s | |
-| Whisper base int8 | 3-7 s per reel; 31.7-53 s per 6.5-10.5 min video | about 0.1 s per second of media |
+| Whisper base int8, CPU (first pass) | 3-7 s per reel; 31.7-53 s per 6.5-10.5 min video | about 0.1 s per second of media; 2.9-4.2 s on 26-37 s TikToks, 0.8 GB |
+| Whisper large-v3-turbo, mlx, GPU (second pass, detached) | 4.7-6.9 s per 26-37 s TikTok, plus 14 s model load per worker | about 0.18-0.2 s per second; 2.0 GB GPU peak, 0.9 GB RSS |
 | web | 0.3-2.4 s | GitHub README 128k characters, clean |
 | cache hit | 0.36 s through the CLI | |
 
@@ -149,6 +175,11 @@ Legibility, checked by eye on the images:
   in the gaps; the curator then reads it with its own gatherer. No
   background transcription for carousels yet.
 - **TikTok photo posts** are untested.
-- **Whisper quality.** Base int8 mishears names ("election apps" for
-  Electron). Larger models or an MLX build would be slower or a new
-  dependency; unmeasured.
+- **Whisper quality.** On four archieauburn TikToks with 13 product names
+  checked against their frames (`scripts/whisper_bench.py`, 2026-12-11),
+  base int8 spelled 2 right and large-v3-turbo 6 ("Polyfork" for
+  "polyphoric", "Neuron Persona Library" for "Guren Persona Library").
+  Still missed: img-auto-parallax ("Image Auto FireLax"), three.js, Qwen,
+  Flecha, Crest; names the speaker coins are beyond either model. The caption
+  as `initial_prompt` scored 3/13 on base and 5/13 on turbo, with one loop:
+  rejected.
