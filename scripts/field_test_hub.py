@@ -13,7 +13,7 @@ from pathlib import Path
 
 import uvicorn
 
-from ytk.ui import pairs, words
+from ytk.ui import pairs, questions, words
 
 
 def main() -> None:
@@ -26,7 +26,13 @@ def main() -> None:
     words._dir = lambda root: copy  # type: ignore[assignment]
     # the pairs queue and answers of this hub are its own too
     (copy / "pairs").mkdir(exist_ok=True)
+    # a finished sitting stays finished here, so /pairs opens on the questions
+    for f in (words.CONTENT / "pairs").glob("*.json*"):
+        if not (copy / "pairs" / f.name).exists():
+            shutil.copy2(f, copy / "pairs" / f.name)
     pairs._dir = lambda root: copy / "pairs"  # type: ignore[assignment]
+    (copy / "questions").mkdir(exist_ok=True)
+    questions._dir = lambda root: copy / "questions"  # type: ignore[assignment]
     from ytk.ui.server import app
 
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
