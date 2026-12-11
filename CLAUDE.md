@@ -172,6 +172,16 @@ store and frozen retrieval corpus; never update its baseline merely to clear a
 failure. Installed CLI changes require `uv tool install --reinstall-package ytk .`
 (`--reinstall` re-copies all 158 dependencies, 2.4 GB, for nothing).
 
+A merge redeploys in two steps (`scripts/post-merge-reinstall.sh`). The install
+takes about 0.5 s: `hatch_build.py` reuses `web/dist` when the fingerprint of
+`web/` matches `web/dist/.source-hash`, and rebuilds (about 1 s more) when any
+file there changed. The hub restart's stop used to wait 3 s on every Claude
+session's `subscriptions/listen` stream; `ytk/ui/listen_drain.py` ends those on
+the stop signal. Measure a change to either with `scripts/hub_shutdown_bench.py`.
+The tool venv resolves its own versions and ignores `uv.lock` (the 3 s wait
+appeared with uvicorn 0.56 there, against 0.44 in the lock), so reproduce hub
+behavior with the tool venv's Python and `PYTHONPATH=<checkout>`.
+
 Chroma is a separately managed local server. Run `just chroma-status` before
 debugging storage behavior. Start foreground servers and other long-running
 recipes in a visible tmux pane after listing panes; do not hide them in an

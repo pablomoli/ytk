@@ -75,6 +75,10 @@ app.router.routes.extend(_mcp.streamable_http_app(session_idle_timeout=None).rou
 # routes use.
 _mcp_sessions = _mcp.session_manager
 
+from ytk.ui.listen_drain import ListenDrain
+
+app.add_middleware(ListenDrain)
+
 
 # ---------------------------------------------------------------------------
 # Vault search + note reader

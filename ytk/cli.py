@@ -12,8 +12,10 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import click
 from dotenv import load_dotenv
@@ -23,6 +25,9 @@ from rich.panel import Panel
 from rich.table import Table
 
 from .config import load_config
+
+if TYPE_CHECKING:  # uvicorn loads only when the hub runs
+    import uvicorn
 from .filter import FilterResult
 from .memo import (
     AUDIO_DIR,
@@ -2406,17 +2411,35 @@ def ui(ctx, host: str | None, port: int | None, reload: bool):
     host, port = host or chost, port or cport
     console.print(f"[bold cyan]ytk hub[/]  http://{host}:{port}")
     console.print("[dim]Ctrl-C to stop[/]")
-    uvicorn.run(
-        "ytk.ui.server:app",
+    if reload:
+        uvicorn.run("ytk.ui.server:app", host=host, port=port, reload=True, log_level="warning")
+    else:
+        hub_server("ytk.ui.server:app", host, port).run()
+
+
+def hub_server(app: str | Callable[..., Any], host: str, port: int) -> uvicorn.Server:
+    """The hub's uvicorn server; scripts/hub_shutdown_bench.py serves through it."""
+    import uvicorn
+
+    config = uvicorn.Config(
+        app,
         host=host,
         port=port,
-        reload=reload,
         log_level="warning",
         # Each Claude session holds a stream open to /mcp; without a bound the
         # old process waits on them forever, keeps the hub lock, and the
         # relaunched hub exits as a duplicate.
         timeout_graceful_shutdown=3,
     )
+
+    class HubServer(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            super().handle_exit(sig, frame)
+            from .ui import listen_drain
+
+            listen_drain.stop()
+
+    return HubServer(config)
 
 
 @ui.command(name="install")

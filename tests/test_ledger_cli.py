@@ -45,10 +45,10 @@ def test_ui_exits_quietly_when_lock_held(tmp_path, monkeypatch):
     monkeypatch.setenv("YTK_HUB_LOCK", str(tmp_path / "hub.lock"))
     held = hublock.acquire()
     assert held is not None
-    with patch("uvicorn.run") as run:
+    with patch("ytk.cli.hub_server") as serve:
         result = CliRunner().invoke(cli, ["ui"])
     assert result.exit_code == 0, result.output
-    run.assert_not_called()
+    serve.assert_not_called()
     held.close()
 
 
@@ -57,11 +57,11 @@ def test_ui_takes_lock_before_serving(tmp_path, monkeypatch):
     lock_free_at_serve: list[bool] = []
     with (
         patch("ytk.chroma_runtime.runtime_config", return_value=MagicMock(mode="embedded")),
-        patch(
-            "uvicorn.run",
-            side_effect=lambda *a, **k: lock_free_at_serve.append(hublock.acquire() is not None),
-        ),
+        patch("ytk.cli.hub_server") as serve,
     ):
+        serve.return_value.run.side_effect = lambda: lock_free_at_serve.append(
+            hublock.acquire() is not None
+        )
         result = CliRunner().invoke(cli, ["ui"])
     assert result.exit_code == 0, result.output
     assert lock_free_at_serve == [False]
