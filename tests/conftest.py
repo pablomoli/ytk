@@ -210,6 +210,15 @@ def _pin_v1_epoch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_detached_fetch_workers(monkeypatch):
+    """A fetch under test must never start a real detached Whisper or GPU
+    worker: the GPU pass loads a 2 GB model. Tests that spawn patch it back."""
+    import ytk.fetch as fetch
+
+    monkeypatch.setattr(fetch, "_spawn", lambda args, log_path: -1)
+
+
+@pytest.fixture(autouse=True)
 def _enable_visual_index(monkeypatch):
     """Keep the production visual circuit breaker out of unit-test behavior.
 

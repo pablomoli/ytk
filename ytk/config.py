@@ -152,6 +152,11 @@ class Config(BaseModel):
     whisper_model: str = Field(
         default="base", description="faster-whisper model size: base | small | medium | large"
     )
+    whisper_refine_model: str | None = Field(
+        default="mlx-community/whisper-large-v3-turbo",
+        description="mlx-whisper repo for the fetch layer's second pass on the Apple GPU, "
+        "which replaces the first transcript in the background. Unset disables it.",
+    )
     tiktok_username: str | None = Field(
         default=None,
         description="TikTok handle whose favorites tab the discovery fetcher syncs; unset disables the source.",

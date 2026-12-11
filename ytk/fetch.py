@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +48,9 @@ CLOSEUP_HEIGHT = 1080
 SYNC_WHISPER_MAX_S = 180.0
 # Only feeds the "about N s" the reader is shown.
 WHISPER_SECONDS_PER_SECOND = 0.1
+# The GPU pass takes about 0.2 s per second of audio (26-37 s clips), so
+# 30 min holds the one worker about 6 min; longer keeps its first transcript.
+REFINE_MAX_S = 1800.0
 PARAGRAPH_S = 30.0
 HTTP_TIMEOUT = 20
 _UA = {"User-Agent": "Mozilla/5.0"}
@@ -433,7 +437,7 @@ def _video_post(
         needs_whisper = True
     else:
         with _timed(timings, "whisper"):
-            result = transcribe_file(video)
+            result = transcribe_file(video, whisper_model=_base_model())
         segments, status = result.segments, result.status
         if result.error:
             gaps.append(f"transcription failed: {result.error}")
@@ -592,7 +596,7 @@ def _slide_transcripts(
             else:
                 if model is None:
                     try:
-                        model = WhisperModel("base", device="cpu", compute_type="int8")
+                        model = WhisperModel(_base_model(), device="cpu", compute_type="int8")
                     except Exception as exc:
                         gaps.append(f"whisper could not load: {exc}")
                         return [], "failed", False
@@ -788,6 +792,147 @@ def _start_whisper(f: Fetched) -> None:
     }
 
 
+def _base_model() -> str:
+    from .config import load_config
+
+    return load_config().whisper_model
+
+
+def _refine_repo() -> str | None:
+    from .config import load_config
+
+    return load_config().whisper_refine_model
+
+
+def refine_origin(repo: str) -> str:
+    """mlx-community/whisper-large-v3-turbo -> whisper-large-v3-turbo-mlx"""
+    name = repo.rsplit("/", 1)[-1].removeprefix("whisper-")
+    return f"whisper-{name}-mlx"
+
+
+def _queue_dir() -> Path:
+    return fetch_dir() / ".refine-queue"
+
+
+def _queue_refine(f: Fetched) -> bool:
+    """Marks the entry for the GPU pass. A marker per entry, so the worker
+    never scans the whole cache; the token says which fetch it belongs to."""
+    repo = _refine_repo()
+    has_media = bool(f.meta.get("video")) or bool(f.meta.get("needs_whisper"))
+    if not repo or not has_media or float(f.bundle.duration or 0) > REFINE_MAX_S:
+        return False
+    token = uuid.uuid4().hex[:12]
+    f.meta["refine"] = {"token": token, "model": repo, "queued_at": _now()}
+    _queue_dir().mkdir(parents=True, exist_ok=True)
+    (_queue_dir() / f.dir.name).write_text(token)
+    return True
+
+
+def _kick_refine() -> None:
+    """Starts the worker; one already running exits at once on the lock."""
+    _spawn([sys.executable, "-m", "ytk.fetch", "--refine"], fetch_dir() / "refine.log")
+
+
+def _refine_pending() -> list[tuple[str, str]]:
+    """(entry, token) per marker whose first transcript is in place."""
+    q = _queue_dir()
+    out: list[tuple[str, str]] = []
+    for p in sorted(q.iterdir()) if q.is_dir() else []:
+        try:
+            token = p.read_text().strip()
+            meta = cast(
+                dict[str, Any], json.loads((fetch_dir() / p.name / "meta.json").read_text())
+            )
+        except (OSError, ValueError):
+            out.append((p.name, ""))
+            continue
+        w = cast(dict[str, Any], meta.get("whisper") or {})
+        if w and not w.get("done_at") and _alive(int(w.get("pid") or 0)):
+            continue
+        out.append((p.name, token))
+    return out
+
+
+def refine_into(d: Path, token: str, repo: str) -> None:
+    """One entry's GPU pass, written back only if the entry still carries
+    the token: a refetch meanwhile owns the entry and queues its own."""
+    from .transcript import (
+        TranscriptionResult,
+        _download_audio,  # pyright: ignore[reportPrivateUsage]
+        transcribe_mlx,
+    )
+
+    marker = _queue_dir() / d.name
+    f = _load("", d)
+    r = cast(dict[str, Any], (f.meta.get("refine") if f else None) or {})
+    if f is None or not token or r.get("token") != token or r.get("done_at"):
+        if marker.is_file() and marker.read_text().strip() == token:
+            marker.unlink()
+        return
+    url = str(f.meta["url"])
+    t0 = time.monotonic()
+    try:
+        media = Path(f.meta["video"]) if f.meta.get("video") else _download_audio(url)
+        result = transcribe_mlx(media, repo)
+    except Exception as exc:
+        result = TranscriptionResult(segments=[], status="failed", error=str(exc))
+    seconds = round(time.monotonic() - t0, 2)
+    with _locked(d):
+        f = _load(url, d)
+        r = cast(dict[str, Any], (f.meta.get("refine") if f else None) or {})
+        if f is not None and r.get("token") == token:
+            # Only a transcript replaces one: a failed or silent GPU pass
+            # leaves the first transcript standing.
+            if result.status == "ok":
+                f.bundle.transcript = result.segments
+                f.bundle.transcript_status = "ok"
+                f.bundle.transcript_origin = refine_origin(repo)
+                f.bundle.gaps = [
+                    g for g in f.bundle.gaps if not g.startswith("transcription failed")
+                ]
+            r |= {"done_at": _now(), "status": result.status, "seconds": seconds}
+            if result.error:
+                r["error"] = result.error
+            f.meta["refine"] = r
+            _write(f)
+        if marker.is_file() and marker.read_text().strip() == token:
+            marker.unlink()
+
+
+def refine_queue() -> None:
+    """The one GPU worker: drains the queue with the model loaded once, so a
+    batch of fetches never holds a model per fetch."""
+    import fcntl
+
+    repo = _refine_repo()
+    if not repo:
+        return
+    fetch_dir().mkdir(parents=True, exist_ok=True)
+    done: set[tuple[str, str]] = set()
+
+    def todo() -> list[tuple[str, str]]:
+        return [m for m in _refine_pending() if m not in done]
+
+    while True:
+        with open(fetch_dir() / ".refine.lock", "a") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            try:
+                while batch := todo():
+                    for name, token in batch:
+                        done.add((name, token))
+                        print(f"{_now()} refine {name}", flush=True)
+                        refine_into(fetch_dir() / name, token, repo)
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+        # Work that arrived while the lock was held had its own worker turned
+        # away: look once more after letting go.
+        if not todo():
+            return
+
+
 def _clear_looks(d: Path) -> None:
     """Close-ups and span sheets are cut from the old download."""
     import shutil
@@ -804,6 +949,9 @@ def fetch(url: str, *, refresh: bool = False, whisper: bool = True) -> Fetched:
         old = _load(url, d)
         if old is not None and not refresh:
             _settle_whisper(old)
+            r = cast(dict[str, Any], old.meta.get("refine") or {})
+            if r and not r.get("done_at") and (_queue_dir() / d.name).is_file():
+                _kick_refine()
             return old
         _clear_looks(d)
         source = classify_url(url)
@@ -829,8 +977,11 @@ def fetch(url: str, *, refresh: bool = False, whisper: bool = True) -> Fetched:
                 f.meta["whisper"] = running
             else:
                 _start_whisper(f)
+        refine = whisper and _queue_refine(f)
         _write(f)
-        return f
+    if refine and not meta.get("needs_whisper"):
+        _kick_refine()
+    return f
 
 
 def adoptable_bundle(url: str) -> EvidenceBundle | None:
@@ -859,7 +1010,7 @@ def transcribe_into(d: Path) -> None:
     url = str(meta["url"])
     try:
         media = Path(meta["video"]) if meta.get("video") else _download_audio(url)
-        result = transcribe_file(media)
+        result = transcribe_file(media, whisper_model=_base_model())
         segments, status, error = result.segments, result.status, result.error
     except Exception as exc:
         segments, status, error = [], "failed", str(exc)
@@ -877,6 +1028,9 @@ def transcribe_into(d: Path) -> None:
         w |= {"done_at": _now(), "status": status}
         f.meta["whisper"] = w
         _write(f)
+        queued = bool(f.meta.get("refine"))
+    if queued:
+        _kick_refine()
 
 
 # ---------------------------------------------------------------------------
@@ -1077,7 +1231,11 @@ def render(f: Fetched, cap_chars: int | None = None) -> str:
         )
     if b.transcript:
         lang = f", {b.transcript_language}" if b.transcript_language else ""
-        lines.append(f"Transcript: {b.transcript_origin}{lang}, {len(b.transcript)} lines")
+        line = f"Transcript: {b.transcript_origin}{lang}, {len(b.transcript)} lines"
+        r = cast(dict[str, Any], f.meta.get("refine") or {})
+        if r and not r.get("done_at"):
+            line += f"; a {refine_origin(str(r.get('model')))} pass is queued to replace it"
+        lines.append(line)
     elif f.pending:
         lines.append(f"Transcript: pending, {f.pending}. Fetch again for it.")
     elif b.source != "web" and not f.meta.get("slides"):
@@ -1131,4 +1289,7 @@ def render(f: Fetched, cap_chars: int | None = None) -> str:
 
 
 if __name__ == "__main__":
-    transcribe_into(Path(sys.argv[1]))
+    if sys.argv[1] == "--refine":
+        refine_queue()
+    else:
+        transcribe_into(Path(sys.argv[1]))

@@ -12,7 +12,7 @@ import stat
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from youtube_transcript_api import (
     NoTranscriptFound,
@@ -186,6 +186,42 @@ def transcribe_file(
             }
             for seg in raw_segments
             if seg.text.strip()
+        ]
+    except Exception as exc:
+        return TranscriptionResult(segments=[], status="failed", error=str(exc))
+    if not segments:
+        return TranscriptionResult(segments=[], status="no_speech")
+    return TranscriptionResult(segments=segments, status="ok")
+
+
+def transcribe_mlx(media_path: Path, repo: str) -> TranscriptionResult:
+    """Transcribe on the Apple GPU with mlx-whisper. Never raises.
+
+    Audio is decoded through PyAV into the 16 kHz array mlx-whisper takes:
+    given a path it runs ffmpeg by bare name, which launchd's PATH lacks.
+    Earlier text is not fed forward: with it, large-v3-turbo looped one clip
+    into 40 s of repeats.
+    """
+    try:
+        if not Path(media_path).is_file():
+            raise FileNotFoundError(f"media file not found: {media_path}")
+        if not _has_audio_stream(media_path):
+            return TranscriptionResult(segments=[], status="no_speech")
+        import mlx_whisper
+        from faster_whisper.audio import decode_audio
+
+        audio = cast(Any, decode_audio(str(media_path), sampling_rate=16000))
+        out: dict[str, Any] = mlx_whisper.transcribe(
+            audio, path_or_hf_repo=repo, condition_on_previous_text=False
+        )
+        segments = [
+            {
+                "start": float(seg["start"]),
+                "duration": round(float(seg["end"]) - float(seg["start"]), 3),
+                "text": str(seg["text"]).strip(),
+            }
+            for seg in cast(list[dict[str, Any]], out.get("segments") or [])
+            if str(seg["text"]).strip()
         ]
     except Exception as exc:
         return TranscriptionResult(segments=[], status="failed", error=str(exc))

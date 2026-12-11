@@ -188,7 +188,7 @@ def _bias_source(view: View) -> str:
     carry a whisper transcript; carousels do not. Pinterest reads like a
     caption+image post."""
     if view.source == "instagram":
-        return "instagram_reel" if view.transcript_origin == "whisper" else "instagram"
+        return "instagram_reel" if view.transcript_origin.startswith("whisper") else "instagram"
     if view.source == "pinterest":
         return "instagram"
     return view.source if view.source in SOURCE_BIAS else "web"
