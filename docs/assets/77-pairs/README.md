@@ -91,6 +91,12 @@ decided those picks is not in the word.
 
 ## Limits
 
+- After the sitting, its answers were fed into the live artsy word (52 yes, 78 firm
+  no; the version before is kept as `pairs/artsy.before-pairs.yaml`). Every number
+  here refits each word with all of the sitting's posts removed, so none of them
+  saw these answers; the live artsy file cannot be used to repeat this without the
+  same removal.
+
 - 34 picks and 146 kept-or-not posts: every interval here is wide.
 - Kept against not mixes two kinds of evidence (a both, a winner), and the 82
   not-kept posts are all from neither answers.
