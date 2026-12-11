@@ -137,7 +137,7 @@ uv run ytk add <url>
 # Bypass all filters
 uv run ytk add <url> --force
 
-# Or after `uv tool install --reinstall-package ytk .`  (rebuilds ytk only; new dependencies still install)
+# Or after `just install-tool`  (rebuilds ytk only, pinned to uv.lock)
 ytk add https://www.youtube.com/watch?v=...
 ytk add <url> --force
 ```
@@ -165,11 +165,11 @@ does not load this project's test binary correctly.
 
 `web/dist` is gitignored (#108): the wheel builds its own bundle via
 `hatch_build.py` (`vp build` at build time, loud failure if the bundle is
-missing or trivial), so `uv tool install --reinstall-package ytk .` needs no prior manual
+missing or trivial), so `just install-tool` needs no prior manual
 build or dist commit. `just build-web` only refreshes the local bundle that
 `ytk ui` serves in dev. `just eval` uses the live Chroma
 store and frozen retrieval corpus; never update its baseline merely to clear a
-failure. Installed CLI changes require `uv tool install --reinstall-package ytk .`
+failure. Installed CLI changes require `just install-tool`
 (`--reinstall` re-copies all 158 dependencies, 2.4 GB, for nothing).
 
 A merge redeploys in two steps (`scripts/post-merge-reinstall.sh`). The install
@@ -177,10 +177,13 @@ takes about 0.5 s: `hatch_build.py` reuses `web/dist` when the fingerprint of
 `web/` matches `web/dist/.source-hash`, and rebuilds (about 1 s more) when any
 file there changed. The hub restart's stop used to wait 3 s on every Claude
 session's `subscriptions/listen` stream; `ytk/ui/listen_drain.py` ends those on
-the stop signal. Measure a change to either with `scripts/hub_shutdown_bench.py`.
-The tool venv resolves its own versions and ignores `uv.lock` (the 3 s wait
-appeared with uvicorn 0.56 there, against 0.44 in the lock), so reproduce hub
-behavior with the tool venv's Python and `PYTHONPATH=<checkout>`.
+the stop signal. Measure a change to either with `scripts/hub_shutdown_bench.py`,
+and the new hub's startup with `scripts/hub_startup_bench.py`.
+`scripts/install-tool.sh` (both `just install-tool` and the merge hook) pins the
+tool to `uv.lock`: `uv tool install` alone resolves fresh, and the hub once ran
+uvicorn 0.56 against 0.44 under test. The lock covers only Mac arm64 and Linux
+(`[tool.uv] environments`); refresh it with `uv lock --upgrade` and run the
+suite, rather than letting an install pick new versions.
 
 Chroma is a separately managed local server. Run `just chroma-status` before
 debugging storage behavior. Start foreground servers and other long-running

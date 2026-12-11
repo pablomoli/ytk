@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-uv tool install --reinstall-package ytk . >/dev/null 2>&1
+scripts/install-tool.sh >/dev/null 2>&1
 echo "post-merge: ytk reinstalled"
 
 status=$(curl -s --max-time 5 http://127.0.0.1:6969/api/ingest/status 2>/dev/null || echo "")
