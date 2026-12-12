@@ -26,6 +26,7 @@ import { Route as GrowthRouteImport } from './routes/growth'
 import { Route as GardenRouteImport } from './routes/garden'
 import { Route as GalaxyRouteImport } from './routes/galaxy'
 import { Route as FieldRouteImport } from './routes/field'
+import { Route as CloudRouteImport } from './routes/cloud'
 import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as AtlasRouteImport } from './routes/atlas'
 import { Route as ArtsyRouteImport } from './routes/artsy'
@@ -120,6 +121,11 @@ const FieldRoute = FieldRouteImport.update({
   path: '/field',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CloudRoute = CloudRouteImport.update({
+  id: '/cloud',
+  path: '/cloud',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChannelsRoute = ChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/cloud': typeof CloudRoute
   '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
@@ -193,6 +200,7 @@ export interface FileRoutesByTo {
   '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/cloud': typeof CloudRoute
   '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
@@ -220,6 +228,7 @@ export interface FileRoutesById {
   '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/cloud': typeof CloudRoute
   '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
@@ -249,6 +258,7 @@ export interface FileRouteTypes {
     | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/cloud'
     | '/field'
     | '/galaxy'
     | '/garden'
@@ -276,6 +286,7 @@ export interface FileRouteTypes {
     | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/cloud'
     | '/field'
     | '/galaxy'
     | '/garden'
@@ -302,6 +313,7 @@ export interface FileRouteTypes {
     | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/cloud'
     | '/field'
     | '/galaxy'
     | '/garden'
@@ -330,6 +342,7 @@ export interface RootRouteChildren {
   ArtsyRoute: typeof ArtsyRoute
   AtlasRoute: typeof AtlasRoute
   ChannelsRoute: typeof ChannelsRoute
+  CloudRoute: typeof CloudRoute
   FieldRoute: typeof FieldRoute
   GalaxyRoute: typeof GalaxyRoute
   GardenRoute: typeof GardenRoute
@@ -472,6 +485,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FieldRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cloud': {
+      id: '/cloud'
+      path: '/cloud'
+      fullPath: '/cloud'
+      preLoaderRoute: typeof CloudRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/channels': {
       id: '/channels'
       path: '/channels'
@@ -549,6 +569,7 @@ const rootRouteChildren: RootRouteChildren = {
   ArtsyRoute: ArtsyRoute,
   AtlasRoute: AtlasRoute,
   ChannelsRoute: ChannelsRoute,
+  CloudRoute: CloudRoute,
   FieldRoute: FieldRoute,
   GalaxyRoute: GalaxyRoute,
   GardenRoute: GardenRoute,
