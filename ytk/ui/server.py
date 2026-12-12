@@ -995,6 +995,33 @@ def field_tile(key: str):
     return FileResponse(f, headers={"Cache-Control": "max-age=86400"})
 
 
+_MEDIAPIPE_DIR = Path.home() / ".ytk" / "mediapipe"
+# the whole allowlist: a name outside it never reaches the filesystem
+_MEDIAPIPE_FILES = {
+    "hand_landmarker.task": "application/octet-stream",
+    "face_landmarker.task": "application/octet-stream",
+    "vision_wasm_internal.js": "text/javascript",
+    # the browser's streaming compile refuses any other type
+    "vision_wasm_internal.wasm": "application/wasm",
+}
+
+
+# HEAD is listed because FastAPI answers 405 to a HEAD on a GET-only route
+@app.api_route("/api/cloud/mp/{name}", methods=["GET", "HEAD"])
+def cloud_mediapipe(name: str):
+    """One MediaPipe runtime file for /cloud: a model, or half of the wasm loader pair."""
+    from fastapi.responses import FileResponse
+
+    media_type = _MEDIAPIPE_FILES.get(name)
+    if media_type is None:
+        raise HTTPException(status_code=404, detail="no such file")
+    f = _MEDIAPIPE_DIR / name
+    if not f.is_file():
+        raise HTTPException(status_code=404, detail="not fetched: run scripts/fetch_mediapipe.py")
+    # checked on every load: a stale wasm pair against a newer page bundle does not start
+    return FileResponse(f, media_type=media_type, headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/field/moving")
 def field_moving():
     """The posts whose video has depth for every frame (scripts/field_video_depth.py)."""

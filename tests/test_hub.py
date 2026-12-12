@@ -1806,3 +1806,53 @@ def test_link_expired_reads_instagram_and_tiktok_signatures(hub):
     assert hub.link_expired(f"https://p16.tiktokcdn.com/c.image?x-expires={now - 1}", now)
     assert not hub.link_expired("https://i.ytimg.com/vi/abc/hqdefault.jpg", now)
     assert not hub.link_expired("https://cdn.example/c.jpg?oe=nothex", now)
+
+
+@pytest.fixture
+def mediapipe_dir(tmp_path, monkeypatch):
+    import ytk.ui.server as server
+
+    d = tmp_path / "mediapipe"
+    d.mkdir()
+    monkeypatch.setattr(server, "_MEDIAPIPE_DIR", d)
+    return d
+
+
+@pytest.mark.parametrize(
+    ("name", "media_type"),
+    [
+        ("vision_wasm_internal.wasm", "application/wasm"),
+        ("hand_landmarker.task", "application/octet-stream"),
+        ("vision_wasm_internal.js", "text/javascript"),
+    ],
+)
+def test_cloud_mediapipe_serves_allowed_file_with_its_type(client, mediapipe_dir, name, media_type):
+    (mediapipe_dir / name).write_bytes(b"bytes")
+    r = client.get(f"/api/cloud/mp/{name}")
+    assert r.status_code == 200
+    assert r.content == b"bytes"
+    assert r.headers["content-type"].split(";")[0] == media_type
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_cloud_mediapipe_answers_head(client, mediapipe_dir):
+    (mediapipe_dir / "face_landmarker.task").write_bytes(b"bytes")
+    r = client.head("/api/cloud/mp/face_landmarker.task")
+    assert r.status_code == 200
+    assert r.headers["content-length"] == "5"
+    assert r.content == b""
+    assert client.head("/api/cloud/mp/hand_landmarker.task").status_code == 404
+
+
+def test_cloud_mediapipe_unknown_name_is_404(client, mediapipe_dir):
+    (mediapipe_dir / "secret.txt").write_bytes(b"x")
+    (mediapipe_dir.parent / "state.json").write_text("{}")
+    assert client.get("/api/cloud/mp/secret.txt").status_code == 404
+    assert client.get("/api/cloud/mp/..%2Fstate.json").status_code == 404
+    assert client.get("/api/cloud/mp/vision_wasm_module_internal.wasm").status_code == 404
+
+
+def test_cloud_mediapipe_missing_file_says_how_to_fetch(client, mediapipe_dir):
+    r = client.get("/api/cloud/mp/hand_landmarker.task")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "not fetched: run scripts/fetch_mediapipe.py"
