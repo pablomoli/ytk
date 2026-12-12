@@ -236,3 +236,27 @@ test("placeDepth brings a bigger hand nearer and leaves its shape alone", () => 
   expect(z(0.2)).toBeLessThan(z(0.33));
   expect(readHand(placeDepth(points({ curl: 0.4, scale: 0.2 })), "right").open).toBeCloseTo(hand({ curl: 0.4 }).open, 5);
 });
+
+test("raised fingers are told apart from curled ones", () => {
+  expect(hand({ curl: [0, 1, 1, 1] }).fingers).toEqual([true, false, false, false]);
+  expect(hand({ curl: [0, 0, 1, 1] }).fingers).toEqual([true, true, false, false]);
+  expect(hand({ curl: [1, 1, 1, 0] }).fingers).toEqual([false, false, false, true]);
+  expect(hand({ curl: 1 }).fingers).toEqual([false, false, false, false]);
+  expect(hand({ curl: 0, scale: 0.12, rz: 1.1 }).fingers).toEqual([true, true, true, true]);
+});
+
+test("the palm's direction stands on the palm and turns with the hand", () => {
+  const flat = hand({ curl: 0 }).normal;
+  expect(Math.abs(flat[2])).toBeGreaterThan(0.95);
+  const side = hand({ curl: 0, ry: Math.PI / 2 }).normal;
+  expect(Math.abs(side[0])).toBeGreaterThan(0.95);
+  const rolled = hand({ curl: 0, rz: 0.8 }).normal;
+  expect(Math.abs(rolled[2])).toBeGreaterThan(0.95);
+  expect(Math.hypot(...hand({ curl: 0.5, ry: 0.4, rz: 0.3 }).normal)).toBeCloseTo(1, 5);
+});
+
+test("pinch does not depend on how large or where the hand is", () => {
+  const base = hand({ curl: 0.3 }).pinch;
+  expect(Number.isFinite(base)).toBe(true);
+  expect(hand({ curl: 0.3, scale: 0.7, at: [0.5, 0.2, -0.3] }).pinch).toBeCloseTo(base, 5);
+});

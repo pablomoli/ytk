@@ -10,6 +10,7 @@ const OPEN_LO = 0.9; // mean fingertip reach over hand size at which open reads 
 const OPEN_HI = 1.6; // the same ratio at which open reads 1; a flat hand sits near 1.75
 const POINT_OUT = 1.6; // index tip reach over its knuckle's reach, above which the finger is out
 const POINT_IN = 1.3; // the same ratio for the other three, below which they are curled
+const FINGER_OUT = 1.45; // tip reach over knuckle reach above which a finger counts as raised: between curled and straight
 const SMOOTH_S = 0.12; // time constant of every smoothed value
 const WIND_RISE_S = 0.2; // a pointing finger reaches full strength in this long
 const DROPOUT_S = 0.25; // a hand gone for less than this is still counted
@@ -55,6 +56,12 @@ export function readHand(points: Float32Array, side: "left" | "right"): HandPose
   const out = (k: number) => reach(TIPS[k]) / (reach(KNUCKLES[k]) || 1);
   const palm: Vec3 = [0, 0, 0];
   for (const i of [0, ...KNUCKLES]) for (let c = 0; c < 3; c++) palm[c] += points[i * 3 + c] / 5;
+  // across the knuckles and up the palm: their cross product stands on the palm
+  const a = at(points, 5), b = at(points, 17);
+  const across: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const up: Vec3 = [(a[0] + b[0]) / 2 - wrist[0], (a[1] + b[1]) / 2 - wrist[1], (a[2] + b[2]) / 2 - wrist[2]];
+  const n: Vec3 = [across[1] * up[2] - across[2] * up[1], across[2] * up[0] - across[0] * up[2], across[0] * up[1] - across[1] * up[0]];
+  const len = Math.hypot(n[0], n[1], n[2]) || 1;
   return {
     points,
     open: clamp01((spread - OPEN_LO) / (OPEN_HI - OPEN_LO)),
@@ -62,6 +69,9 @@ export function readHand(points: Float32Array, side: "left" | "right"): HandPose
     palm,
     size,
     side,
+    pinch: gap(at(points, 4), at(points, 8)) / (size || 1),
+    fingers: [out(0) > FINGER_OUT, out(1) > FINGER_OUT, out(2) > FINGER_OUT, out(3) > FINGER_OUT],
+    normal: [n[0] / len, n[1] / len, n[2] / len],
   };
 }
 

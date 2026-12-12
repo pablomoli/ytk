@@ -33,6 +33,27 @@ if a.camera:
         f"--use-file-for-fake-video-capture={a.camera.resolve()}",
     ]
 
+# feeds the page a made-up hand thirty times a second, in mirror space; cloudHand(null) takes it away
+HANDS = """
+(() => {
+  const make = (o) => {
+    const x = (o.x ?? 0) * 1.33, y = o.y ?? 0, size = o.size ?? 0.33;
+    const points = new Float32Array(63);
+    for (let j = 0; j < 21; j++) points.set([x, y, 0], j * 3);
+    return {
+      points, open: o.open ?? 1, pointing: false, palm: [x, y, 0], size, side: 'right',
+      pinch: o.pinch ?? 1, fingers: o.fingers ?? [true, true, true, true], normal: o.normal ?? [0, 0, 1],
+    };
+  };
+  let now = [];
+  window.cloudHand = (a, b) => { now = a === null ? [] : [make(a), ...(b ? [make(b)] : [])]; };
+  setInterval(() => {
+    const frame = { t: performance.now() / 1000, aspect: 1.33, hands: now, face: null };
+    window.cloud.setHands({ present: now.length > 0, gather: null, wind: [], hold: null }, frame);
+  }, 33);
+})()
+"""
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, args=flags, executable_path=a.chrome)
     page = browser.new_page(viewport={"width": 1600, "height": 1000})
@@ -57,9 +78,15 @@ with sync_playwright() as p:
         page.get_by_text("become it").wait_for(timeout=60_000)
         for k in range(6):
             shot(f"h{k + 1}-hands", 1.5)
+        page.keyboard.press("b")
+        for k in range(3):
+            shot(f"b{k + 1}-become", 2.0)
         page.keyboard.press("m")
         for k in range(4):
             shot(f"m{k + 1}-mirror", 2.0)
+        page.keyboard.press("f")
+        for k in range(3):
+            shot(f"f{k + 1}-fingers", 2.5)
     else:
         page.keyboard.press(" ")
         shot("02-leaving", 1.1)
@@ -86,6 +113,63 @@ with sync_playwright() as p:
         page.keyboard.press("2")
         page.keyboard.press(" ")
         shot("10-second-word", 4.5)
+        page.keyboard.press(" ")
+        time.sleep(2.5)
+        # reach in with the pointer: the post under it stands out, a click opens it
+        page.keyboard.press("r")
+        page.mouse.move(820, 470)
+        page.mouse.move(830, 480, steps=4)
+        shot("11-reach-hover", 1.2)
+        page.mouse.click(830, 480)
+        shot("12-opened", 3.0)
+        page.keyboard.press("Escape")
+        page.mouse.move(40, 300)
+        time.sleep(1.0)
+        # scripted hands: a pinch pulls a post out with its strand, a second hand lays it out
+        page.evaluate(HANDS)
+        page.evaluate("cloudHand({})")
+        time.sleep(0.8)
+        page.evaluate("cloudHand({pinch: 0.1, fingers: [false, true, true, true]})")
+        time.sleep(0.4)
+        page.evaluate(
+            "cloudHand({pinch: 0.1, fingers: [false, true, true, true], x: 0.55, y: 0.15})"
+        )
+        shot("13-strand", 1.6)
+        page.evaluate(
+            "cloudHand({pinch: 0.1, fingers: [false, true, true, true], x: 0.55, y: 0.15}, {x: -0.75, y: -0.1})"
+        )
+        shot("14-laid-out", 1.6)
+        page.evaluate(
+            "cloudHand({pinch: 0.1, fingers: [false, true, true, true], x: 0.3, size: 0.5})"
+        )
+        time.sleep(0.8)
+        page.evaluate("cloudHand({x: 0.3, size: 0.5})")
+        shot("15-pulled-open", 3.0)
+        page.keyboard.press("Escape")
+        time.sleep(1.0)
+        # a fist scoops a handful; it is let go in the middle, so nothing is said about any post
+        page.evaluate("cloudHand({})")
+        time.sleep(0.6)
+        page.evaluate("cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2})")
+        shot("16-scooped", 1.6)
+        page.evaluate(
+            "cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2, x: 0.8})"
+        )
+        shot("17-over-yes", 1.2)
+        page.evaluate("cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2})")
+        time.sleep(0.5)
+        page.evaluate("cloudHand({})")
+        time.sleep(0.8)
+        # a pane: by a turned hand, then by the pointer
+        page.keyboard.press("s")
+        page.evaluate("cloudHand({})")
+        shot("18-slice-flat", 1.5)
+        page.evaluate("cloudHand({normal: [0.8, 0.2, 0.56], x: 0.2})")
+        shot("18-slice-turned", 1.5)
+        page.evaluate("cloudHand(null)")
+        page.mouse.move(700, 500)
+        page.mouse.move(720, 500, steps=3)
+        shot("19-slice-pointer", 1.5)
     fps = page.locator("text=frames a second").all_text_contents()
     print("fps note:", fps or "none (40 or more)")
     print("\n".join(said) or "console clean")

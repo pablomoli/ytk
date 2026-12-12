@@ -19,7 +19,16 @@ export type HandPose = {
   size: number;
   /** Which of the person's hands this is. */
   side: "left" | "right";
+  /** Thumb tip to index tip, over the hand's size: near 0 when they touch. */
+  pinch: number;
+  /** Which of index, middle, ring and little finger are out. */
+  fingers: [boolean, boolean, boolean, boolean];
+  /** The way the palm faces, a unit vector in mirror space; its sign depends on which hand it is. */
+  normal: Vec3;
 };
+
+/** What a hand does to the cloud: each mode gives the same few gestures a different meaning. */
+export type Mode = "gather" | "reach" | "fingers" | "slice" | "mirror";
 
 export type Frame = {
   /** Seconds, from performance.now(). */

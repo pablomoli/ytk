@@ -29,6 +29,8 @@ export type Tracker = {
   /** Whether faces are read too (costs time; off by default). */
   setFace(on: boolean): void;
   readonly running: boolean;
+  /** The camera's picture while it runs, for drawing from. */
+  readonly video: HTMLVideoElement | null;
 };
 
 const CONTOUR_WEIGHT = 12; // times the eyes, brows, lips and outline are listed, so they draw denser than the skin
@@ -103,6 +105,7 @@ export function createTracker(onFrame: (f: Frame) => void): Tracker {
 
   return {
     get running() { return running; },
+    get video() { return running ? video : null; },
     async start() {
       if (running) return;
       release();

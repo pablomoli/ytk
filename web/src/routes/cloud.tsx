@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { apiGet } from "../api/client";
-import { useCreators, useField } from "../api/field";
+import { apiGet, queryClient } from "../api/client";
+import type { Verdict as Said } from "../api/field";
+import { judge, scoresKey, useAllScores, useCreators, useField, useKin, useShared } from "../api/field";
 import { mediaUrl, useThemes } from "../api/themes";
 import type { WordLabels } from "../api/words";
 import { useWords } from "../api/words";
@@ -14,7 +15,8 @@ import { createGestures, stepGestures } from "../lib/cloud/gestures";
 import type { CloudHandle } from "../lib/cloud/scene";
 import { CARD, FINGERS, mountCloud, ROOM } from "../lib/cloud/scene";
 import type { Tracker } from "../lib/cloud/track";
-import type { Frame } from "../lib/cloud/types";
+import type { Verdict } from "../lib/cloud/reach";
+import type { Frame, Mode } from "../lib/cloud/types";
 import besley from "../fonts/Besley-normal.woff2";
 import besleyItalic from "../fonts/Besley-italic.woff2";
 
@@ -25,7 +27,38 @@ const TILE: [number, number] = [204, 362]; // a tile's cover half; its depth is 
 const FIRST = "point clouds"; // the word the page opens on, when it has been taught
 const SWEEP = 2.4; // seconds a key press takes to gather or let go
 const NAME_WIDE = 1.25; // a name is one line: it may run wider than a cover stands tall
+const STEADY = 0.45; // seconds raised fingers must hold still before they change the word
+const MOST = 400; // posts a pair of raised words gathers at most: the surest ones
+const FINGERS_NAMED = ["index", "middle", "ring", "little"];
+const MODES: { id: Mode; label: string; key: string }[] = [
+  { id: "gather", label: "gather", key: "g" },
+  { id: "reach", label: "reach in", key: "r" },
+  { id: "fingers", label: "count words", key: "f" },
+  { id: "slice", label: "slice", key: "s" },
+  { id: "mirror", label: "mirror", key: "m" },
+];
 type Into = "cover" | "name";
+
+/** Say one thing about each post for a word, one after another: each answer refits the word's model. */
+let saying: Promise<unknown> = Promise.resolve(); // one answer at a time: the hub reads, changes and saves a word whole
+function sayAll(slug: string, said: [string, Said][]): Promise<number> {
+  const run = async () => {
+    let done = 0;
+    try {
+      for (const [key, verdict] of said) {
+        queryClient.setQueryData(scoresKey(slug), await judge(slug, key, verdict));
+        done++;
+      }
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["word", slug] });
+      await queryClient.invalidateQueries({ queryKey: ["words"] });
+    }
+    return done;
+  };
+  const next = saying.then(run, run);
+  saying = next.catch(() => undefined);
+  return next;
+}
 
 function useFace() {
   useEffect(() => {
@@ -118,6 +151,7 @@ function CloudPage() {
   const themes = useThemes();
   const words = useWords();
   const by = useCreators().data?.by;
+  const kin = useKin().data;
   const atlas = useAtlas(data?.cols, data?.cell);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handsRef = useRef<HTMLCanvasElement>(null);
@@ -128,14 +162,22 @@ function CloudPage() {
   const handle = useRef<CloudHandle | null>(null);
   const tracker = useRef<Tracker | null>(null);
   const gathered = useRef(0);
+  const modeRef = useRef<Mode>("gather");
+  const raised = useRef({ shown: "", since: 0 }); // the fingers last seen up, and since when
   const [mounted, setMounted] = useState(false);
   const [slug, setSlug] = useState<string | null>(null);
   const [into, setInto] = useState<Into>("cover");
   const [coverAt, setCoverAt] = useState(0);
   const [points, setPoints] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
+  // a post brought forward: out of the gathered thing as points, or off the sphere as its picture
+  const [selected, setSelected] = useState<{ post: number; from: "thing" | "sphere" } | null>(null);
   const [hands, setHands] = useState<"off" | "starting" | "on">("off");
+  const [mode, setMode] = useState<Mode>("gather");
   const [mirror, setMirror] = useState(false);
+  const [combo, setCombo] = useState<number[]>([]);
+  const [scoop, setScoop] = useState<number[] | null>(null);
+  const [zone, setZone] = useState<Verdict | null>(null);
+  const [tossed, setTossed] = useState<{ slug: string; name: string; was: [string, Said][]; verdict: Verdict } | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
   const [sharp, setSharp] = useState(false);
@@ -151,13 +193,28 @@ function CloudPage() {
     staleTime: Infinity,
     enabled: slug !== null,
   }).data;
-  const name = list.find((w) => w.slug === slug)?.name ?? "";
-  // the posts that were said yes to for this word, as places in the field's order
+  const lit = list.find((w) => w.slug === slug)?.name ?? "";
+  // a finger stands for one of the first four words; their readings are only asked for in that mode
+  const fingerWords = useMemo(() => list.slice(0, FINGERS_NAMED.length), [list]);
+  const readings = useAllScores(mode === "fingers" ? fingerWords.map((w) => w.slug) : []);
+  const both = useMemo(() => {
+    if (mode !== "fingers" || !combo.length || !data) return null;
+    const sets = combo.map((k) => readings.find((r) => r.name === fingerWords[k]?.name));
+    if (sets.some((s) => !s)) return null;
+    // a post belongs when every raised word's model reads it as more likely yes than no
+    const at = new Map(data.keys.map((k, i) => [k, i]));
+    const least = (key: string) => Math.min(...sets.map((s) => s!.p[key] ?? 0));
+    const posts = data.keys.filter((key) => least(key) >= 0.5).sort((a, b) => least(b) - least(a)).slice(0, MOST);
+    return { posts: posts.map((k) => at.get(k)!), name: combo.map((k) => fingerWords[k].name).join(" + ") };
+  }, [mode, combo, data, readings, fingerWords]);
+  const name = both ? both.name : lit;
+  // the posts the thing is made of, as places in the field's order
   const theme = useMemo(() => {
+    if (both) return both.posts;
     if (!data || !word || !slug) return null;
     const at = new Map(data.keys.map((k, i) => [k, i]));
     return word.yes.map((k) => at.get(k)).filter((i): i is number => i !== undefined);
-  }, [data, word, slug]);
+  }, [both, data, word, slug]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -167,9 +224,14 @@ function CloudPage() {
       {
         count: data.keys.length, aspect: data.aspect, seats: data.layouts.subject,
         image: atlas.image, atlas: atlas.pixels, atlasGrid: [data.cols, data.rows],
+        tile: (i) => `/api/field/tile/${data.keys[i]}.jpg`,
       },
       {
-        onPick: setSelected,
+        onPick: (post) => setSelected(post === null ? null : { post, from: "thing" }),
+        onOpen: (post) => setSelected(post === null ? null : { post, from: "sphere" }),
+        onScoop: (posts) => { setScoop(posts); if (posts) setTossed(null); },
+        onZone: setZone,
+        onToss: (posts, verdict) => tossRef.current(posts, verdict),
         // the mark rides the gather each frame: placed here, never through React state
         onGather: (v) => {
           gathered.current = v;
@@ -180,10 +242,21 @@ function CloudPage() {
       },
     );
     handle.current = h;
+    // the stills script drives scripted hands through this; it is not in a built page
+    if (import.meta.env.DEV) (window as unknown as { cloud?: CloudHandle }).cloud = h;
     setMounted(true);
     const t = window.setInterval(() => setFps(Math.round(h.fps())), 1000);
     return () => { window.clearInterval(t); handle.current = null; setMounted(false); h.dispose(); };
   }, [data, atlas]);
+
+  // the nearest posts speak in their own order; bring them into the field's
+  useEffect(() => {
+    if (!mounted || !data || !kin) return;
+    const at = new Map(data.keys.map((k, i) => [k, i]));
+    const toField = kin.keys.map((k) => at.get(k) ?? -1);
+    const fromField = new Map(toField.map((i, j) => [i, j]));
+    handle.current?.setKin((post) => (kin.near.subject[fromField.get(post) ?? -1] ?? []).map((j) => toField[j]).filter((i) => i >= 0));
+  }, [mounted, data, kin]);
 
   useEffect(() => {
     if (!mounted || !theme) return;
@@ -196,23 +269,53 @@ function CloudPage() {
     if (!mounted || !theme || !points || !data) return;
     let live = true;
     const land = (t: Target) => { if (live) handle.current?.setTarget(t); };
-    if (into === "name") land(nameTarget(name, points));
+    // raised fingers always spell what they stand for
+    if (into === "name" || both || !theme.length) land(nameTarget(name || "nothing", points));
     else {
       const post = theme[coverAt % theme.length];
       // a cover that cannot be read gives way to the name, so there is always something to gather into
       void coverTarget(data.keys[post], data.aspect[post], points).then(land, () => land(nameTarget(name, points)));
     }
     return () => { live = false; };
-  }, [mounted, theme, points, into, coverAt, name, data]);
+  }, [mounted, theme, points, into, coverAt, name, data, both]);
 
+  const posts = themes.data?.posts;
   useEffect(() => {
-    if (mounted) handle.current?.show(selected);
+    const h = handle.current;
+    if (!mounted || !h) return;
+    h.show(selected?.from === "thing" ? selected.post : null);
     // the true picture comes in once its points have stood up as the coarse one
     setSharp(false);
-    if (selected === null) return;
+    if (selected?.from !== "thing") return;
     const t = window.setTimeout(() => setSharp(true), 1000);
     return () => window.clearTimeout(t);
   }, [mounted, selected]);
+  useEffect(() => {
+    const h = handle.current;
+    if (!mounted || !h) return;
+    if (selected?.from === "sphere" && data) {
+      const key = data.keys[selected.post], post = posts?.[key];
+      h.open(selected.post, (post && poster(key, post)) ?? mediaUrl(key, "f-0.jpg"), post?.video ? mediaUrl(key, post.video) : undefined);
+    } else h.open(null);
+  }, [mounted, selected, data, posts]);
+
+  // a tossed handful is said yes or no to, one post after another, for the lit word
+  const toss = useCallback(
+    (tossedPosts: number[], verdict: Verdict) => {
+      if (!slug || !data) return;
+      const keys = tossedPosts.map((i) => data.keys[i]);
+      // what each post was called before, so taking the toss back puts that back
+      const before = (k: string): Said => (word?.yes.includes(k) ? "yes" : word?.no.includes(k) ? "no" : word?.seen.includes(k) ? "seen" : "clear");
+      setTossed({ slug, name: lit, was: keys.map((k) => [k, before(k)]), verdict });
+      sayAll(slug, keys.map((k) => [k, verdict])).catch(() => {
+        setTossed(null);
+        setTrouble(`not every post was marked ${verdict}: the hub did not answer`);
+      });
+    },
+    [slug, data, lit, word],
+  );
+  const tossRef = useRef(toss);
+  tossRef.current = toss;
 
   const sweep = useCallback(() => handle.current?.setGather(gathered.current > 0.5 ? 0 : 1, SWEEP), []);
   const step = useCallback((d: number) => {
@@ -239,11 +342,25 @@ function CloudPage() {
     }
   }, []);
 
+  // which fingers are up, once they have held still: a wave of the hand must not change the word
+  const readFingers = useCallback((f: Frame) => {
+    if (modeRef.current !== "fingers") return;
+    const hand = f.hands[0];
+    if (!hand) return;
+    const up = hand.fingers.flatMap((on, k) => (on ? [k] : []));
+    const shown = up.join("");
+    const r = raised.current;
+    if (shown !== r.shown) { r.shown = shown; r.since = f.t; return; }
+    if (f.t - r.since < STEADY) return;
+    setCombo((now) => (now.join("") === shown ? now : up));
+  }, []);
+
   const stopHands = useCallback(() => {
     asked.current++;
     tracker.current?.stop();
     tracker.current = null;
     handle.current?.setHands(null, null);
+    handle.current?.setCamera(null);
     drawHands(null);
     setHands("off");
   }, [drawHands]);
@@ -264,10 +381,12 @@ function CloudPage() {
         last = f.t;
         handle.current?.setHands(stepGestures(state, f, dt), f);
         drawHands(f);
+        readFingers(f);
       });
       tracker.current = t;
       await t.start();
       if (mine !== asked.current) return t.stop();
+      handle.current?.setCamera(t.video);
       setHands("on");
     } catch (e) {
       if (mine !== asked.current) return;
@@ -275,7 +394,7 @@ function CloudPage() {
       setHands("off");
       setTrouble(e instanceof Error ? e.message : "the camera could not be opened");
     }
-  }, [drawHands]);
+  }, [drawHands, readFingers]);
 
   const toggleHands = useCallback(() => {
     if (hands === "off") void startHands();
@@ -284,40 +403,77 @@ function CloudPage() {
   useEffect(() => () => { asked.current++; tracker.current?.stop(); tracker.current = null; }, []);
   useEffect(() => {
     handle.current?.setMirror(mirror && hands === "on");
-    tracker.current?.setFace(mirror);
-  }, [mirror, hands, mounted]);
+    tracker.current?.setFace(mirror && mode === "gather");
+  }, [mirror, hands, mounted, mode]);
+
+  const choose = useCallback((m: Mode) => {
+    modeRef.current = m;
+    setMode(m);
+    setCombo([]);
+    raised.current.shown = "";
+    // these two are nothing without the camera
+    if ((m === "fingers" || m === "mirror") && hands === "off") void startHands();
+  }, [hands, startHands]);
+  useEffect(() => {
+    if (!mounted) return;
+    handle.current?.setMode(mode);
+    // in the mirror the points stand as the camera's picture, so the thing is let go
+    if (mode === "mirror" || mode === "reach" || mode === "slice") handle.current?.setGather(0, 1);
+  }, [mounted, mode]);
+  useEffect(() => {
+    if (mounted && mode === "fingers") handle.current?.setGather(combo.length ? 1 : 0, combo.length ? SWEEP : 1.2);
+  }, [mounted, mode, combo]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea")) return;
       const k = e.key.toLowerCase();
+      const m = MODES.find((x) => x.key === k);
       if (e.key === "Escape") setSelected(null);
       else if (e.key === " ") { e.preventDefault(); sweep(); }
       else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) setSlug(list[Number(e.key) - 1].slug);
       else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
+      else if (m) choose(m.id);
       else if (k === "n") setInto((v) => (v === "name" ? "cover" : "name"));
       else if (k === "h") toggleHands();
-      else if (k === "m") setMirror((v) => !v);
-      else if (k === "r") handle.current?.resetHold();
+      else if (k === "b") setMirror((v) => !v);
+      else if (k === "t") handle.current?.resetHold();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [list, sweep, step, toggleHands]);
+  }, [list, sweep, step, toggleHands, choose]);
+
+  const scoopKeys = useMemo(() => (scoop && data ? scoop.map((i) => data.keys[i]) : null), [scoop, data]);
+  const shared = useShared(scoopKeys);
 
   if (field.isError) return <ErrorState error={field.error} onRetry={() => void field.refetch()} />;
 
-  const key = data && selected !== null ? data.keys[selected] : null;
-  const post = key ? themes.data?.posts[key] : undefined;
+  const key = data && selected ? data.keys[selected.post] : null;
+  const post = key ? posts?.[key] : undefined;
   const who = key ? by?.[key] : undefined;
   // the true picture, laid over its points where the scene stands them
-  const ar = selected !== null && data ? Math.min(1.9, Math.max(0.5, data.aspect[selected])) : 1;
+  const ar = selected && data ? Math.min(1.9, Math.max(0.5, data.aspect[selected.post])) : 1;
   const tall = `${(CARD * 100) / Math.max(1, ar)}%`;
   const slide = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     handle.current?.setGather(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
   };
   const fold = key ? "opacity-0 [&_*]:pointer-events-none!" : "";
+  const live = hands === "on";
+  const how: Record<Mode, string> = {
+    gather: live
+      ? "close a hand to gather them, open it to let them go; point to stir; two hands hold it, stretch it and turn it"
+      : "drag to turn, scroll to come closer, hold shift and drag to stir, click a point for its post",
+    reach: live
+      ? "hold a hand over the sphere and the post under it stands out; pinch it and pull it toward you to open it, its nearest follow on a string and a second hand lays them out; close a fist to scoop a handful"
+      : "move over the sphere and the post under the pointer stands out; click it to open it",
+    fingers: `raise a finger for a word: ${fingerWords.map((w, k) => `${FINGERS_NAMED[k]} is ${w.name}`).join(", ")}; raise two for what is both; a fist lets go`,
+    slice: live
+      ? "your flat hand is a pane through the sphere: what it cuts stands large; turn it, and push it nearer or farther"
+      : "move across the sphere to slide a pane through it: what it cuts stands large",
+    mirror: "the points whose color is the color the camera sees stand up as its picture",
+  };
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a0c]" style={{ fontFamily: FACE }}>
@@ -328,33 +484,34 @@ function CloudPage() {
         </div>
       ) : null}
 
-      <div className={`pointer-events-none absolute left-7 top-6 flex max-w-[46ch] flex-col gap-1.5 transition-opacity duration-500 ${fold}`}>
+      <div className={`pointer-events-none absolute left-7 top-6 flex max-w-[52ch] flex-col gap-1.5 transition-opacity duration-500 ${fold}`}>
         {name && theme ? (
           <div className="text-[12px] italic text-ink2/70">
-            {points.toLocaleString()} points from the {theme.length} posts you called {name}
+            {points.toLocaleString()} points from the {theme.length} posts {both ? "the models read as" : "you called"} {name}
           </div>
         ) : null}
-        <div className="text-[12px] italic text-ink2/50">
-          {hands === "on"
-            ? "close a hand to gather them, open it to let them go; point to stir; two hands hold it, stretch it and turn it"
-            : "drag to turn, scroll to come closer, hold shift and drag to stir, click a point for its post"}
-        </div>
+        <div className="text-[12px] italic text-ink2/50">{how[mode]}</div>
       </div>
 
       <div className={`pointer-events-none absolute bottom-7 left-7 flex flex-col gap-1.5 transition-opacity duration-500 ${fold}`}>
         <div className="mb-1 text-[12px] italic text-ink2/70">gather a word</div>
         <div className="pointer-events-auto flex flex-col items-start gap-1.5">
           {list.slice(0, 9).map((w, i) => (
-            <Word key={w.slug} on={slug === w.slug} hint={String(i + 1)} onClick={() => setSlug(w.slug)}>
+            <Word
+              key={w.slug}
+              on={both ? combo.includes(i) : slug === w.slug}
+              hint={mode === "fingers" && FINGERS_NAMED[i] ? FINGERS_NAMED[i] : String(i + 1)}
+              onClick={() => setSlug(w.slug)}
+            >
               {w.name}
             </Word>
           ))}
         </div>
         <div className="mt-4 text-[12px] italic text-ink2/70">into</div>
         <div className="pointer-events-auto flex items-baseline gap-5">
-          <Word on={into === "cover"} size="text-[16px]" onClick={() => setInto("cover")}>one of its covers</Word>
+          <Word on={into === "cover" && !both} size="text-[16px]" onClick={() => setInto("cover")}>one of its covers</Word>
           <Word on={false} hint="→" size="text-[14px]" onClick={() => step(1)}>another</Word>
-          <Word on={into === "name"} hint="N" size="text-[16px]" onClick={() => setInto("name")}>its name</Word>
+          <Word on={into === "name" || !!both} hint="N" size="text-[16px]" onClick={() => setInto("name")}>its name</Word>
         </div>
         <div className="pointer-events-auto mt-3 flex items-center gap-3 text-[12px] italic text-ink2/70">
           <span>let go</span>
@@ -383,31 +540,81 @@ function CloudPage() {
           <span>gathered</span>
           <span className="text-[11px] not-italic opacity-50">space</span>
         </div>
-        <div className="pointer-events-auto mt-3 flex items-baseline gap-5">
+        <div className="mt-4 text-[12px] italic text-ink2/70">a hand or the pointer can</div>
+        <div className="pointer-events-auto flex items-baseline gap-5">
+          {MODES.map((m) => (
+            <Word key={m.id} on={mode === m.id} hint={m.key.toUpperCase()} size="text-[16px]" onClick={() => choose(m.id)}>
+              {m.label}
+            </Word>
+          ))}
+        </div>
+        <div className="pointer-events-auto mt-2 flex items-baseline gap-5">
           <Word on={hands !== "off"} hint="H" size="text-[16px]" onClick={toggleHands}>
             {hands === "starting" ? "opening the camera" : "use your hands"}
           </Word>
-          {hands === "on" ? (
+          {live && mode === "gather" ? (
             <>
-              <Word on={mirror} hint="M" size="text-[16px]" onClick={() => setMirror(!mirror)}>become it</Word>
-              <Word on={false} hint="R" size="text-[14px]" onClick={() => handle.current?.resetHold()}>set it straight</Word>
+              <Word on={mirror} hint="B" size="text-[14px]" onClick={() => setMirror(!mirror)}>become it</Word>
+              <Word on={false} hint="T" size="text-[14px]" onClick={() => handle.current?.resetHold()}>set it straight</Word>
             </>
           ) : null}
         </div>
         {trouble ? <div className="max-w-[40ch] text-[12px] italic text-accent">{trouble}</div> : null}
-        {hands === "on" && mirror ? (
-          <div className="max-w-[40ch] text-[12px] italic text-ink2/50">its points leave for your hands and your face while the camera sees them</div>
-        ) : null}
       </div>
 
       <canvas
         ref={handsRef}
         width={200}
         height={150}
-        className={`pointer-events-none absolute bottom-7 right-7 h-[150px] w-[200px] transition-opacity duration-500 ${hands === "on" && !key ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute bottom-7 right-7 h-[150px] w-[200px] transition-opacity duration-500 ${live && !key && !scoop ? "opacity-100" : "opacity-0"}`}
       />
 
-      {key ? (
+      {scoop ? (
+        <>
+          {(["no", "yes"] as const).map((v) => (
+            <div
+              key={v}
+              className={`pointer-events-none absolute top-[16%] text-[44px] leading-none tracking-[-0.02em] transition-colors duration-200 ${
+                v === "no" ? "left-[24%]" : "right-[24%]"
+              } ${zone === v ? "text-accent" : "text-ink2/40"}`}
+              style={{ fontWeight: 620 }}
+            >
+              {v}
+            </div>
+          ))}
+          <div className="pointer-events-none absolute bottom-7 left-1/2 flex max-w-[58ch] -translate-x-1/2 flex-col items-center gap-1.5 text-center [text-shadow:0_1px_12px_#000,0_0_3px_#000]">
+            <div className="text-[15px] text-ink">
+              {scoop.length} in your hand: open it to the right to say yes to {lit}, to the left to say no, in the middle to let them go
+            </div>
+            <div className="text-[13px] italic text-ink2">
+              {!shared.data
+                ? "reading what they share"
+                : !shared.data.ready
+                  ? "too few for a reading of what they share"
+                  : `they are more like ${shared.data.phrases.slice(0, 3).join(", ") || "nothing that stands clear of chance"}`}
+            </div>
+          </div>
+        </>
+      ) : null}
+      {tossed && !scoop && !key ? (
+        <div className="absolute bottom-7 left-1/2 flex -translate-x-1/2 items-baseline gap-4 text-[13px] italic text-ink2 [text-shadow:0_1px_12px_#000]">
+          <span>
+            you said {tossed.verdict} to {tossed.was.length} for {tossed.name}
+          </span>
+          <Word
+            on={false}
+            size="text-[13px]"
+            onClick={() => {
+              sayAll(tossed.slug, tossed.was).catch(() => setTrouble("the toss could not be taken back: the hub did not answer"));
+              setTossed(null);
+            }}
+          >
+            take it back
+          </Word>
+        </div>
+      ) : null}
+
+      {key && selected?.from === "thing" ? (
         <div className="pointer-events-none absolute bottom-0 left-0 top-0 flex items-center justify-center" style={{ right: ROOM }}>
           <img
             key={key}
@@ -418,7 +625,7 @@ function CloudPage() {
           />
         </div>
       ) : null}
-      {key ? (
+      {key && selected ? (
         <div
           className="absolute bottom-0 right-0 top-0 flex flex-col justify-center gap-5 pl-16 pr-9"
           style={{ width: ROOM, background: "linear-gradient(to right, transparent, #0a0a0cdd 38%)" }}
@@ -431,20 +638,25 @@ function CloudPage() {
                 open the post
               </a>
             ) : null}
-            <Word
-              on={false}
-              size="text-[13px]"
-              onClick={() => {
-                const at = theme?.indexOf(selected!) ?? -1;
-                if (at >= 0) { setInto("cover"); setCoverAt(at); }
-                setSelected(null);
-                handle.current?.setGather(1, SWEEP);
-              }}
-            >
-              gather into this one
-            </Word>
+            {theme?.includes(selected.post) ? (
+              <Word
+                on={false}
+                size="text-[13px]"
+                onClick={() => {
+                  setInto("cover");
+                  setCoverAt(theme.indexOf(selected.post));
+                  setSelected(null);
+                  handle.current?.setGather(1, SWEEP);
+                }}
+              >
+                gather into this one
+              </Word>
+            ) : null}
             <Word on={false} hint="esc" size="text-[13px]" onClick={() => setSelected(null)}>back</Word>
           </div>
+          {live && selected.from === "sphere" ? (
+            <div className="text-[12px] italic text-ink2/50">pinch anywhere to send it back</div>
+          ) : null}
         </div>
       ) : null}
 

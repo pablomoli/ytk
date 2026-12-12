@@ -20,13 +20,17 @@ import {
   Texture,
   Vector3,
   Vector4,
+  VideoTexture,
   WebGLRenderer,
 } from "three";
 import { gsap, reducedMotion } from "../motion";
 import { createControls } from "../orb/controls";
 import type { Atlas, Target } from "./assign";
 import { matchColors, rng, seat, sourcePoints } from "./assign";
-import type { Controls, Frame, HandPose } from "./types";
+import { createCards } from "./cards";
+import type { Verdict, View } from "./reach";
+import { createReach } from "./reach";
+import type { Controls, Frame, HandPose, Mode } from "./types";
 import { FACE_POINTS, HAND_POINTS } from "./types";
 
 const TW = 64; // the seat texture is TW wide, one texel a post
@@ -41,6 +45,10 @@ const MARK_W = 512; // landmark texture: hands on row 0, the face on row 1
 const WIND_REACH = 0.14; // a fingertip's reach across the view, in sphere radii
 const HOLD: [number, number] = [0.4, 2.4]; // how small and how large two hands can make the thing
 const PICK_PX = 12; // how near a tap must land to a point
+const DEPTH = 0.3; // share of a landmark's depth the mirror keeps
+const PANE_FORWARD = 0.55; // how far toward the eye the hand's pane stands from the hand
+const FRONT = 1.1; // how far in front of the sphere's middle the mirrored hands and face stand
+const GAP = 0.3; // seconds a hand may go unread before what it holds is let go
 const TAKE = 0.15; // a hand takes over the gather once its reading is this near where the gather stands
 const STALE = 0.5; // seconds without a camera frame before the hands are taken as gone
 export const ROOM = 400; // px the picked post's words take on the right; its picture centers in the rest
@@ -53,11 +61,12 @@ const PALM = [0, 5, 5, 9, 9, 13, 13, 17, 0, 17, 0, 9, 0, 13, 1, 5, 5, 13, 9, 17,
 const COMMON = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
-uniform sampler2D tSeat, uAtlas;
+uniform sampler2D tSeat, tLift, uAtlas;
 uniform mat4 modelViewMatrix, projectionMatrix;
 uniform vec3 cameraPosition;
 uniform vec2 uAtlasGrid;
-uniform float uPx, uTile;
+uniform float uPx, uTile, uPaneOn;
+uniform vec4 uLens, uPane; // lens: where on the sphere, and how strong; pane: its normal and its distance from the middle
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 ivec2 texel(float post) { return ivec2(int(mod(post, ${TW}.0)), int(floor(post / ${TW}.0))); }
@@ -66,14 +75,20 @@ void basis(vec3 n, out vec3 e1, out vec3 e2) {
   e1 = normalize(cross(ref, n));
   e2 = cross(n, e1);
 }
-// where a post's point sits on the shell, and the color it carries
-vec3 homeOf(float post, vec2 at, out vec3 n, out vec2 size, out vec3 color) {
+// where a post's point sits on the shell, the color it carries, and how lit it is (under 0: its card is out)
+vec3 homeOf(float post, vec2 at, out vec3 n, out vec2 size, out vec3 color, out float lit) {
   vec4 s = texelFetch(tSeat, texel(post), 0);
   n = normalize(s.xyz);
   vec3 e1, e2;
   basis(n, e1, e2);
   float ar = clamp(s.w, 0.5, 1.9);
-  size = vec2(uTile * sqrt(ar), uTile / sqrt(ar));
+  // under the hand covers swell and stand out; what a pane cuts stands large and the rest falls back
+  float lens = uLens.w * exp(-(1.0 - dot(n, uLens.xyz)) / 0.006);
+  float cut = 1.0 - smoothstep(0.05, 0.17, abs(dot(s.xyz, uPane.xyz) - uPane.w));
+  float grow = (1.0 + 1.5 * lens) * mix(1.0, mix(0.4, 2.1, cut), uPaneOn);
+  lit = texelFetch(tLift, texel(post), 0).x < 0.5 ? -1.0 : mix(1.0, mix(0.2, 1.0, cut), uPaneOn);
+  size = vec2(uTile * sqrt(ar), uTile / sqrt(ar)) * grow;
+  s.xyz *= 1.0 + 0.09 * lens + 0.07 * cut * uPaneOn;
   float col = mod(post, uAtlasGrid.x), row = floor(post / uAtlasGrid.x);
   color = textureLod(uAtlas, vec2((col + at.x) / uAtlasGrid.x, 1.0 - (row + 1.0 - at.y) / uAtlasGrid.y), 0.0).rgb;
   return s.xyz + e1 * (at.x - 0.5) * size.x + e2 * (at.y - 0.5) * size.y;
@@ -89,16 +104,16 @@ uniform float uQuiet, uOpen;
 out vec3 vColor;
 out float vRound;
 void main() {
-  vec3 n, color; vec2 size;
-  vec3 p = homeOf(iPost, position.xy, n, size, color);
+  vec3 n, color; vec2 size; float lit;
+  vec3 p = homeOf(iPost, position.xy, n, size, color, lit);
   float facing = dot(n, normalize(cameraPosition - p));
   // the near side of the shell thins out so the thing inside can be seen
-  if (hash(vec2(iPost * 0.731, position.z * 53.9)) < smoothstep(-0.35, 0.3, facing) * uOpen) p = vec3(1e6);
+  if (hash(vec2(iPost * 0.731, position.z * 53.9)) < smoothstep(-0.35, 0.3, facing) * uOpen || lit < 0.0) p = vec3(1e6);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   gl_PointSize = max(1.0, max(size.x / uGrid.x, size.y / uGrid.y) * px * 1.12);
-  vColor = color * uQuiet * mix(0.3, 1.0, smoothstep(-0.25, 0.3, facing));
+  vColor = color * uQuiet * lit * mix(0.3, 1.0, smoothstep(-0.25, 0.3, facing));
   vRound = 0.0;
 }`;
 
@@ -111,15 +126,16 @@ in vec3 aOff; // how far off that bone it sits, as a share of the limb's width
 uniform sampler2D tMark;
 uniform mat3 uHold;
 uniform vec4 uWind[2];
-uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY;
+uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY, uCamRight, uCamUp;
+uniform sampler2D uCam;
 uniform vec2 uGrid;
-uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow;
+uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uMosaic, uCamCell;
 out vec3 vColor;
 out float vRound;
 void main() {
   float post = aHome.x, late = aHome.w;
-  vec3 n, color; vec2 size;
-  vec3 home = homeOf(post, aHome.yz, n, size, color);
+  vec3 n, color; vec2 size; float lit;
+  vec3 home = homeOf(post, aHome.yz, n, size, color, lit);
   vec3 dir = normalize(vec3(hash(vec2(late, 1.3)), hash(vec2(late, 7.1)), hash(vec2(late, 3.9))) - 0.5);
 
   // points leave one after another, and swing out on the way
@@ -129,6 +145,8 @@ void main() {
   vec3 p = mix(home, place, g) + dir * uBow * sin(3.14159 * g);
   float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow, g);
   float loose = sin(3.14159 * g);
+  float shade = mix(max(lit, 0.0), 1.0, g);
+  if (lit < 0.0 && g < 0.5) p = vec3(1e6);
 
   int who = int(aBind.w + 0.5);
   if (who > 0) {
@@ -141,6 +159,27 @@ void main() {
     p = mix(p, mix(a, b, aBind.z) + aOff * wide, m) + dir * uBow * 0.4 * sin(3.14159 * m);
     cell = mix(cell, wide * 0.14, m);
     loose = max(loose, m);
+  }
+
+  if (uMosaic > 0.001) {
+    // each point has a few fixed places in the camera's picture and stands at the one whose color is nearest its own
+    vec2 camAt = vec2(0.5);
+    vec3 seenAt = vec3(0.0);
+    float off = 9.0;
+    for (int k = 0; k < 6; k++) {
+      vec2 c = vec2(hash(vec2(late, 2.2 + float(k))), hash(vec2(late, 8.8 + float(k))));
+      vec3 there = textureLod(uCam, vec2(1.0 - c.x, c.y), 0.0).rgb;
+      float d = distance(there, color);
+      if (d < off) { off = d; camAt = c; seenAt = there; }
+    }
+    float alike = 1.0 - smoothstep(0.1, 0.45, off);
+    float mk = smoothstep(0.0, 1.0, clamp(uMosaic * 1.5 - hash(vec2(late, 4.4)) * 0.5, 0.0, 1.0));
+    float bright = dot(seenAt, vec3(0.3, 0.59, 0.11));
+    p = mix(p, uCamRight * (camAt.x * 2.0 - 1.0) + uCamUp * (camAt.y * 2.0 - 1.0) + uBack * (bright - 0.5) * 0.3 * alike, mk)
+      + dir * uBow * 0.4 * sin(3.14159 * mk);
+    cell = mix(cell, uCamCell * mix(0.3, 1.5, alike), mk);
+    shade = mix(shade, mix(0.05, 1.0, alike), mk);
+    loose = max(loose, sin(3.14159 * mk));
   }
 
   if (abs(post - uPicked) < 0.5) {
@@ -163,7 +202,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   gl_PointSize = max(1.0, cell * px * mix(1.12, 0.7, loose));
-  vColor = color;
+  vColor = color * shade;
   vRound = loose;
 }`;
 
@@ -187,6 +226,8 @@ export type CloudInput = {
   image: HTMLImageElement;
   atlas: Atlas;
   atlasGrid: [number, number];
+  /** Where a post's cover is served, depth beside it. */
+  tile(post: number): string;
 };
 
 export type CloudHandle = {
@@ -205,6 +246,14 @@ export type CloudHandle = {
   show(post: number | null): void;
   /** Undo what two hands did to the thing. */
   resetHold(): void;
+  /** What the hands mean. */
+  setMode(mode: Mode): void;
+  /** Each post's nearest posts, nearest first: the ones that follow it when it is pulled out. */
+  setKin(kin: (post: number) => number[]): void;
+  /** The camera's picture for the mirror, or null when it is off. */
+  setCamera(video: HTMLVideoElement | null): void;
+  /** Stand one post's true picture in front, with a larger still and its video; null sends it home. */
+  open(post: number | null, image?: string, video?: string): void;
   fps(): number;
   dispose(): void;
 };
@@ -231,6 +280,13 @@ export function mountCloud(
     onPick(post: number | null): void;
     /** Each frame: how gathered the points are, 0..1. Written to the page without React. */
     onGather?(v: number): void;
+    /** A post on the sphere was asked to open, by a click or a pull; null asks to send it back. */
+    onOpen(post: number | null): void;
+    /** A fist took these posts, or let them go. */
+    onScoop(posts: number[] | null): void;
+    /** Which side the held handful is over. */
+    onZone(zone: Verdict | null): void;
+    onToss(posts: number[], verdict: Verdict): void;
   },
 ): CloudHandle {
   const n = input.count;
@@ -252,10 +308,28 @@ export function mountCloud(
   atlas.generateMipmaps = false;
   atlas.needsUpdate = true;
 
+  // per post: 1 on the sphere, 0 while its card is out
+  const lift = new Float32Array(TW * th * 4).fill(1);
+  const liftTex = floatTex(lift, TW, th);
   const shared = {
-    tSeat: { value: seatTex }, uAtlas: { value: atlas }, uAtlasGrid: { value: input.atlasGrid },
+    tSeat: { value: seatTex }, tLift: { value: liftTex }, uAtlas: { value: atlas }, uAtlasGrid: { value: input.atlasGrid },
     uPx: { value: 1 }, uTile: { value: TILE },
+    uLens: { value: new Vector4(0, 0, 1, 0) }, uPane: { value: new Vector4(1, 0, 0, 0) }, uPaneOn: { value: 0 },
   };
+  const seatAt = (post: number) => new Vector3(seats[post * 4], seats[post * 4 + 1], seats[post * 4 + 2]);
+  const cards = createCards(scene, seatAt, (post) => input.aspect[post], (post) => input.tile(post), (post, out) => {
+    lift[post * 4] = out ? 0 : 1;
+    liftTex.needsUpdate = true;
+  });
+  const reach = createReach(cards, seats, n, (post) => input.aspect[post], cb);
+  let mode: Mode = "gather";
+  let lastHands: HandPose[] = [];
+  let lastHandsAt = 0;
+  let acting = "";
+  let cam: VideoTexture | null = null;
+  let camAspect = 4 / 3;
+  const blank = new DataTexture(new Uint8Array(4), 1, 1);
+  blank.needsUpdate = true;
 
   const backPosts = new InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1);
   backPosts.setUsage(DynamicDrawUsage);
@@ -284,6 +358,8 @@ export function mountCloud(
       uGrid: { value: [40, 72] },
       uGather: { value: 0 }, uSwap: { value: 0 }, uSpacing: { value: 0.004 }, uGrow: { value: 1 },
       uPicked: { value: -1 }, uPick: { value: 0 }, uReach: { value: WIND_REACH }, uBow: { value: BOW },
+      uCam: { value: blank as Texture }, uCamRight: { value: new Vector3() }, uCamUp: { value: new Vector3() },
+      uMosaic: { value: 0 }, uCamCell: { value: 0.01 },
     },
   });
   let geo: BufferGeometry | null = null;
@@ -299,7 +375,6 @@ export function mountCloud(
   let count = 0; // points in the thing
   let colors: Uint8Array = new Uint8Array(0);
   let places = new Float32Array(0); // the places in use, for taps
-  let themePosts: number[] = [];
   let faceEdges: Uint16Array = new Uint16Array(0);
   let hands: Controls | null = null;
   let frame: Frame | null = null;
@@ -331,14 +406,17 @@ export function mountCloud(
     for (let i = 0; i < count; i++) {
       const r = next();
       const who = r < 0.2 ? 1 : r < 0.4 ? 2 : r < 0.75 && faceEdges.length ? 3 : 0;
+      const palm = next() < 0.3; // the palm's share of a hand's points: more makes it a slab
       let a = 0, c = 0, wide = 1;
       if (who === 3) {
         const e = Math.floor(next() * (faceEdges.length / 2)) * 2;
         a = faceEdges[e]; c = faceEdges[e + 1];
       } else if (who) {
-        const e = Math.floor(next() * (bones.length / 2)) * 2;
+        const e = palm
+          ? FINGERS.length + Math.floor(next() * (PALM.length / 2)) * 2
+          : Math.floor(next() * (FINGERS.length / 2)) * 2;
         a = bones[e]; c = bones[e + 1];
-        wide = e >= FINGERS.length ? 1.9 : 1; // the palm is thicker than a finger
+        wide = e >= FINGERS.length ? 1.15 : 1; // the palm is a little thicker than a finger
       }
       b.set([a, c, next(), who], i * 4);
       // a point somewhere inside a ball around the bone
@@ -361,6 +439,7 @@ export function mountCloud(
 
   const right = new Vector3(), up = new Vector3(), backward = new Vector3(), center = new Vector3();
   let half = 1; // mirror space's half height in sphere radii, at the middle of the scene
+  let near = 1; // how much smaller a thing FRONT nearer the eye must be to look the same size
   const toWorld = (x: number, y: number, z: number, out: Float32Array | number[], at: number) => {
     out[at] = center.x + (right.x * x + up.x * y + backward.x * z) * half;
     out[at + 1] = center.y + (right.y * x + up.y * y + backward.y * z) * half;
@@ -371,7 +450,9 @@ export function mountCloud(
   const world = new Float32Array(3);
   const follow = (src: Float32Array, points: number, row: number, from: number, k: number, fresh: boolean) => {
     for (let j = 0; j < points; j++) {
-      toWorld(src[j * 3], src[j * 3 + 1], src[j * 3 + 2], world, 0);
+      // the mirror stands in front of the sphere, shrunk so it covers the same part of the view;
+      // depth is damped: placed in full, a near hand swells past the size the mirror shows it at
+      toWorld(src[j * 3] * near, src[j * 3 + 1] * near, src[j * 3 + 2] * DEPTH * near + FRONT / half, world, 0);
       const at = (row * MARK_W + from + j) * 4;
       for (let c = 0; c < 3; c++) marks[at + c] = fresh ? world[c] : marks[at + c] + (world[c] - marks[at + c]) * k;
     }
@@ -388,6 +469,10 @@ export function mountCloud(
   };
 
   const mv = new Matrix4();
+  const view: View = {
+    right, up, backward, eye: camera.position, tan: 1, r: 1, aspect: 1, half: 1,
+    card: material.uniforms.uCardAt.value as Vector3, tall: 1,
+  };
   const pickAt = (): number | null => {
     if (!pointer || !count) return null;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -408,15 +493,6 @@ export function mountCloud(
         const [x, y, z] = [places[i * 3], places[i * 3 + 1], places[i * 3 + 2]];
         const s = project(m[0] * x + m[3] * y + m[6] * z, m[1] * x + m[4] * y + m[7] * z, m[2] * x + m[5] * y + m[8] * z);
         if (s && s[2] < depth && near(s[0], s[1], PICK_PX)) { best = home[i * 4]; depth = s[2]; }
-      }
-    } else if (material.uniforms.uGather.value < 0.15) {
-      const cam = camera.position;
-      const pxPerUnit = h / (2 * Math.tan((FOV * Math.PI) / 360));
-      for (const i of themePosts) {
-        const [x, y, z] = [seats[i * 4], seats[i * 4 + 1], seats[i * 4 + 2]];
-        if (x * (cam.x - x) + y * (cam.y - y) + z * (cam.z - z) <= 0) continue; // the far side of the shell
-        const s = project(x, y, z);
-        if (s && s[2] < depth && near(s[0], s[1], (TILE * 0.7 * pxPerUnit) / s[2])) { best = i; depth = s[2]; }
       }
     }
     return best;
@@ -441,7 +517,9 @@ export function mountCloud(
     canvas.releasePointerCapture(e.pointerId);
     if (stirring) { stirring = false; return; }
     // with a post forward, a tap anywhere sends it back: the points behind its picture are not for picking
-    if (controls.up().tap) cb.onPick(picked >= 0 ? null : pickAt());
+    if (!controls.up().tap) return;
+    if (picked >= 0) cb.onPick(null);
+    else if (!reach.tap()) cb.onPick(pickAt());
   };
   const onLeave = () => { pointer = null; stirring = false; };
   const onWheel = (e: WheelEvent) => {
@@ -465,7 +543,7 @@ export function mountCloud(
     rate += (1 / Math.max(dt, 1e-3) - rate) * 0.05;
     idle += dt;
     const u = material.uniforms;
-    const busy = hands?.present || picked >= 0 || u.uGather.value > 0.05;
+    const busy = hands?.present || picked >= 0 || reach.opened >= 0 || pointer !== null || u.uGather.value > 0.05;
     // left alone, the cloud turns slowly; it holds still once something is made of it
     if (!busy && !controls.dragging && idle > 2.5 && !reducedMotion()) spin += dt * 0.035;
     const { yaw, pitch, zoom } = controls.step(dt);
@@ -482,10 +560,13 @@ export function mountCloud(
     const tan = Math.tan((FOV * Math.PI) / 360);
     shared.uPx.value = (h * renderer.getPixelRatio()) / (2 * tan);
     half = tan * r * MIRROR;
+    near = (r - FRONT) / r;
 
     // a hand drives the gather directly; without one it rests where it was last put
     if (hands && now / 1000 - handsAt > STALE) { hands = null; frame = null; }
-    const asked = hands?.present ? hands.gather : null;
+    // the fist, the pointing finger and the two-hand hold mean these things only in the gather mode
+    const ctl = mode === "gather" && hands?.present ? hands : null;
+    const asked = ctl ? ctl.gather : null;
     // an open hand coming into view must not undo a gather: it takes over only from where the gather stands
     if (asked === null) engaged = false;
     else if (engaged || Math.abs(asked - state.want) < TAKE) {
@@ -497,7 +578,7 @@ export function mountCloud(
     u.uGather.value += (state.want * state.ready - u.uGather.value) * chase;
     cb.onGather?.(u.uGather.value);
 
-    let grip = hands?.present ? hands.hold : null;
+    let grip = ctl ? ctl.hold : null;
     if (!grip) letGrip = false;
     else if (letGrip) grip = null;
     // in the cloud the thing keeps facing the eye, so it gathers face on wherever the sphere has turned
@@ -519,10 +600,10 @@ export function mountCloud(
     const marked = slotOf(frame?.hands ?? []);
     const k = 1 - Math.exp(-dt * 28);
     marked.forEach((hand, slot) => {
-      const show = mirrorOn && hand ? 1 : 0;
+      const show = mirrorOn && mode === "gather" && hand ? 1 : 0;
       if (hand) {
         follow(hand.points, HAND_POINTS, 0, slot * HAND_POINTS, k, seen[slot] < 0.02);
-        u.uMarkSize.value.setComponent(slot, hand.size * half * 0.13);
+        u.uMarkSize.value.setComponent(slot, hand.size * half * near * 0.13);
       }
       seen[slot] += (show - seen[slot]) * (1 - Math.exp(-dt * 6));
     });
@@ -530,15 +611,15 @@ export function mountCloud(
     if (face) {
       follow(face, FACE_POINTS, 1, 0, k, seen[2] < 0.02);
       // across the eyes, outer corner to outer corner: the face's own ruler
-      u.uMarkSize.value.z = Math.hypot(face[33 * 3] - face[263 * 3], face[33 * 3 + 1] - face[263 * 3 + 1]) * half * 0.05;
+      u.uMarkSize.value.z = Math.hypot(face[33 * 3] - face[263 * 3], face[33 * 3 + 1] - face[263 * 3 + 1]) * half * near * 0.05;
     }
-    seen[2] += ((mirrorOn && face ? 1 : 0) - seen[2]) * (1 - Math.exp(-dt * 6));
+    seen[2] += ((mirrorOn && mode === "gather" && face ? 1 : 0) - seen[2]) * (1 - Math.exp(-dt * 6));
     if (frame) markTex.needsUpdate = true;
     u.uSeen.value.set(seen[0], seen[1], seen[2]);
 
     // fingertips first, then the pointer while shift is held
     const winds: [number, number, number, number][] = [];
-    for (const wd of hands?.present ? hands.wind : []) {
+    for (const wd of ctl ? ctl.wind : []) {
       const at = [0, 0, 0];
       toWorld(wd.at[0], wd.at[1], 0, at, 0);
       winds.push([at[0], at[1], at[2], wd.strength]);
@@ -562,13 +643,64 @@ export function mountCloud(
     const ar = picked >= 0 ? Math.min(1.9, Math.max(0.5, input.aspect[picked])) : 0.5625;
     const d = r * 0.55, tall = (tan * d * 2 * CARD) / Math.max(1, ar);
     u.uCardAt.value.copy(camera.position).addScaledVector(backward, -d).addScaledVector(right, (-tan * d * ROOM) / h);
+
+    // the hand that acts stays the same one while two are in view, and outlives a dropped frame
+    const seenHands = hands?.present && now / 1000 - lastHandsAt < GAP ? lastHands : [];
+    const first = seenHands.find((hd) => hd.side === acting) ?? seenHands[0] ?? null;
+    if (first) acting = first.side;
+    const second = seenHands.find((hd) => hd !== first) ?? null;
+    view.tan = tan; view.r = r; view.aspect = w / h; view.half = half; view.tall = tan * d * 2 * CARD;
+    const calm = u.uGather.value < 0.15 && picked < 0 && u.uMosaic.value < 0.1 && mode !== "slice";
+    const spot = reach.step(
+      view,
+      mode === "reach" ? first : null,
+      mode === "reach" ? second : null,
+      hands?.present || controls.dragging || stirring ? null : pointer,
+      calm,
+      camAspect,
+    );
+    const lens = shared.uLens.value;
+    if (spot) lens.set(spot.x, spot.y, spot.z, lens.w + (1 - lens.w) * (1 - Math.exp(-dt * 10)));
+    else lens.w *= Math.exp(-dt * 8);
+    cards.step(dt, camera);
+
+    // a flat hand is a pane through the sphere; without a hand the pointer slides one across
+    let pane: [number, number, number, number] | null = null;
+    if (mode === "slice" && first) {
+      const [nx, ny, nz] = first.normal;
+      axis.set(0, 0, 0).addScaledVector(right, nx).addScaledVector(up, ny).addScaledVector(backward, nz).normalize();
+      // a hand at rest sits level with the middle of the sphere, where a pane facing the eye would cut only the rim
+      const at = [0, 0, 0];
+      toWorld(first.palm[0], first.palm[1], first.palm[2], at, 0);
+      const w0 = at[0] * axis.x + at[1] * axis.y + at[2] * axis.z + PANE_FORWARD * backward.dot(axis);
+      pane = [axis.x, axis.y, axis.z, Math.max(-0.95, Math.min(0.95, w0))];
+    } else if (mode === "slice" && pointer && !hands?.present) {
+      pane = [right.x, right.y, right.z, Math.max(-1, Math.min(1, pointer[0] * tan * r * (w / h)))];
+    }
+    const pv = shared.uPane.value, pk = 1 - Math.exp(-dt * 12);
+    if (pane) {
+      // the same pane with its normal turned over: follow it without passing through no pane at all
+      if (pane[0] * pv.x + pane[1] * pv.y + pane[2] * pv.z < 0) pane = [-pane[0], -pane[1], -pane[2], -pane[3]];
+      if (shared.uPaneOn.value < 0.02) pv.set(...pane);
+      else pv.set(pv.x + (pane[0] - pv.x) * pk, pv.y + (pane[1] - pv.y) * pk, pv.z + (pane[2] - pv.z) * pk, pv.w + (pane[3] - pv.w) * pk);
+    }
+    shared.uPaneOn.value += ((pane ? 1 : 0) - shared.uPaneOn.value) * (1 - Math.exp(-dt * 5));
+
+    // the mirror: the camera's picture stands where the thing would, drawn by the points whose color it shows
+    const mosaic = mode === "mirror" && cam && count ? 1 : 0;
+    u.uMosaic.value += (mosaic - u.uMosaic.value) * (1 - Math.exp(-dt * 2.5));
+    u.uCamRight.value.copy(right).multiplyScalar(half * camAspect);
+    u.uCamUp.value.copy(up).multiplyScalar(half);
+    u.uCamCell.value = Math.sqrt((4 * half * half * camAspect) / Math.max(1, count));
     u.uCardX.value.copy(right).multiplyScalar(tall * ar);
     u.uCardY.value.copy(up).multiplyScalar(tall);
 
-    const open = Math.max(u.uGather.value, u.uPick.value, seen[0], seen[1], seen[2]);
+    const open = Math.max(u.uGather.value, u.uPick.value, u.uMosaic.value, seen[0], seen[1], seen[2]);
     state.open += (open - state.open) * (1 - Math.exp(-dt * 6));
     backMat.uniforms.uOpen.value = state.open;
-    backMat.uniforms.uQuiet.value = 0.42 - 0.14 * state.open;
+    backMat.uniforms.uQuiet.value = 0.42 - 0.14 * state.open - 0.2 * u.uMosaic.value;
+    // the shell would cut a dark ring through the camera's picture
+    back.visible = u.uMosaic.value < 0.9;
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
@@ -596,7 +728,6 @@ export function mountCloud(
       gsap.killTweensOf(state, "ready");
       // new points have no place yet: gathered, they would all stand at the middle
       material.uniforms.uGather.value = 0;
-      themePosts = posts;
       const src = sourcePoints(posts, g, input.atlas);
       count = posts.length * g[0] * g[1];
       colors = src.color;
@@ -669,6 +800,7 @@ export function mountCloud(
       hands = c;
       frame = f;
       handsAt = performance.now() / 1000;
+      if (f?.hands.length) { lastHands = f.hands; lastHandsAt = handsAt; }
       if (c?.present) idle = 0;
     },
     setMirror(on) { mirrorOn = on; },
@@ -688,6 +820,26 @@ export function mountCloud(
       u.uPick.value = 0;
       tween(u.uPick, { value: 1, duration: 1.1, ease: "power2.out" });
     },
+    setMode(next) {
+      if (next === mode) return;
+      mode = next;
+      reach.reset();
+    },
+    setKin(kin) { reach.setKin(kin); },
+    setCamera(video) {
+      cam?.dispose();
+      cam = null;
+      material.uniforms.uCam.value = blank;
+      if (!video) return;
+      cam = new VideoTexture(video);
+      cam.colorSpace = NoColorSpace; // compared against the atlas byte for byte
+      camAspect = video.videoWidth / Math.max(1, video.videoHeight) || 4 / 3;
+      material.uniforms.uCam.value = cam;
+    },
+    open(post, image, video) {
+      reach.open(post);
+      if (post !== null) cards.sharpen(post, image, video);
+    },
     resetHold() {
       held = null;
       straighten = true;
@@ -704,6 +856,11 @@ export function mountCloud(
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("wheel", onWheel);
       for (const t of [state, material.uniforms.uSwap, material.uniforms.uPick, material.uniforms.uSpacing]) gsap.killTweensOf(t);
+      reach.dispose();
+      cards.dispose();
+      cam?.dispose();
+      blank.dispose();
+      liftTex.dispose();
       drop();
       backGeo.dispose();
       backMat.dispose();
