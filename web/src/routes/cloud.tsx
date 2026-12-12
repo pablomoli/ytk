@@ -433,7 +433,7 @@ function CloudPage() {
   const how: Record<Mode, string[]> = {
     gather: into === "creature"
       ? live
-        ? ["The creature comes to your right hand and sits over an open palm.", "Come at it fast and it backs away."]
+        ? ["The creature comes to your open right hand.", "Close your hand around it to hold it; it goes where your hand goes until you open it.", "Rush at it and it backs away."]
         : ["The creature wanders on its own; turn on hands and it comes to your right hand.", "Space sends it back to the sphere."]
       : live
       ? ["Right hand: close it to gather the word's points into a picture, open it to let go."]

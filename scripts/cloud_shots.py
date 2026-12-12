@@ -161,6 +161,21 @@ with sync_playwright() as p:
         shot("17-left-turns", 1.5)
         page.evaluate("cloudHand({})")
         time.sleep(0.8)
+        # the creature: it comes to an open right hand, and a closing hand holds it and carries it
+        page.keyboard.press("c")
+        page.evaluate("cloudHand({x: 0.4, y: -0.2})")
+        shot("20-creature-comes", 4.0)
+        page.evaluate(
+            "cloudHand({x: 0.4, y: -0.2, open: 0.2, fingers: [false, false, false, false]})"
+        )
+        time.sleep(0.6)
+        page.evaluate(
+            "cloudHand({x: -0.5, y: 0.3, open: 0.2, fingers: [false, false, false, false]})"
+        )
+        shot("21-creature-held", 1.0)
+        page.evaluate("cloudHand(null)")
+        page.keyboard.press("c")
+        time.sleep(2.5)
         # a pane: by a turned hand, then by the pointer
         page.keyboard.press("s")
         page.evaluate("cloudHand({})")

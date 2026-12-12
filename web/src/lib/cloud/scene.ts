@@ -49,7 +49,9 @@ const FRONT = 1.1; // how far in front of the sphere's middle the mirrored hands
 const GRAB: [number, number] = [0.25, 0.55]; // openness under which the left hand takes hold of the sphere, and over which it lets go
 const GRAB_PX = 600; // pointer travel a hand's move across half the camera's height stands for
 const GRAB_ZOOM = 1100; // wheel travel per doubling of the hand's size, by its natural log
-const SHY = 3.2; // hand speed, in sphere radii a second, that sends the creature off
+const SHY = 5; // hand speed toward it, in sphere radii a second, that sends the creature off
+const HELD: [number, number] = [0.45, 0.7]; // openness under which a hand near it holds it, and over which it lets go
+const HOLD_REACH = 0.55; // how near the palm must be to take hold, in sphere radii
 const FLEE_S = 1.4; // seconds it keeps away
 const GAP = 0.3; // seconds a hand may go unread before what it holds is let go
 const TAKE = 0.15; // a hand takes over the gather once its reading is this near where the gather stands
@@ -138,7 +140,7 @@ out vec3 vColor;
 out float vRound;
 // how far out the creature's skin stands in one direction: the direction is folded onto itself
 // four times, so every ridge repeats all around, and the folds drift so the body never holds still
-float body(vec3 d, float t) {
+float body(vec3 d, float t, out float band) {
   vec3 q = d;
   float r = 0.0, amp = 0.34;
   for (int i = 0; i < 4; i++) {
@@ -152,6 +154,8 @@ float body(vec3 d, float t) {
     r += amp * abs(sin(length(q) * 2.6 - t * 0.5));
     amp *= 0.6;
   }
+  // which stripe of the innermost fold this direction falls in: the body's markings
+  band = 0.5 + 0.5 * sin(length(q) * 5.0 + q.x * 3.0);
   // squared, so the hollows sink further than the ridges rise
   return 0.3 + 1.5 * r * r + 0.25 * r;
 }
@@ -165,9 +169,9 @@ void main() {
   float g = smoothstep(0.0, 1.0, clamp(uGather * 1.6 - late * 0.6, 0.0, 1.0));
   float sw = smoothstep(0.0, 1.0, clamp(uSwap * 1.5 - hash(vec2(late, 5.5)) * 0.5, 0.0, 1.0));
   vec3 raw = mix(aPlace, aNext, sw);
-  float skin = 1.0;
+  float skin = 1.0, band = 0.0;
   if (uCreature > 0.001) {
-    skin = body(normalize(raw + 1e-5), uTime);
+    skin = body(normalize(raw + 1e-5), uTime, band);
     raw = mix(raw, uTumble * (raw * skin) * uSize * 0.62, uCreature);
   }
   vec3 place = uHold * raw + uAt * uCreature + dir * uBow * 0.5 * sin(3.14159 * sw);
@@ -175,7 +179,7 @@ void main() {
   float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow * mix(1.0, uSize * 1.25, uCreature), g);
   float loose = sin(3.14159 * g);
   // the creature's hollows are dark and its ridges catch the light
-  float shade = mix(max(lit, 0.0), mix(1.0, mix(0.12, 1.3, smoothstep(0.38, 1.05, skin)), uCreature), g);
+  float shade = mix(max(lit, 0.0), mix(1.0, mix(0.04, 0.95, smoothstep(0.36, 1.1, skin)), uCreature), g);
   if (lit < 0.0 && g < 0.5) p = vec3(1e6);
 
   int who = int(aBind.w + 0.5);
@@ -211,8 +215,11 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   gl_PointSize = max(1.0, cell * px * mix(1.12, 0.7, loose));
-  // the body wears one bone color under its posts' own, so its folds read before its speckle does
-  vColor = mix(color, vec3(0.86, 0.8, 0.68) * (0.35 + 0.65 * dot(color, vec3(0.3, 0.59, 0.11))), 0.6 * uCreature * g) * shade;
+  // the body's markings: moss in the stripes, rust down in the hollows, bone on the ridges, over the posts' own colors
+  float lum = dot(color, vec3(0.3, 0.59, 0.11));
+  vec3 hide = mix(vec3(0.62, 0.56, 0.44), vec3(0.2, 0.42, 0.36), smoothstep(0.72, 0.95, band));
+  hide = mix(vec3(0.6, 0.22, 0.16), hide, smoothstep(0.5, 0.95, skin));
+  vColor = mix(color, mix(color, hide, 0.55) * (0.45 + 0.75 * lum), uCreature * g) * shade;
   vRound = loose;
 }`;
 
@@ -337,7 +344,7 @@ export function mountCloud(
   let lastHandsAt = 0;
   let grab: { size: number } | null = null; // the left hand's hold on the sphere
   let creature = false;
-  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false };
+  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false, held: false, gap: 9 };
   const tumbleAxis = new Vector3(), tumble4 = new Matrix4();
   let camAspect = 4 / 3;
 
@@ -686,18 +693,26 @@ export function mountCloud(
       const speed = being.had ? hit3.distanceTo(being.was) / Math.max(dt, 1e-3) : 0;
       being.was.copy(hit3);
       being.had = true;
-      if (speed > SHY && being.fled <= 0) being.fled = FLEE_S;
+      // a hand closing around it holds it; held, it goes where the hand goes and is not startled
+      const near = hit3.distanceTo(being.at) < HOLD_REACH;
+      if (first.open < HELD[0] && near) being.held = true;
+      else if (first.open > HELD[1]) being.held = false;
+      // only a hand rushing toward it startles it, not one moving away or across
+      const closing = hit3.distanceTo(being.at) < being.gap - speed * dt * 0.5;
+      being.gap = hit3.distanceTo(being.at);
+      if (!being.held && closing && speed > SHY && being.fled <= 0) being.fled = FLEE_S;
       if (being.fled > 0) being.to.copy(hit3).multiplyScalar(-0.7);
       else {
-        // above the palm, where something held would sit
-        size = first.open > 0.6 ? 0.42 : 0.7;
-        being.to.copy(hit3).addScaledVector(up, 0.28 + 0.3 * size);
+        // in the palm: small while held, a little larger resting on an open hand
+        size = being.held ? 0.34 : 0.5;
+        being.to.copy(hit3).addScaledVector(up, being.held ? 0 : 0.12);
       }
     } else {
       being.had = false;
+      being.held = false;
       being.to.set(0, 0, 0).addScaledVector(right, Math.sin(being.t * 0.23) * 0.7).addScaledVector(up, Math.sin(being.t * 0.31) * 0.25);
     }
-    being.at.lerp(being.to, 1 - Math.exp(-dt * (being.fled > 0 ? 5 : 2.2)));
+    being.at.lerp(being.to, 1 - Math.exp(-dt * (being.held ? 22 : being.fled > 0 ? 5 : 4)));
     being.size += (size - being.size) * (1 - Math.exp(-dt * 3));
     being.turn += dt * (being.fled > 0 ? 3.2 : 0.55);
     tumbleAxis.set(Math.sin(being.t * 0.17), 1, Math.cos(being.t * 0.13)).normalize();
