@@ -165,6 +165,7 @@ with sync_playwright() as p:
         page.keyboard.press("c")
         page.evaluate("cloudHand({x: 0.4, y: -0.2})")
         shot("20-creature-comes", 4.0)
+        shot("20-creature-later", 5.0)
         page.evaluate(
             "cloudHand({x: 0.4, y: -0.2, open: 0.2, fingers: [false, false, false, false]})"
         )
@@ -172,7 +173,7 @@ with sync_playwright() as p:
         page.evaluate(
             "cloudHand({x: -0.5, y: 0.3, open: 0.2, fingers: [false, false, false, false]})"
         )
-        shot("21-creature-held", 1.0)
+        shot("21-creature-held", 1.6)
         page.evaluate("cloudHand(null)")
         page.keyboard.press("c")
         time.sleep(2.5)

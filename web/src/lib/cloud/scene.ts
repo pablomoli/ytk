@@ -5,22 +5,28 @@ import {
   DynamicDrawUsage,
   FloatType,
   GLSL3,
+  HalfFloatType,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   LinearFilter,
   Matrix3,
   Matrix4,
+  Mesh,
   NearestFilter,
   NoColorSpace,
+  OrthographicCamera,
   PerspectiveCamera,
+  PlaneGeometry,
   Points,
   RawShaderMaterial,
+  RepeatWrapping,
   RGBAFormat,
   Scene,
   Texture,
   Vector3,
   Vector4,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from "three";
 import { gsap, reducedMotion } from "../motion";
 import { createControls } from "../orb/controls";
@@ -122,6 +128,48 @@ void main() {
   vRound = 0.0;
 }`;
 
+// the creature's skin, drawn once per frame into a picture of every direction: how far out the body
+// stands that way, how deep the fold there is, and how hard it was to find
+const FIELD_VERT = /* glsl */ `
+in vec3 position;
+out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const FIELD_FRAG = /* glsl */ `precision highp float;
+in vec2 vUv;
+uniform float uPower, uPhase;
+out vec4 outColor;
+// distance to a Mandelbulb whose power and twist drift, so the body is never the same twice
+float de(vec3 pos, out float trap) {
+  vec3 z = pos;
+  float dr = 1.0, r = 0.0;
+  trap = 1e9;
+  for (int i = 0; i < ${8}; i++) {
+    r = length(z);
+    if (r > 2.0) break;
+    float th = acos(clamp(z.y / r, -1.0, 1.0)), ph = atan(z.z, z.x);
+    dr = pow(r, uPower - 1.0) * uPower * dr + 1.0;
+    float zr = pow(r, uPower);
+    th = th * uPower + uPhase;
+    ph = ph * uPower + uPhase * 0.6;
+    z = zr * vec3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph)) + pos;
+    trap = min(trap, length(z));
+  }
+  return 0.5 * log(r) * r / dr;
+}
+void main() {
+  float lon = (vUv.x - 0.5) * 6.2831853, lat = vUv.y * 3.14159265;
+  vec3 d = vec3(sin(lat) * cos(lon), cos(lat), sin(lat) * sin(lon));
+  // walk in from outside along this direction until the skin is met
+  float t = 0.0, trap = 1.0, steps = 0.0;
+  for (int i = 0; i < 72; i++) {
+    float gap = de(d * (1.3 - t), trap);
+    if (gap < 0.0012 || t > 1.22) break;
+    t += gap * 0.7;
+    steps += 1.0;
+  }
+  outColor = vec4(1.3 - min(t, 1.22), trap, steps / 72.0, 1.0);
+}`;
+
 // the points the thing is made of: each has a home on the shell and a place in the thing
 const VERT = /* glsl */ `${COMMON}
 in vec4 aHome; // post, across, up, a random number
@@ -133,31 +181,15 @@ uniform mat3 uHold;
 uniform vec4 uWind[2];
 uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY;
 uniform vec2 uGrid;
-uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uCreature, uTime, uSize;
+uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uCreature, uSize;
 uniform mat3 uTumble;
-uniform vec3 uAt;
+uniform vec3 uAt, uLight;
+uniform sampler2D tField;
 out vec3 vColor;
 out float vRound;
-// how far out the creature's skin stands in one direction: the direction is folded onto itself
-// four times, so every ridge repeats all around, and the folds drift so the body never holds still
-float body(vec3 d, float t, out float band) {
-  vec3 q = d;
-  float r = 0.0, amp = 0.34;
-  for (int i = 0; i < 4; i++) {
-    q = abs(q);
-    if (q.x < q.y) q.xy = q.yx;
-    if (q.x < q.z) q.xz = q.zx;
-    if (q.y < q.z) q.yz = q.zy;
-    q = q * 1.75 - vec3(0.95 + 0.12 * sin(t * 0.6 + float(i) * 1.7), 0.42 + 0.1 * sin(t * 0.43 + float(i)), 0.18);
-    float a = 0.5 + 0.25 * sin(t * 0.31);
-    q.xy = mat2(cos(a), -sin(a), sin(a), cos(a)) * q.xy;
-    r += amp * abs(sin(length(q) * 2.6 - t * 0.5));
-    amp *= 0.6;
-  }
-  // which stripe of the innermost fold this direction falls in: the body's markings
-  band = 0.5 + 0.5 * sin(length(q) * 5.0 + q.x * 3.0);
-  // squared, so the hollows sink further than the ridges rise
-  return 0.3 + 1.5 * r * r + 0.25 * r;
+vec3 toward(vec2 uv) {
+  float lon = (uv.x - 0.5) * 6.2831853, lat = uv.y * 3.14159265;
+  return vec3(sin(lat) * cos(lon), cos(lat), sin(lat) * sin(lon));
 }
 void main() {
   float post = aHome.x, late = aHome.w;
@@ -169,17 +201,34 @@ void main() {
   float g = smoothstep(0.0, 1.0, clamp(uGather * 1.6 - late * 0.6, 0.0, 1.0));
   float sw = smoothstep(0.0, 1.0, clamp(uSwap * 1.5 - hash(vec2(late, 5.5)) * 0.5, 0.0, 1.0));
   vec3 raw = mix(aPlace, aNext, sw);
-  float skin = 1.0, band = 0.0;
+  float glow = 1.0; // how lit this part of the creature's skin is
+  vec3 hide = vec3(1.0);
   if (uCreature > 0.001) {
-    skin = body(normalize(raw + 1e-5), uTime, band);
-    raw = mix(raw, uTumble * (raw * skin) * uSize * 0.62, uCreature);
+    vec3 d = normalize(raw + 1e-5);
+    vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265);
+    vec3 f = textureLod(tField, uv, 0.0).xyz;
+    // the skin's slope, from its neighbors a step along and a step down
+    vec2 e = vec2(1.0 / 768.0, 0.0);
+    vec3 here = d * f.x;
+    vec3 along = toward(uv + e.xy) * textureLod(tField, uv + e.xy, 0.0).x - here;
+    vec3 down = toward(uv + e.yx * 2.0) * textureLod(tField, uv + e.yx * 2.0, 0.0).x - here;
+    vec3 nrm = normalize(cross(down, along) + d * 1e-4);
+    if (dot(nrm, d) < 0.0) nrm = -nrm;
+    nrm = normalize(uHold * (uTumble * nrm));
+    // deep folds are shadowed; ridges catch a key light from above and a rim from behind
+    float deep = smoothstep(0.25, 0.85, f.y) * (1.0 - 0.6 * f.z);
+    float key = max(dot(nrm, uLight), 0.0), rim = pow(1.0 - max(dot(nrm, uBack), 0.0), 3.0);
+    glow = (0.14 + 1.35 * key + 0.5 * rim) * mix(0.28, 1.0, deep);
+    // sage in the folds, bone on the swells, and a flush of pink where the skin was hardest to find
+    hide = mix(vec3(0.36, 0.62, 0.5), vec3(0.95, 0.9, 0.74), smoothstep(0.35, 0.85, f.y));
+    hide = mix(hide, vec3(1.0, 0.42, 0.45), smoothstep(0.3, 0.7, f.z) * 0.8);
+    raw = mix(raw, uTumble * (d * f.x * 0.5) * uSize * 0.8, uCreature);
   }
   vec3 place = uHold * raw + uAt * uCreature + dir * uBow * 0.5 * sin(3.14159 * sw);
   vec3 p = mix(home, place, g) + dir * uBow * sin(3.14159 * g);
   float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow * mix(1.0, uSize * 1.25, uCreature), g);
   float loose = sin(3.14159 * g);
-  // the creature's hollows are dark and its ridges catch the light
-  float shade = mix(max(lit, 0.0), mix(1.0, mix(0.04, 0.95, smoothstep(0.36, 1.1, skin)), uCreature), g);
+  float shade = mix(max(lit, 0.0), mix(1.0, glow, uCreature), g);
   if (lit < 0.0 && g < 0.5) p = vec3(1e6);
 
   int who = int(aBind.w + 0.5);
@@ -215,11 +264,9 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   gl_PointSize = max(1.0, cell * px * mix(1.12, 0.7, loose));
-  // the body's markings: moss in the stripes, rust down in the hollows, bone on the ridges, over the posts' own colors
+  // the creature wears its own hide over the colors of the posts it is made of
   float lum = dot(color, vec3(0.3, 0.59, 0.11));
-  vec3 hide = mix(vec3(0.62, 0.56, 0.44), vec3(0.2, 0.42, 0.36), smoothstep(0.72, 0.95, band));
-  hide = mix(vec3(0.6, 0.22, 0.16), hide, smoothstep(0.5, 0.95, skin));
-  vColor = mix(color, mix(color, hide, 0.55) * (0.45 + 0.75 * lum), uCreature * g) * shade;
+  vColor = mix(color, mix(color, hide, 0.75) * (0.7 + 0.5 * lum), uCreature * g) * shade;
   vRound = loose;
 }`;
 
@@ -344,7 +391,21 @@ export function mountCloud(
   let lastHandsAt = 0;
   let grab: { size: number } | null = null; // the left hand's hold on the sphere
   let creature = false;
-  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false, held: false, gap: 9 };
+  const field = new WebGLRenderTarget(768, 384, { type: HalfFloatType, depthBuffer: false });
+  field.texture.wrapS = RepeatWrapping; // the seam at the back of the body
+  field.texture.minFilter = field.texture.magFilter = LinearFilter;
+  field.texture.generateMipmaps = false;
+  const fieldMat = new RawShaderMaterial({
+    glslVersion: GLSL3, vertexShader: FIELD_VERT, fragmentShader: FIELD_FRAG,
+    uniforms: { uPower: { value: 8 }, uPhase: { value: 0 } },
+  });
+  const fieldScene = new Scene();
+  const fieldQuad = new Mesh(new PlaneGeometry(2, 2), fieldMat);
+  fieldQuad.frustumCulled = false;
+  fieldScene.add(fieldQuad);
+  const fieldCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  let fieldAt = -1; // when the skin was last drawn
+  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false, held: false, gap: 9, press: 0 };
   const tumbleAxis = new Vector3(), tumble4 = new Matrix4();
   let camAspect = 4 / 3;
 
@@ -375,7 +436,8 @@ export function mountCloud(
       uGrid: { value: [40, 72] },
       uGather: { value: 0 }, uSwap: { value: 0 }, uSpacing: { value: 0.004 }, uGrow: { value: 1 },
       uPicked: { value: -1 }, uPick: { value: 0 }, uReach: { value: WIND_REACH }, uBow: { value: BOW },
-      uCreature: { value: 0 }, uTime: { value: 0 }, uSize: { value: 1 }, uTumble: { value: new Matrix3() }, uAt: { value: new Vector3() },
+      uCreature: { value: 0 }, uSize: { value: 1 }, uTumble: { value: new Matrix3() }, uAt: { value: new Vector3() },
+      uLight: { value: new Vector3(0, 1, 0) }, tField: { value: field.texture },
     },
   });
   let geo: BufferGeometry | null = null;
@@ -717,7 +779,18 @@ export function mountCloud(
     being.turn += dt * (being.fled > 0 ? 3.2 : 0.55);
     tumbleAxis.set(Math.sin(being.t * 0.17), 1, Math.cos(being.t * 0.13)).normalize();
     (u.uTumble.value as Matrix3).setFromMatrix4(tumble4.makeRotationAxis(tumbleAxis, being.turn));
-    u.uTime.value = being.t;
+    (u.uLight.value as Vector3).set(0, 0, 0).addScaledVector(right, -0.45).addScaledVector(up, 0.75).addScaledVector(backward, 0.5).normalize();
+    // the skin is redrawn 30 times a second while the creature is out: the body morphs slowly
+    if (u.uCreature.value > 0.01 && being.t - fieldAt > 1 / 30) {
+      fieldAt = being.t;
+      // a closing hand presses it into a tighter, spikier body; startled, it bristles
+      being.press += ((first && mode === "gather" ? 1 - first.open : 0) - being.press) * 0.15;
+      fieldMat.uniforms.uPower.value = 6.5 + 1.5 * Math.sin(being.t * 0.11) + 3 * being.press + (being.fled > 0 ? 1.5 : 0);
+      fieldMat.uniforms.uPhase.value = being.t * 0.35;
+      renderer.setRenderTarget(field);
+      renderer.render(fieldScene, fieldCam);
+      renderer.setRenderTarget(null);
+    }
     u.uSize.value = being.size;
     (u.uAt.value as Vector3).copy(being.at).addScaledVector(up, Math.sin(being.t * 1.7) * 0.03);
     view.tan = tan; view.r = r; view.aspect = w / h; view.half = half; view.tall = tan * d * 2 * CARD;
@@ -914,6 +987,9 @@ export function mountCloud(
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("wheel", onWheel);
       for (const t of [state, material.uniforms.uSwap, material.uniforms.uPick, material.uniforms.uSpacing]) gsap.killTweensOf(t);
+      field.dispose();
+      fieldMat.dispose();
+      fieldQuad.geometry.dispose();
       reach.dispose();
       cards.dispose();
       liftTex.dispose();

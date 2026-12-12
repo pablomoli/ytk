@@ -79,12 +79,10 @@ function creatureTarget(n: number): Target {
   const pos = new Float32Array(n * 3), color = new Uint8Array(n * 3);
   const next = rng(n + 5);
   for (let k = 0; k < n; k++) {
-    // even directions, by the golden angle; most points on the skin, some inside so the hollows have a floor
+    // even directions, by the golden angle: every point is on the skin, which the scene shapes
     const y = 1 - (2 * (k + 0.5)) / n, r = Math.sqrt(1 - y * y), a = k * 2.399963;
-    const layer = next() < 0.8 ? 0.5 : 0.5 * (0.8 + 0.18 * next());
-    pos.set([Math.cos(a) * r * layer, y * layer, Math.sin(a) * r * layer], k * 3);
-    // any brightness anywhere on the skin, the dark ones kept inside
-    color.fill(layer < 0.5 ? next() * 90 : 60 + next() * 195, k * 3, k * 3 + 3);
+    pos.set([Math.cos(a) * r * 0.5, y * 0.5, Math.sin(a) * r * 0.5], k * 3);
+    color.fill(40 + next() * 215, k * 3, k * 3 + 3);
   }
   return { pos, color };
 }
