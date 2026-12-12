@@ -157,6 +157,8 @@ function CloudPage() {
   const atlas = useAtlas(data?.cols, data?.cell);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handsRef = useRef<HTMLCanvasElement>(null);
+  const feedRef = useRef<HTMLVideoElement>(null);
+  const readRef = useRef<HTMLDivElement>(null); // what each hand reads as, written each camera frame without React
   const markRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
@@ -334,23 +336,16 @@ function CloudPage() {
   const drawHands = useCallback((f: Frame | null) => {
     const c = handsRef.current, g = c?.getContext("2d");
     if (!c || !g) return;
+    if (c.width !== c.clientWidth || c.height !== c.clientHeight) { c.width = c.clientWidth; c.height = c.clientHeight; }
     g.clearRect(0, 0, c.width, c.height);
+    if (readRef.current) readRef.current.textContent = f?.hands.length ? "" : "no hand in view";
     if (!f) return;
     reads.current++;
-    // the camera's picture, turned over like a mirror, so the box sits on the hand it was read from
-    const video = tracker.current?.video;
-    if (video) {
-      g.save();
-      g.scale(-1, 1);
-      g.drawImage(video, -c.width, 0, c.width, c.height);
-      g.restore();
-      g.fillStyle = "rgba(10, 10, 12, 0.35)";
-      g.fillRect(0, 0, c.width, c.height);
-    }
+    // the camera's picture covers the page, so a hand's place is scaled the way the picture is
+    const view = c.width / Math.max(1, c.height), cover = Math.max(1, view / f.aspect);
     const px = (p: Float32Array, k: number): [number, number] =>
-      [(p[k * 3] / f.aspect / 2 + 0.5) * c.width, (0.5 - p[k * 3 + 1] / 2) * c.height];
-    g.font = `22px ${FACE}`;
-    g.textBaseline = "top";
+      [((p[k * 3] * cover) / view / 2 + 0.5) * c.width, (0.5 - (p[k * 3 + 1] * cover) / 2) * c.height];
+    const said: string[] = [];
     for (const hand of f.hands) {
       const out = hand.fingers.filter(Boolean).length;
       // the same rules the scene reads a hand by
@@ -359,9 +354,8 @@ function CloudPage() {
         : out === 0 && hand.open < FIST_AT ? "fist"
         : hand.pointing ? "pointing"
         : "open";
-      const hue = reading === "open" ? "#e8e2d6" : "#d9b46a";
-      g.strokeStyle = hue;
-      g.lineWidth = 3;
+      g.strokeStyle = reading === "open" ? "rgba(232, 226, 214, 0.55)" : "#d9b46a";
+      g.lineWidth = 1.5;
       g.beginPath();
       for (let e = 0; e < FINGERS.length; e += 2) {
         g.moveTo(...px(hand.points, FINGERS[e]));
@@ -373,22 +367,12 @@ function CloudPage() {
         const [x, y] = px(hand.points, k);
         x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
       }
-      g.lineWidth = 2;
-      g.strokeRect(x0 - 10, y0 - 10, x1 - x0 + 20, y1 - y0 + 20);
-      const lines = [
-        `${hand.side} hand: ${reading}`,
-        `open ${hand.open.toFixed(2)}  pinch ${hand.pinch.toFixed(2)}`,
-        `fingers up: ${hand.fingers.map((on, k) => (on ? FINGERS_NAMED[k] : "")).filter(Boolean).join(", ") || "none"}`,
-      ];
-      const wide = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
-      // under the box, or above it when there is no room below
-      const top = y1 + 14 + lines.length * 26 < c.height ? y1 + 14 : Math.max(0, y0 - 14 - lines.length * 26);
-      const left = Math.min(Math.max(0, x0 - 10), c.width - wide);
-      g.fillStyle = "rgba(10, 10, 12, 0.7)";
-      g.fillRect(left, top, wide, lines.length * 26 + 6);
-      g.fillStyle = hue;
-      lines.forEach((l, k) => g.fillText(l, left + 8, top + 4 + k * 26));
+      g.lineWidth = 1;
+      g.strokeRect(x0 - 12, y0 - 12, x1 - x0 + 24, y1 - y0 + 24);
+      const up = hand.fingers.map((on, k) => (on ? FINGERS_NAMED[k] : "")).filter(Boolean).join(", ") || "no finger";
+      said.push(`${hand.side} hand: ${reading}\nopen ${hand.open.toFixed(2)}, pinch ${hand.pinch.toFixed(2)}, ${up} up`);
     }
+    if (readRef.current && said.length) readRef.current.textContent = said.join("\n");
   }, []);
 
   // which fingers are up, once they have held still: a wave of the hand must not change the word
@@ -410,6 +394,7 @@ function CloudPage() {
     tracker.current = null;
     handle.current?.setHands(null, null);
     handle.current?.setCamera(null);
+    if (feedRef.current) feedRef.current.srcObject = null;
     drawHands(null);
     setHands("off");
   }, [drawHands]);
@@ -436,6 +421,8 @@ function CloudPage() {
       await t.start();
       if (mine !== asked.current) return t.stop();
       handle.current?.setCamera(t.video);
+      // the same camera, shown behind the sphere
+      if (feedRef.current) feedRef.current.srcObject = t.video?.srcObject ?? null;
       setHands("on");
     } catch (e) {
       if (mine !== asked.current) return;
@@ -510,23 +497,38 @@ function CloudPage() {
   };
   const fold = key ? "opacity-0 [&_*]:pointer-events-none!" : "";
   const live = hands === "on";
-  const how: Record<Mode, string> = {
+  const fingerList = fingerWords.map((w, k) => `${FINGERS_NAMED[k]} for ${w.name}`).join(", ");
+  // what to do, in order, for the choice that is on
+  const how: Record<Mode, string[]> = {
     gather: live
-      ? "close a hand to gather them, open it to let them go; point to stir; two hands hold it, stretch it and turn it"
-      : "drag to turn, scroll to come closer, hold shift and drag to stir, click a point for its post",
+      ? ["Hold one open hand up.", "Close it into a fist: the points gather into the picture.", "Open it: they fly back to the sphere.", "Hold up two hands to stretch and turn the picture."]
+      : ["Press space: the lit word's points gather into one picture.", "Press space again to let them go.", "Drag to turn the sphere, scroll to come closer.", "Click a point of the picture to see the post it came from."],
     reach: live
-      ? "hold a hand over the sphere and the post under it stands out; pinch it and pull it toward you to open it, its nearest follow on a string and a second hand lays them out; close a fist to scoop a handful"
-      : "move over the sphere and the post under the pointer stands out; click it to open it",
-    fingers: `raise a finger for a word: ${fingerWords.map((w, k) => `${FINGERS_NAMED[k]} is ${w.name}`).join(", ")}; raise two for what is both; a fist lets go`,
+      ? ["Move your hand over the sphere: the post under it stands out.", "Touch thumb to index finger to take it; its nearest posts follow.", "Pull your hand toward the camera and let go: the post opens.", "Or close a fist to scoop a handful, then open it on the right for yes, the left for no."]
+      : ["Move the pointer over the sphere: the post under it stands out.", "Click it to open it.", "Click again, or press esc, to send it back."],
+    fingers: [`Raise one finger: ${fingerList}.`, "The sphere gathers into the posts read as that word.", "Raise two fingers for the posts read as both.", "Close a fist to let go."],
     slice: live
-      ? "your flat hand is a pane through the sphere: what it cuts stands large; turn it, and push it nearer or farther"
-      : "move across the sphere to slide a pane through it: what it cuts stands large",
-    mirror: "the points whose color is the color the camera sees stand up as its picture",
+      ? ["Hold a flat hand up: it is a pane of glass through the sphere.", "Only the posts the pane cuts stand large.", "Turn your hand to turn the pane; move it nearer or farther to move the cut."]
+      : ["Move the pointer across the sphere.", "A pane of glass follows it: only the posts it cuts stand large."],
+    mirror: ["The points leave the sphere and redraw what the camera sees.", "Move a hand through the picture: the points scatter around it."],
   };
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a0c]" style={{ fontFamily: FACE }}>
+      <video
+        ref={feedRef}
+        autoPlay
+        muted
+        playsInline
+        className={`pointer-events-none absolute inset-0 h-full w-full -scale-x-100 object-cover transition-opacity duration-700 ${
+          live ? (mode === "mirror" ? "opacity-15" : "opacity-45") : "opacity-0"
+        }`}
+      />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing" />
+      <canvas
+        ref={handsRef}
+        className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-500 ${live && !key ? "opacity-100" : "opacity-0"}`}
+      />
       {!mounted ? (
         <div className="absolute inset-0 grid place-items-center text-[15px] italic text-ink2">
           gathering {data ? data.keys.length.toLocaleString() : ""} covers
@@ -539,7 +541,6 @@ function CloudPage() {
             {points.toLocaleString()} points from the {theme.length} posts {both ? "the models read as" : "you called"} {name}
           </div>
         ) : null}
-        <div className="text-[12px] italic text-ink2/50">{how[mode]}</div>
       </div>
 
       <div className={`pointer-events-none absolute bottom-7 left-7 flex flex-col gap-1.5 transition-opacity duration-500 ${fold}`}>
@@ -612,13 +613,25 @@ function CloudPage() {
       </div>
 
       <div
-        className={`pointer-events-none absolute bottom-7 right-7 flex flex-col items-end gap-1.5 transition-opacity duration-500 ${live && !key ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute bottom-7 right-7 flex w-[300px] flex-col gap-2 transition-opacity duration-500 [text-shadow:0_1px_10px_#000,0_0_3px_#000] ${key ? "opacity-0" : "opacity-100"}`}
       >
-        <div className="text-[12px] italic text-ink2/70">what the camera reads</div>
-        <canvas ref={handsRef} width={640} height={480} className="h-[240px] w-[320px]" />
-        <div className="text-[12px] italic text-ink2/70">
-          {MODES.find((m) => m.id === mode)?.label}: read {readRate} times a second
+        <div className="text-[20px] leading-none tracking-[-0.01em] text-accent" style={{ fontWeight: 620 }}>
+          {MODES.find((m) => m.id === mode)?.label}
         </div>
+        <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-[14px] leading-snug text-ink">
+          {how[mode].map((line, k) => (
+            <li key={line} className="flex gap-2">
+              <span className="text-ink2/70">{k + 1}</span>
+              <span>{line}</span>
+            </li>
+          ))}
+        </ol>
+        {live ? (
+          <div className="mt-2 flex flex-col gap-1 text-[12px] text-ink2">
+            <div className="italic text-ink2/70">what the camera reads, {readRate} times a second</div>
+            <div ref={readRef} className="whitespace-pre-line" />
+          </div>
+        ) : null}
       </div>
 
       {scoop ? (

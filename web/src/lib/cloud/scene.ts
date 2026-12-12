@@ -39,7 +39,7 @@ const BACK: [number, number] = [10, 18]; // points across and down a post that i
 const FOV = 45;
 const REST = 2.9; // camera distance at the middle of the zoom
 const THING = 1.5; // the thing's longer side, in sphere radii: it has to fit inside the shell
-const MIRROR = 0.9; // the camera's picture, as a share of the view's height: a hand shows where a mirror would show it
+const MIRROR_REACH = 0.4; // how wide a hand pushes the camera's picture apart, in sphere radii
 const BOW = 0.34; // how far a point swings out on its way, in sphere radii
 const MARK_W = 512; // landmark texture: hands on row 0, the face on row 1
 const WIND_REACH = 0.14; // a fingertip's reach across the view, in sphere radii
@@ -291,9 +291,10 @@ export function mountCloud(
 ): CloudHandle {
   const n = input.count;
   const th = Math.ceil(n / TW);
-  const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+  // see-through where nothing is drawn: the camera's picture stands behind the canvas
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(0x0a0a0c, 1);
+  renderer.setClearColor(0x0a0a0c, 0);
   const camera = new PerspectiveCamera(FOV, 1, 0.01, 30);
   const scene = new Scene();
 
@@ -559,7 +560,8 @@ export function mountCloud(
     const w = canvas.clientWidth, h = Math.max(1, canvas.clientHeight);
     const tan = Math.tan((FOV * Math.PI) / 360);
     shared.uPx.value = (h * renderer.getPixelRatio()) / (2 * tan);
-    half = tan * r * MIRROR;
+    // the camera's picture covers the view, as the one behind the canvas does, so a hand lands on itself
+    half = tan * r * Math.max(1, w / h / camAspect);
     near = (r - FRONT) / r;
 
     // a hand drives the gather directly; without one it rests where it was last put
@@ -624,6 +626,14 @@ export function mountCloud(
       toWorld(wd.at[0], wd.at[1], 0, at, 0);
       winds.push([at[0], at[1], at[2], wd.strength]);
     }
+    // in the mirror every hand pushes the picture apart where it is
+    const pushing = mode === "mirror" && hands?.present && now / 1000 - lastHandsAt < GAP;
+    for (const hd of pushing ? lastHands.slice(0, 2) : []) {
+      const at = [0, 0, 0];
+      toWorld(hd.palm[0], hd.palm[1], 0, at, 0);
+      winds.push([at[0], at[1], at[2], 1]);
+    }
+    u.uReach.value = mode === "mirror" ? MIRROR_REACH : WIND_REACH;
     if (stirring && pointer && winds.length < 2) {
       const reach = tan * r;
       winds.push([
