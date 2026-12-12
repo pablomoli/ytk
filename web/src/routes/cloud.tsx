@@ -33,7 +33,7 @@ const MODES: { id: Mode; label: string; key: string }[] = [
   { id: "reach", label: "reach in", key: "r" },
   { id: "slice", label: "slice", key: "s" },
 ];
-type Into = "cover" | "name";
+type Into = "cover" | "name" | "creature";
 
 function useFace() {
   useEffect(() => {
@@ -72,6 +72,21 @@ async function coverTarget(key: string, aspect: number, n: number): Promise<Targ
   g.drawImage(bmp, 0, 0, w * 2, h);
   bmp.close();
   return sampleImage(g.getImageData(0, 0, w, h).data, w, h, n, { aspect, depth: g.getImageData(w, 0, w, h).data });
+}
+
+/** A ball of shells for the creature: the scene folds it into a body, so only directions and layers are set here. */
+function creatureTarget(n: number): Target {
+  const pos = new Float32Array(n * 3), color = new Uint8Array(n * 3);
+  const next = rng(n + 5);
+  for (let k = 0; k < n; k++) {
+    // even directions, by the golden angle; most points on the skin, some inside so the hollows have a floor
+    const y = 1 - (2 * (k + 0.5)) / n, r = Math.sqrt(1 - y * y), a = k * 2.399963;
+    const layer = next() < 0.8 ? 0.5 : 0.5 * (0.8 + 0.18 * next());
+    pos.set([Math.cos(a) * r * layer, y * layer, Math.sin(a) * r * layer], k * 3);
+    // any brightness anywhere on the skin, the dark ones kept inside
+    color.fill(layer < 0.5 ? next() * 90 : 60 + next() * 195, k * 3, k * 3 + 3);
+  }
+  return { pos, color };
 }
 
 /** A word set in the page's face, as places for `n` points. */
@@ -230,7 +245,8 @@ function CloudPage() {
     if (!mounted || !theme || !points || !data) return;
     let live = true;
     const land = (t: Target) => { if (live) handle.current?.setTarget(t); };
-    if (into === "name" || !theme.length) land(nameTarget(lit || "nothing", points));
+    if (into === "creature") land(creatureTarget(points));
+    else if (into === "name" || !theme.length) land(nameTarget(lit || "nothing", points));
     else {
       const post = theme[coverAt % theme.length];
       // a cover that cannot be read gives way to the name, so there is always something to gather into
@@ -365,6 +381,12 @@ function CloudPage() {
 
   useEffect(() => {
     if (!mounted) return;
+    handle.current?.setCreature(into === "creature");
+    // the creature is only there gathered
+    if (into === "creature") { setMode("gather"); handle.current?.setGather(1, SWEEP); }
+  }, [mounted, into]);
+  useEffect(() => {
+    if (!mounted) return;
     handle.current?.setMode(mode);
     // these act on the sphere, so the thing is let go
     if (mode !== "gather") handle.current?.setGather(0, 1);
@@ -382,6 +404,7 @@ function CloudPage() {
       else if (e.key === "ArrowLeft") step(-1);
       else if (m) setMode(m.id);
       else if (k === "n") setInto((v) => (v === "name" ? "cover" : "name"));
+      else if (k === "c") setInto((v) => (v === "creature" ? "cover" : "creature"));
       else if (k === "h") toggleHands();
       else if (k === "b") setMirror((v) => !v);
     };
@@ -408,7 +431,11 @@ function CloudPage() {
   const live = hands === "on";
   // what to do, for the choice that is on
   const how: Record<Mode, string[]> = {
-    gather: live
+    gather: into === "creature"
+      ? live
+        ? ["The creature comes to your right hand and sits over an open palm.", "Come at it fast and it backs away."]
+        : ["The creature wanders on its own; turn on hands and it comes to your right hand.", "Space sends it back to the sphere."]
+      : live
       ? ["Right hand: close it to gather the word's points into a picture, open it to let go."]
       : ["Space gathers the lit word's points into a picture and lets them go.", "Click a point of the picture for its post."],
     reach: live
@@ -455,10 +482,11 @@ function CloudPage() {
             {points.toLocaleString()} points from the {theme.length} posts you called {lit}
           </div>
         ) : null}
-        <div className="pointer-events-auto mt-2 flex items-center gap-4">
+        <div className="pointer-events-auto mt-2 flex items-center gap-4 whitespace-nowrap">
           <Word on={into === "cover"} size="text-[14px]" onClick={() => setInto("cover")}>a cover</Word>
           <Word on={false} hint="→" size="text-[14px]" onClick={() => step(1)}>another</Word>
           <Word on={into === "name"} hint="N" size="text-[14px]" onClick={() => setInto("name")}>its name</Word>
+          <Word on={into === "creature"} hint="C" size="text-[14px]" onClick={() => setInto("creature")}>a creature</Word>
           <div
             role="slider"
             aria-label="how gathered"

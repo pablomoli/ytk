@@ -49,6 +49,8 @@ const FRONT = 1.1; // how far in front of the sphere's middle the mirrored hands
 const GRAB: [number, number] = [0.25, 0.55]; // openness under which the left hand takes hold of the sphere, and over which it lets go
 const GRAB_PX = 600; // pointer travel a hand's move across half the camera's height stands for
 const GRAB_ZOOM = 1100; // wheel travel per doubling of the hand's size, by its natural log
+const SHY = 3.2; // hand speed, in sphere radii a second, that sends the creature off
+const FLEE_S = 1.4; // seconds it keeps away
 const GAP = 0.3; // seconds a hand may go unread before what it holds is let go
 const TAKE = 0.15; // a hand takes over the gather once its reading is this near where the gather stands
 const STALE = 0.5; // seconds without a camera frame before the hands are taken as gone
@@ -129,9 +131,30 @@ uniform mat3 uHold;
 uniform vec4 uWind[2];
 uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY;
 uniform vec2 uGrid;
-uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow;
+uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uCreature, uTime, uSize;
+uniform mat3 uTumble;
+uniform vec3 uAt;
 out vec3 vColor;
 out float vRound;
+// how far out the creature's skin stands in one direction: the direction is folded onto itself
+// four times, so every ridge repeats all around, and the folds drift so the body never holds still
+float body(vec3 d, float t) {
+  vec3 q = d;
+  float r = 0.0, amp = 0.34;
+  for (int i = 0; i < 4; i++) {
+    q = abs(q);
+    if (q.x < q.y) q.xy = q.yx;
+    if (q.x < q.z) q.xz = q.zx;
+    if (q.y < q.z) q.yz = q.zy;
+    q = q * 1.75 - vec3(0.95 + 0.12 * sin(t * 0.6 + float(i) * 1.7), 0.42 + 0.1 * sin(t * 0.43 + float(i)), 0.18);
+    float a = 0.5 + 0.25 * sin(t * 0.31);
+    q.xy = mat2(cos(a), -sin(a), sin(a), cos(a)) * q.xy;
+    r += amp * abs(sin(length(q) * 2.6 - t * 0.5));
+    amp *= 0.6;
+  }
+  // squared, so the hollows sink further than the ridges rise
+  return 0.3 + 1.5 * r * r + 0.25 * r;
+}
 void main() {
   float post = aHome.x, late = aHome.w;
   vec3 n, color; vec2 size; float lit;
@@ -141,11 +164,18 @@ void main() {
   // points leave one after another, and swing out on the way
   float g = smoothstep(0.0, 1.0, clamp(uGather * 1.6 - late * 0.6, 0.0, 1.0));
   float sw = smoothstep(0.0, 1.0, clamp(uSwap * 1.5 - hash(vec2(late, 5.5)) * 0.5, 0.0, 1.0));
-  vec3 place = uHold * mix(aPlace, aNext, sw) + dir * uBow * 0.5 * sin(3.14159 * sw);
+  vec3 raw = mix(aPlace, aNext, sw);
+  float skin = 1.0;
+  if (uCreature > 0.001) {
+    skin = body(normalize(raw + 1e-5), uTime);
+    raw = mix(raw, uTumble * (raw * skin) * uSize * 0.62, uCreature);
+  }
+  vec3 place = uHold * raw + uAt * uCreature + dir * uBow * 0.5 * sin(3.14159 * sw);
   vec3 p = mix(home, place, g) + dir * uBow * sin(3.14159 * g);
-  float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow, g);
+  float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow * mix(1.0, uSize * 1.25, uCreature), g);
   float loose = sin(3.14159 * g);
-  float shade = mix(max(lit, 0.0), 1.0, g);
+  // the creature's hollows are dark and its ridges catch the light
+  float shade = mix(max(lit, 0.0), mix(1.0, mix(0.12, 1.3, smoothstep(0.38, 1.05, skin)), uCreature), g);
   if (lit < 0.0 && g < 0.5) p = vec3(1e6);
 
   int who = int(aBind.w + 0.5);
@@ -181,7 +211,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
   float px = uPx / max(0.02, -mv.z);
   gl_PointSize = max(1.0, cell * px * mix(1.12, 0.7, loose));
-  vColor = color * shade;
+  // the body wears one bone color under its posts' own, so its folds read before its speckle does
+  vColor = mix(color, vec3(0.86, 0.8, 0.68) * (0.35 + 0.65 * dot(color, vec3(0.3, 0.59, 0.11))), 0.6 * uCreature * g) * shade;
   vRound = loose;
 }`;
 
@@ -225,6 +256,8 @@ export type CloudHandle = {
   show(post: number | null): void;
   /** Undo what two hands did to the thing. */
   resetHold(): void;
+  /** Whether the gathered thing is the creature: a body that folds, tumbles and comes to the right hand. */
+  setCreature(on: boolean): void;
   /** What the hands mean. */
   setMode(mode: Mode): void;
   /** Each post's nearest posts, nearest first: the ones that follow it when it is pulled out. */
@@ -303,6 +336,9 @@ export function mountCloud(
   let lastHands: HandPose[] = [];
   let lastHandsAt = 0;
   let grab: { size: number } | null = null; // the left hand's hold on the sphere
+  let creature = false;
+  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false };
+  const tumbleAxis = new Vector3(), tumble4 = new Matrix4();
   let camAspect = 4 / 3;
 
   const backPosts = new InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1);
@@ -332,6 +368,7 @@ export function mountCloud(
       uGrid: { value: [40, 72] },
       uGather: { value: 0 }, uSwap: { value: 0 }, uSpacing: { value: 0.004 }, uGrow: { value: 1 },
       uPicked: { value: -1 }, uPick: { value: 0 }, uReach: { value: WIND_REACH }, uBow: { value: BOW },
+      uCreature: { value: 0 }, uTime: { value: 0 }, uSize: { value: 1 }, uTumble: { value: new Matrix3() }, uAt: { value: new Vector3() },
     },
   });
   let geo: BufferGeometry | null = null;
@@ -441,6 +478,7 @@ export function mountCloud(
   };
 
   const mv = new Matrix4();
+  const hit3 = new Vector3();
   const view: View = {
     right, up, backward, eye: camera.position, tan: 1, r: 1, aspect: 1, half: 1,
     card: material.uniforms.uCardAt.value as Vector3, tall: 1,
@@ -553,7 +591,7 @@ export function mountCloud(
 
     // a hand drives the gather directly; without one it rests where it was last put
     // the fist, the pointing finger and the two-hand hold mean these things only in the gather mode
-    const ctl = mode === "gather" && hands?.present ? hands : null;
+    const ctl = mode === "gather" && !creature && hands?.present ? hands : null;
     const asked = ctl ? ctl.gather : null;
     // an open hand coming into view must not undo a gather: it takes over only from where the gather stands
     if (asked === null) engaged = false;
@@ -588,7 +626,7 @@ export function mountCloud(
     const marked = slotOf(frame?.hands ?? []);
     const k = 1 - Math.exp(-dt * 28);
     marked.forEach((hand, slot) => {
-      const show = mirrorOn && mode === "gather" && hand ? 1 : 0;
+      const show = mirrorOn && mode === "gather" && !creature && hand ? 1 : 0;
       if (hand) {
         follow(hand.points, HAND_POINTS, 0, slot * HAND_POINTS, k, seen[slot] < 0.02);
         u.uMarkSize.value.setComponent(slot, hand.size * half * near * 0.13);
@@ -601,7 +639,7 @@ export function mountCloud(
       // across the eyes, outer corner to outer corner: the face's own ruler
       u.uMarkSize.value.z = Math.hypot(face[33 * 3] - face[263 * 3], face[33 * 3 + 1] - face[263 * 3 + 1]) * half * near * 0.05;
     }
-    seen[2] += ((mirrorOn && mode === "gather" && face ? 1 : 0) - seen[2]) * (1 - Math.exp(-dt * 6));
+    seen[2] += ((mirrorOn && mode === "gather" && !creature && face ? 1 : 0) - seen[2]) * (1 - Math.exp(-dt * 6));
     if (frame) markTex.needsUpdate = true;
     u.uSeen.value.set(seen[0], seen[1], seen[2]);
 
@@ -633,6 +671,40 @@ export function mountCloud(
     u.uCardAt.value.copy(camera.position).addScaledVector(backward, -d).addScaledVector(right, (-tan * d * ROOM) / h);
 
     const first = seenHands.find((hd) => hd.side === "right") ?? null;
+
+    // the creature: it wanders and tumbles on its own, comes to the right hand, sits small on an open palm,
+    // and backs off across the room when the hand comes at it fast
+    const alive = creature && mode === "gather" ? u.uGather.value : 0;
+    u.uCreature.value += (alive - u.uCreature.value) * (1 - Math.exp(-dt * 3));
+    being.t += dt;
+    being.fled = Math.max(0, being.fled - dt);
+    let size = 1;
+    if (first && mode === "gather") {
+      const at = [0, 0, 0];
+      toWorld(first.palm[0], first.palm[1], 0, at, 0);
+      hit3.set(at[0], at[1], at[2]);
+      const speed = being.had ? hit3.distanceTo(being.was) / Math.max(dt, 1e-3) : 0;
+      being.was.copy(hit3);
+      being.had = true;
+      if (speed > SHY && being.fled <= 0) being.fled = FLEE_S;
+      if (being.fled > 0) being.to.copy(hit3).multiplyScalar(-0.7);
+      else {
+        // above the palm, where something held would sit
+        size = first.open > 0.6 ? 0.42 : 0.7;
+        being.to.copy(hit3).addScaledVector(up, 0.28 + 0.3 * size);
+      }
+    } else {
+      being.had = false;
+      being.to.set(0, 0, 0).addScaledVector(right, Math.sin(being.t * 0.23) * 0.7).addScaledVector(up, Math.sin(being.t * 0.31) * 0.25);
+    }
+    being.at.lerp(being.to, 1 - Math.exp(-dt * (being.fled > 0 ? 5 : 2.2)));
+    being.size += (size - being.size) * (1 - Math.exp(-dt * 3));
+    being.turn += dt * (being.fled > 0 ? 3.2 : 0.55);
+    tumbleAxis.set(Math.sin(being.t * 0.17), 1, Math.cos(being.t * 0.13)).normalize();
+    (u.uTumble.value as Matrix3).setFromMatrix4(tumble4.makeRotationAxis(tumbleAxis, being.turn));
+    u.uTime.value = being.t;
+    u.uSize.value = being.size;
+    (u.uAt.value as Vector3).copy(being.at).addScaledVector(up, Math.sin(being.t * 1.7) * 0.03);
     view.tan = tan; view.r = r; view.aspect = w / h; view.half = half; view.tall = tan * d * 2 * CARD;
     const calm = u.uGather.value < 0.15 && picked < 0 && mode !== "slice";
     const spot = reach.step(
@@ -675,7 +747,9 @@ export function mountCloud(
     const open = Math.max(u.uGather.value, u.uPick.value, seen[0], seen[1], seen[2]);
     state.open += (open - state.open) * (1 - Math.exp(-dt * 6));
     backMat.uniforms.uOpen.value = state.open;
-    backMat.uniforms.uQuiet.value = 0.42 - 0.14 * state.open;
+    // the creature stands in the room, not in front of the sphere it came from
+    backMat.uniforms.uQuiet.value = (0.42 - 0.14 * state.open) * (1 - u.uCreature.value);
+    back.visible = u.uCreature.value < 0.97;
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
@@ -801,6 +875,7 @@ export function mountCloud(
       reach.reset();
     },
     setKin(kin) { reach.setKin(kin); },
+    setCreature(on) { creature = on; },
     setCamera(video) {
       camAspect = video ? video.videoWidth / Math.max(1, video.videoHeight) || 4 / 3 : 4 / 3;
     },

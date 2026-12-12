@@ -84,6 +84,9 @@ with sync_playwright() as p:
         page.keyboard.press("s")
         for k in range(3):
             shot(f"s{k + 1}-slice", 2.0)
+        page.keyboard.press("c")
+        for k in range(5):
+            shot(f"c{k + 1}-creature", 2.2)
     else:
         page.keyboard.press(" ")
         shot("02-leaving", 1.1)
