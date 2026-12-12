@@ -1,0 +1,136 @@
+{
+ "drawn": "2026-12-11",
+ "posts": 3545,
+ "makers": 2817,
+ "readers": [
+  "siglip2",
+  "dinov3",
+  "csd",
+  "radio",
+  "text"
+ ],
+ "among": 20,
+ "k": 10,
+ "draws": 200,
+ "dims_per_space": 128,
+ "agree": {
+  "siglip2": {
+   "siglip2": 1.0,
+   "dinov3": 0.3164,
+   "csd": 0.3453,
+   "radio": 0.4969,
+   "text": 0.196
+  },
+  "dinov3": {
+   "siglip2": 0.3164,
+   "dinov3": 1.0,
+   "csd": 0.2685,
+   "radio": 0.5129,
+   "text": 0.1388
+  },
+  "csd": {
+   "siglip2": 0.3453,
+   "dinov3": 0.2685,
+   "csd": 1.0,
+   "radio": 0.3602,
+   "text": 0.1316
+  },
+  "radio": {
+   "siglip2": 0.4969,
+   "dinov3": 0.5129,
+   "csd": 0.3602,
+   "radio": 1.0,
+   "text": 0.1798
+  },
+  "text": {
+   "siglip2": 0.196,
+   "dinov3": 0.1388,
+   "csd": 0.1316,
+   "radio": 0.1798,
+   "text": 1.0
+  }
+ },
+ "agree_chance": 0.0056,
+ "maker_chance": 0.0006,
+ "share": {
+  "siglip2": {
+   "maker": 0.0633,
+   "alike": {
+    "brightness": 0.2605,
+    "contrast": 0.1615,
+    "saturation": 0.1616,
+    "dark": 0.2654,
+    "warmth": 0.2143,
+    "detail": 0.1923,
+    "motion": 0.1777
+   }
+  },
+  "dinov3": {
+   "maker": 0.0528,
+   "alike": {
+    "brightness": 0.2481,
+    "contrast": 0.156,
+    "saturation": 0.1436,
+    "dark": 0.2463,
+    "warmth": 0.1867,
+    "detail": 0.1827,
+    "motion": 0.1718
+   }
+  },
+  "csd": {
+   "maker": 0.0597,
+   "alike": {
+    "brightness": 0.3325,
+    "contrast": 0.1956,
+    "saturation": 0.24,
+    "dark": 0.3356,
+    "warmth": 0.2783,
+    "detail": 0.2341,
+    "motion": 0.1894
+   }
+  },
+  "radio": {
+   "maker": 0.0611,
+   "alike": {
+    "brightness": 0.2609,
+    "contrast": 0.159,
+    "saturation": 0.1571,
+    "dark": 0.2661,
+    "warmth": 0.2099,
+    "detail": 0.1952,
+    "motion": 0.1902
+   }
+  },
+  "text": {
+   "maker": 0.0296,
+   "alike": {
+    "brightness": 0.1178,
+    "contrast": 0.0794,
+    "saturation": 0.062,
+    "dark": 0.1253,
+    "warmth": 0.1208,
+    "detail": 0.0883,
+    "motion": 0.1133
+   }
+  }
+ },
+ "traits": {
+  "brightness": "brighter",
+  "contrast": "more contrast",
+  "saturation": "more saturated color",
+  "dark": "more of the frame near black",
+  "warmth": "warmer color (red over blue)",
+  "detail": "more fine detail and edges",
+  "motion": "more change between frames"
+ },
+ "hub_check": {
+  "asked": true,
+  "same_posts": true,
+  "same_lists": {
+   "subject": 0.9997,
+   "structure": 1.0,
+   "style": 0.9997,
+   "words": 0.9997
+  }
+ }
+}
