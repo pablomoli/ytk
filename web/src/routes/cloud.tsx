@@ -27,6 +27,8 @@ const TILE: [number, number] = [204, 362]; // a tile's cover half; its depth is 
 const FIRST = "point clouds"; // the word the page opens on, when it has been taught
 const SWEEP = 2.4; // seconds a key press takes to gather or let go
 const NAME_WIDE = 1.25; // a name is one line: it may run wider than a cover stands tall
+const PINCH_AT = 0.3; // shown in the camera overlay: the gap under which a pinch starts, as in reach.ts
+const FIST_AT = 0.2; // and the openness under which a hand is a fist
 const STEADY = 0.45; // seconds raised fingers must hold still before they change the word
 const MOST = 400; // posts a pair of raised words gathers at most: the surest ones
 const FINGERS_NAMED = ["index", "middle", "ring", "little"];
@@ -163,6 +165,7 @@ function CloudPage() {
   const tracker = useRef<Tracker | null>(null);
   const gathered = useRef(0);
   const modeRef = useRef<Mode>("gather");
+  const reads = useRef(0); // camera frames read since the last count
   const raised = useRef({ shown: "", since: 0 }); // the fingers last seen up, and since when
   const [mounted, setMounted] = useState(false);
   const [slug, setSlug] = useState<string | null>(null);
@@ -180,6 +183,7 @@ function CloudPage() {
   const [tossed, setTossed] = useState<{ slug: string; name: string; was: [string, Said][]; verdict: Verdict } | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
+  const [readRate, setReadRate] = useState(0);
   const [sharp, setSharp] = useState(false);
 
   const list = useMemo(() => words.data?.words ?? [], [words.data]);
@@ -245,7 +249,11 @@ function CloudPage() {
     // the stills script drives scripted hands through this; it is not in a built page
     if (import.meta.env.DEV) (window as unknown as { cloud?: CloudHandle }).cloud = h;
     setMounted(true);
-    const t = window.setInterval(() => setFps(Math.round(h.fps())), 1000);
+    const t = window.setInterval(() => {
+      setFps(Math.round(h.fps()));
+      setReadRate(reads.current);
+      reads.current = 0;
+    }, 1000);
     return () => { window.clearInterval(t); handle.current = null; setMounted(false); h.dispose(); };
   }, [data, atlas]);
 
@@ -328,17 +336,58 @@ function CloudPage() {
     if (!c || !g) return;
     g.clearRect(0, 0, c.width, c.height);
     if (!f) return;
-    const px = (p: Float32Array, j: number): [number, number] =>
-      [(p[j * 3] / f.aspect / 2 + 0.5) * c.width, (0.5 - p[j * 3 + 1] / 2) * c.height];
-    g.lineWidth = 1.5;
+    reads.current++;
+    // the camera's picture, turned over like a mirror, so the box sits on the hand it was read from
+    const video = tracker.current?.video;
+    if (video) {
+      g.save();
+      g.scale(-1, 1);
+      g.drawImage(video, -c.width, 0, c.width, c.height);
+      g.restore();
+      g.fillStyle = "rgba(10, 10, 12, 0.35)";
+      g.fillRect(0, 0, c.width, c.height);
+    }
+    const px = (p: Float32Array, k: number): [number, number] =>
+      [(p[k * 3] / f.aspect / 2 + 0.5) * c.width, (0.5 - p[k * 3 + 1] / 2) * c.height];
+    g.font = `22px ${FACE}`;
+    g.textBaseline = "top";
     for (const hand of f.hands) {
-      g.strokeStyle = hand.pointing ? "#d9b46a" : `rgba(232, 226, 214, ${0.45 + 0.55 * (1 - hand.open)})`;
+      const out = hand.fingers.filter(Boolean).length;
+      // the same rules the scene reads a hand by
+      const reading =
+        hand.pinch < PINCH_AT && hand.fingers.slice(1).filter(Boolean).length >= 2 ? "pinch"
+        : out === 0 && hand.open < FIST_AT ? "fist"
+        : hand.pointing ? "pointing"
+        : "open";
+      const hue = reading === "open" ? "#e8e2d6" : "#d9b46a";
+      g.strokeStyle = hue;
+      g.lineWidth = 3;
       g.beginPath();
       for (let e = 0; e < FINGERS.length; e += 2) {
         g.moveTo(...px(hand.points, FINGERS[e]));
         g.lineTo(...px(hand.points, FINGERS[e + 1]));
       }
       g.stroke();
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let k = 0; k < 21; k++) {
+        const [x, y] = px(hand.points, k);
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+      g.lineWidth = 2;
+      g.strokeRect(x0 - 10, y0 - 10, x1 - x0 + 20, y1 - y0 + 20);
+      const lines = [
+        `${hand.side} hand: ${reading}`,
+        `open ${hand.open.toFixed(2)}  pinch ${hand.pinch.toFixed(2)}`,
+        `fingers up: ${hand.fingers.map((on, k) => (on ? FINGERS_NAMED[k] : "")).filter(Boolean).join(", ") || "none"}`,
+      ];
+      const wide = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
+      // under the box, or above it when there is no room below
+      const top = y1 + 14 + lines.length * 26 < c.height ? y1 + 14 : Math.max(0, y0 - 14 - lines.length * 26);
+      const left = Math.min(Math.max(0, x0 - 10), c.width - wide);
+      g.fillStyle = "rgba(10, 10, 12, 0.7)";
+      g.fillRect(left, top, wide, lines.length * 26 + 6);
+      g.fillStyle = hue;
+      lines.forEach((l, k) => g.fillText(l, left + 8, top + 4 + k * 26));
     }
   }, []);
 
@@ -562,12 +611,15 @@ function CloudPage() {
         {trouble ? <div className="max-w-[40ch] text-[12px] italic text-accent">{trouble}</div> : null}
       </div>
 
-      <canvas
-        ref={handsRef}
-        width={200}
-        height={150}
-        className={`pointer-events-none absolute bottom-7 right-7 h-[150px] w-[200px] transition-opacity duration-500 ${live && !key && !scoop ? "opacity-100" : "opacity-0"}`}
-      />
+      <div
+        className={`pointer-events-none absolute bottom-7 right-7 flex flex-col items-end gap-1.5 transition-opacity duration-500 ${live && !key ? "opacity-100" : "opacity-0"}`}
+      >
+        <div className="text-[12px] italic text-ink2/70">what the camera reads</div>
+        <canvas ref={handsRef} width={640} height={480} className="h-[240px] w-[320px]" />
+        <div className="text-[12px] italic text-ink2/70">
+          {MODES.find((m) => m.id === mode)?.label}: read {readRate} times a second
+        </div>
+      </div>
 
       {scoop ? (
         <>
@@ -660,7 +712,7 @@ function CloudPage() {
         </div>
       ) : null}
 
-      {fps !== null && fps < 40 ? (
+      {fps !== null ? (
         <div className="pointer-events-none absolute right-4 top-3 text-[11px] italic text-ink2/50">{fps} frames a second</div>
       ) : null}
     </div>
