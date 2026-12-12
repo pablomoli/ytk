@@ -20,7 +20,6 @@ import {
   Texture,
   Vector3,
   Vector4,
-  VideoTexture,
   WebGLRenderer,
 } from "three";
 import { gsap, reducedMotion } from "../motion";
@@ -28,7 +27,7 @@ import { createControls } from "../orb/controls";
 import type { Atlas, Target } from "./assign";
 import { matchColors, rng, seat, sourcePoints } from "./assign";
 import { createCards } from "./cards";
-import type { Verdict, View } from "./reach";
+import type { View } from "./reach";
 import { createReach } from "./reach";
 import type { Controls, Frame, HandPose, Mode } from "./types";
 import { FACE_POINTS, HAND_POINTS } from "./types";
@@ -39,7 +38,6 @@ const BACK: [number, number] = [10, 18]; // points across and down a post that i
 const FOV = 45;
 const REST = 2.9; // camera distance at the middle of the zoom
 const THING = 1.5; // the thing's longer side, in sphere radii: it has to fit inside the shell
-const MIRROR_REACH = 0.4; // how wide a hand pushes the camera's picture apart, in sphere radii
 const BOW = 0.34; // how far a point swings out on its way, in sphere radii
 const MARK_W = 512; // landmark texture: hands on row 0, the face on row 1
 const WIND_REACH = 0.14; // a fingertip's reach across the view, in sphere radii
@@ -48,6 +46,9 @@ const PICK_PX = 12; // how near a tap must land to a point
 const DEPTH = 0.3; // share of a landmark's depth the mirror keeps
 const PANE_FORWARD = 0.55; // how far toward the eye the hand's pane stands from the hand
 const FRONT = 1.1; // how far in front of the sphere's middle the mirrored hands and face stand
+const GRAB: [number, number] = [0.25, 0.55]; // openness under which the left hand takes hold of the sphere, and over which it lets go
+const GRAB_PX = 600; // pointer travel a hand's move across half the camera's height stands for
+const GRAB_ZOOM = 1100; // wheel travel per doubling of the hand's size, by its natural log
 const GAP = 0.3; // seconds a hand may go unread before what it holds is let go
 const TAKE = 0.15; // a hand takes over the gather once its reading is this near where the gather stands
 const STALE = 0.5; // seconds without a camera frame before the hands are taken as gone
@@ -126,10 +127,9 @@ in vec3 aOff; // how far off that bone it sits, as a share of the limb's width
 uniform sampler2D tMark;
 uniform mat3 uHold;
 uniform vec4 uWind[2];
-uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY, uCamRight, uCamUp;
-uniform sampler2D uCam;
+uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY;
 uniform vec2 uGrid;
-uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uMosaic, uCamCell;
+uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow;
 out vec3 vColor;
 out float vRound;
 void main() {
@@ -159,27 +159,6 @@ void main() {
     p = mix(p, mix(a, b, aBind.z) + aOff * wide, m) + dir * uBow * 0.4 * sin(3.14159 * m);
     cell = mix(cell, wide * 0.14, m);
     loose = max(loose, m);
-  }
-
-  if (uMosaic > 0.001) {
-    // each point has a few fixed places in the camera's picture and stands at the one whose color is nearest its own
-    vec2 camAt = vec2(0.5);
-    vec3 seenAt = vec3(0.0);
-    float off = 9.0;
-    for (int k = 0; k < 6; k++) {
-      vec2 c = vec2(hash(vec2(late, 2.2 + float(k))), hash(vec2(late, 8.8 + float(k))));
-      vec3 there = textureLod(uCam, vec2(1.0 - c.x, c.y), 0.0).rgb;
-      float d = distance(there, color);
-      if (d < off) { off = d; camAt = c; seenAt = there; }
-    }
-    float alike = 1.0 - smoothstep(0.1, 0.45, off);
-    float mk = smoothstep(0.0, 1.0, clamp(uMosaic * 1.5 - hash(vec2(late, 4.4)) * 0.5, 0.0, 1.0));
-    float bright = dot(seenAt, vec3(0.3, 0.59, 0.11));
-    p = mix(p, uCamRight * (camAt.x * 2.0 - 1.0) + uCamUp * (camAt.y * 2.0 - 1.0) + uBack * (bright - 0.5) * 0.3 * alike, mk)
-      + dir * uBow * 0.4 * sin(3.14159 * mk);
-    cell = mix(cell, uCamCell * mix(0.3, 1.5, alike), mk);
-    shade = mix(shade, mix(0.05, 1.0, alike), mk);
-    loose = max(loose, sin(3.14159 * mk));
   }
 
   if (abs(post - uPicked) < 0.5) {
@@ -250,7 +229,7 @@ export type CloudHandle = {
   setMode(mode: Mode): void;
   /** Each post's nearest posts, nearest first: the ones that follow it when it is pulled out. */
   setKin(kin: (post: number) => number[]): void;
-  /** The camera's picture for the mirror, or null when it is off. */
+  /** The camera whose picture stands behind the canvas: hands are placed to land on it. */
   setCamera(video: HTMLVideoElement | null): void;
   /** Stand one post's true picture in front, with a larger still and its video; null sends it home. */
   open(post: number | null, image?: string, video?: string): void;
@@ -284,9 +263,6 @@ export function mountCloud(
     onOpen(post: number | null): void;
     /** A fist took these posts, or let them go. */
     onScoop(posts: number[] | null): void;
-    /** Which side the held handful is over. */
-    onZone(zone: Verdict | null): void;
-    onToss(posts: number[], verdict: Verdict): void;
   },
 ): CloudHandle {
   const n = input.count;
@@ -326,11 +302,8 @@ export function mountCloud(
   let mode: Mode = "gather";
   let lastHands: HandPose[] = [];
   let lastHandsAt = 0;
-  let acting = "";
-  let cam: VideoTexture | null = null;
+  let grab: { size: number } | null = null; // the left hand's hold on the sphere
   let camAspect = 4 / 3;
-  const blank = new DataTexture(new Uint8Array(4), 1, 1);
-  blank.needsUpdate = true;
 
   const backPosts = new InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1);
   backPosts.setUsage(DynamicDrawUsage);
@@ -359,8 +332,6 @@ export function mountCloud(
       uGrid: { value: [40, 72] },
       uGather: { value: 0 }, uSwap: { value: 0 }, uSpacing: { value: 0.004 }, uGrow: { value: 1 },
       uPicked: { value: -1 }, uPick: { value: 0 }, uReach: { value: WIND_REACH }, uBow: { value: BOW },
-      uCam: { value: blank as Texture }, uCamRight: { value: new Vector3() }, uCamUp: { value: new Vector3() },
-      uMosaic: { value: 0 }, uCamCell: { value: 0.01 },
     },
   });
   let geo: BufferGeometry | null = null;
@@ -547,6 +518,22 @@ export function mountCloud(
     const busy = hands?.present || picked >= 0 || reach.opened >= 0 || pointer !== null || u.uGather.value > 0.05;
     // left alone, the cloud turns slowly; it holds still once something is made of it
     if (!busy && !controls.dragging && idle > 2.5 && !reducedMotion()) spin += dt * 0.035;
+    // the right hand acts on the posts; the left, closed, takes hold of the sphere: moved it turns it, nearer brings it nearer
+    if (hands && now / 1000 - handsAt > STALE) { hands = null; frame = null; }
+    const seenHands = hands?.present && now / 1000 - lastHandsAt < GAP ? lastHands : [];
+    const left = seenHands.find((hd) => hd.side === "left") ?? null;
+    const closed = !!left && left.open < (grab ? GRAB[1] : GRAB[0]) && !left.fingers.some(Boolean);
+    if (left && closed) {
+      const x = left.palm[0] * GRAB_PX, y = -left.palm[1] * GRAB_PX;
+      if (!grab) { grab = { size: left.size }; controls.down(x, y); }
+      controls.move(x, y);
+      controls.wheel(-Math.log(left.size / grab.size) * GRAB_ZOOM);
+      grab.size = left.size;
+      idle = 0;
+    } else if (grab && (!left || left.open > GRAB[1])) {
+      grab = null;
+      controls.up();
+    }
     const { yaw, pitch, zoom } = controls.step(dt);
     const a = yaw + spin, cosP = Math.cos(pitch), r = REST * (0.5 + zoom);
     camera.position.set(Math.sin(a) * cosP * r, Math.sin(pitch) * r, Math.cos(a) * cosP * r);
@@ -565,7 +552,6 @@ export function mountCloud(
     near = (r - FRONT) / r;
 
     // a hand drives the gather directly; without one it rests where it was last put
-    if (hands && now / 1000 - handsAt > STALE) { hands = null; frame = null; }
     // the fist, the pointing finger and the two-hand hold mean these things only in the gather mode
     const ctl = mode === "gather" && hands?.present ? hands : null;
     const asked = ctl ? ctl.gather : null;
@@ -626,14 +612,6 @@ export function mountCloud(
       toWorld(wd.at[0], wd.at[1], 0, at, 0);
       winds.push([at[0], at[1], at[2], wd.strength]);
     }
-    // in the mirror every hand pushes the picture apart where it is
-    const pushing = mode === "mirror" && hands?.present && now / 1000 - lastHandsAt < GAP;
-    for (const hd of pushing ? lastHands.slice(0, 2) : []) {
-      const at = [0, 0, 0];
-      toWorld(hd.palm[0], hd.palm[1], 0, at, 0);
-      winds.push([at[0], at[1], at[2], 1]);
-    }
-    u.uReach.value = mode === "mirror" ? MIRROR_REACH : WIND_REACH;
     if (stirring && pointer && winds.length < 2) {
       const reach = tan * r;
       winds.push([
@@ -654,20 +632,14 @@ export function mountCloud(
     const d = r * 0.55, tall = (tan * d * 2 * CARD) / Math.max(1, ar);
     u.uCardAt.value.copy(camera.position).addScaledVector(backward, -d).addScaledVector(right, (-tan * d * ROOM) / h);
 
-    // the hand that acts stays the same one while two are in view, and outlives a dropped frame
-    const seenHands = hands?.present && now / 1000 - lastHandsAt < GAP ? lastHands : [];
-    const first = seenHands.find((hd) => hd.side === acting) ?? seenHands[0] ?? null;
-    if (first) acting = first.side;
-    const second = seenHands.find((hd) => hd !== first) ?? null;
+    const first = seenHands.find((hd) => hd.side === "right") ?? null;
     view.tan = tan; view.r = r; view.aspect = w / h; view.half = half; view.tall = tan * d * 2 * CARD;
-    const calm = u.uGather.value < 0.15 && picked < 0 && u.uMosaic.value < 0.1 && mode !== "slice";
+    const calm = u.uGather.value < 0.15 && picked < 0 && mode !== "slice";
     const spot = reach.step(
       view,
       mode === "reach" ? first : null,
-      mode === "reach" ? second : null,
       hands?.present || controls.dragging || stirring ? null : pointer,
       calm,
-      camAspect,
     );
     const lens = shared.uLens.value;
     if (spot) lens.set(spot.x, spot.y, spot.z, lens.w + (1 - lens.w) * (1 - Math.exp(-dt * 10)));
@@ -687,30 +659,23 @@ export function mountCloud(
     } else if (mode === "slice" && pointer && !hands?.present) {
       pane = [right.x, right.y, right.z, Math.max(-1, Math.min(1, pointer[0] * tan * r * (w / h)))];
     }
-    const pv = shared.uPane.value, pk = 1 - Math.exp(-dt * 12);
+    // the hand is read some 20 times a second: follow fast, and only smooth across the gap between two reads
+    const pv = shared.uPane.value, pk = 1 - Math.exp(-dt * 40);
     if (pane) {
       // the same pane with its normal turned over: follow it without passing through no pane at all
       if (pane[0] * pv.x + pane[1] * pv.y + pane[2] * pv.z < 0) pane = [-pane[0], -pane[1], -pane[2], -pane[3]];
       if (shared.uPaneOn.value < 0.02) pv.set(...pane);
       else pv.set(pv.x + (pane[0] - pv.x) * pk, pv.y + (pane[1] - pv.y) * pk, pv.z + (pane[2] - pv.z) * pk, pv.w + (pane[3] - pv.w) * pk);
     }
-    shared.uPaneOn.value += ((pane ? 1 : 0) - shared.uPaneOn.value) * (1 - Math.exp(-dt * 5));
+    shared.uPaneOn.value += ((pane ? 1 : 0) - shared.uPaneOn.value) * (1 - Math.exp(-dt * 12));
 
-    // the mirror: the camera's picture stands where the thing would, drawn by the points whose color it shows
-    const mosaic = mode === "mirror" && cam && count ? 1 : 0;
-    u.uMosaic.value += (mosaic - u.uMosaic.value) * (1 - Math.exp(-dt * 2.5));
-    u.uCamRight.value.copy(right).multiplyScalar(half * camAspect);
-    u.uCamUp.value.copy(up).multiplyScalar(half);
-    u.uCamCell.value = Math.sqrt((4 * half * half * camAspect) / Math.max(1, count));
     u.uCardX.value.copy(right).multiplyScalar(tall * ar);
     u.uCardY.value.copy(up).multiplyScalar(tall);
 
-    const open = Math.max(u.uGather.value, u.uPick.value, u.uMosaic.value, seen[0], seen[1], seen[2]);
+    const open = Math.max(u.uGather.value, u.uPick.value, seen[0], seen[1], seen[2]);
     state.open += (open - state.open) * (1 - Math.exp(-dt * 6));
     backMat.uniforms.uOpen.value = state.open;
-    backMat.uniforms.uQuiet.value = 0.42 - 0.14 * state.open - 0.2 * u.uMosaic.value;
-    // the shell would cut a dark ring through the camera's picture
-    back.visible = u.uMosaic.value < 0.9;
+    backMat.uniforms.uQuiet.value = 0.42 - 0.14 * state.open;
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
@@ -837,14 +802,7 @@ export function mountCloud(
     },
     setKin(kin) { reach.setKin(kin); },
     setCamera(video) {
-      cam?.dispose();
-      cam = null;
-      material.uniforms.uCam.value = blank;
-      if (!video) return;
-      cam = new VideoTexture(video);
-      cam.colorSpace = NoColorSpace; // compared against the atlas byte for byte
-      camAspect = video.videoWidth / Math.max(1, video.videoHeight) || 4 / 3;
-      material.uniforms.uCam.value = cam;
+      camAspect = video ? video.videoWidth / Math.max(1, video.videoHeight) || 4 / 3 : 4 / 3;
     },
     open(post, image, video) {
       reach.open(post);
@@ -868,8 +826,6 @@ export function mountCloud(
       for (const t of [state, material.uniforms.uSwap, material.uniforms.uPick, material.uniforms.uSpacing]) gsap.killTweensOf(t);
       reach.dispose();
       cards.dispose();
-      cam?.dispose();
-      blank.dispose();
       liftTex.dispose();
       drop();
       backGeo.dispose();

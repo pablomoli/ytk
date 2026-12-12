@@ -28,7 +28,7 @@ export type HandPose = {
 };
 
 /** What a hand does to the cloud: each mode gives the same few gestures a different meaning. */
-export type Mode = "gather" | "reach" | "fingers" | "slice" | "mirror";
+export type Mode = "gather" | "reach" | "slice";
 
 export type Frame = {
   /** Seconds, from performance.now(). */

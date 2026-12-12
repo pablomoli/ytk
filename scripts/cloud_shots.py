@@ -41,7 +41,7 @@ HANDS = """
     const points = new Float32Array(63);
     for (let j = 0; j < 21; j++) points.set([x, y, 0], j * 3);
     return {
-      points, open: o.open ?? 1, pointing: false, palm: [x, y, 0], size, side: 'right',
+      points, open: o.open ?? 1, pointing: false, palm: [x, y, 0], size, side: o.side ?? 'right',
       pinch: o.pinch ?? 1, fingers: o.fingers ?? [true, true, true, true], normal: o.normal ?? [0, 0, 1],
     };
   };
@@ -81,12 +81,9 @@ with sync_playwright() as p:
         page.keyboard.press("b")
         for k in range(3):
             shot(f"b{k + 1}-become", 2.0)
-        page.keyboard.press("m")
-        for k in range(4):
-            shot(f"m{k + 1}-mirror", 2.0)
-        page.keyboard.press("f")
+        page.keyboard.press("s")
         for k in range(3):
-            shot(f"f{k + 1}-fingers", 2.5)
+            shot(f"s{k + 1}-slice", 2.0)
     else:
         page.keyboard.press(" ")
         shot("02-leaving", 1.1)
@@ -136,10 +133,6 @@ with sync_playwright() as p:
         )
         shot("13-strand", 1.6)
         page.evaluate(
-            "cloudHand({pinch: 0.1, fingers: [false, true, true, true], x: 0.55, y: 0.15}, {x: -0.75, y: -0.1})"
-        )
-        shot("14-laid-out", 1.6)
-        page.evaluate(
             "cloudHand({pinch: 0.1, fingers: [false, true, true, true], x: 0.3, size: 0.5})"
         )
         time.sleep(0.8)
@@ -152,12 +145,17 @@ with sync_playwright() as p:
         time.sleep(0.6)
         page.evaluate("cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2})")
         shot("16-scooped", 1.6)
-        page.evaluate(
-            "cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2, x: 0.8})"
-        )
-        shot("17-over-yes", 1.2)
-        page.evaluate("cloudHand({open: 0.05, fingers: [false, false, false, false], pinch: 0.2})")
+        # the left hand, closed, takes hold of the sphere: moved it turns it, nearer zooms in
+        page.evaluate("cloudHand({})")
         time.sleep(0.5)
+        page.evaluate(
+            "cloudHand({side: 'left', open: 0.05, fingers: [false, false, false, false], x: -0.6})"
+        )
+        time.sleep(0.4)
+        page.evaluate(
+            "cloudHand({side: 'left', open: 0.05, fingers: [false, false, false, false], x: -0.1, size: 0.42})"
+        )
+        shot("17-left-turns", 1.5)
         page.evaluate("cloudHand({})")
         time.sleep(0.8)
         # a pane: by a turned hand, then by the pointer

@@ -12,10 +12,8 @@ const STRAND = 8; // nearest posts that follow a pulled one
 const PINCH: [number, number] = [0.3, 0.5]; // thumb-to-index gap, over hand size, that starts and ends a pinch
 const FIST = 0.2; // openness under which a hand with no finger out is a fist
 const LET = 0.55; // openness over which a fist has let go
-const SIDE = 0.4; // how far to one side, as a share of the camera's half width, a toss counts
 const PULL = 2.2; // how much of a pull a hand's growth in the camera gives: 1.45x its size is a full pull
 const OPEN_AT = 0.5; // a pull past this opens the post when the pinch lets go
-const FLIGHT = 450; // ms a tossed handful flies before it goes home
 
 export type View = {
   right: Vector3;
@@ -33,11 +31,9 @@ export type View = {
   tall: number;
 };
 
-export type Verdict = "yes" | "no";
-
 export type Reach = {
   /** Returns where on the sphere the lens is, or null. */
-  step(view: View, hand: HandPose | null, other: HandPose | null, pointer: [number, number] | null, calm: boolean, camAspect: number): Vector3 | null;
+  step(view: View, hand: HandPose | null, pointer: [number, number] | null, calm: boolean): Vector3 | null;
   /** A click: opens the post under the pointer or sends the opened one back. True when it did either. */
   tap(): boolean;
   open(post: number | null): void;
@@ -56,8 +52,6 @@ export function createReach(
   cb: {
     onOpen(post: number | null): void;
     onScoop(posts: number[] | null): void;
-    onZone(zone: Verdict | null): void;
-    onToss(posts: number[], verdict: Verdict): void;
   },
 ): Reach {
   let kin: (post: number) => number[] = () => [];
@@ -67,11 +61,9 @@ export function createReach(
   let pull = 0;
   let strand: number[] = [];
   let scooped: number[] = [];
-  let zone: Verdict | null = null;
   let opened = -1;
   let pinching = false;
   let armed = true; // the hand has been open since its last fist
-  let disposed = false;
   let hx = 0, hy = 0; // the hand's place in the mirror
   const sphere = new Vector3(), hit = new Vector3(), dir = new Vector3(), to = new Vector3(), step = new Vector3();
 
@@ -119,20 +111,10 @@ export function createReach(
     pull = 0;
   };
 
-  const spill = (verdict: Verdict | null, v: View | null) => {
-    const posts = scooped;
+  const spill = () => {
+    scooped.forEach((p) => cards.drop(p));
     scooped = [];
-    if (zone !== null) { zone = null; cb.onZone(null); }
     cb.onScoop(null);
-    if (!verdict || !v) return posts.forEach((p) => cards.drop(p));
-    cb.onToss(posts, verdict);
-    for (const p of posts) {
-      const c = cards.lift(p);
-      if (c) c.to.addScaledVector(v.right, (verdict === "yes" ? 1 : -1) * 3.2);
-    }
-    // a post taken up again while it flew is no longer this toss's to send home
-    const mine = (p: number) => p !== opened && p !== hover && p !== grabbed && !scooped.includes(p) && !strand.includes(p);
-    window.setTimeout(() => { if (!disposed) posts.filter(mine).forEach((p) => cards.drop(p)); }, FLIGHT);
   };
 
   const place = (c: Card | null, where: Vector3, size: number) => {
@@ -156,17 +138,17 @@ export function createReach(
       cb.onOpen(hover);
       return true;
     },
-    dispose() { disposed = true; },
+    dispose() {},
     reset() {
       letHover();
       release();
-      if (scooped.length) spill(null, null);
+      if (scooped.length) spill();
       if (opened >= 0) cb.onOpen(null);
       close();
       pinching = false;
       armed = true;
     },
-    step(v, hand, other, pointer, calm, camAspect) {
+    step(v, hand, pointer, calm) {
       if (opened >= 0) {
         // height is size over the root of the aspect: solve for the size that stands `tall`
         const ar = Math.min(1.9, Math.max(0.5, aspect(opened)));
@@ -175,7 +157,7 @@ export function createReach(
       if (!hand) {
         // a hand lost mid-hold lets go of what it held
         if (grabbed >= 0) release();
-        if (scooped.length) spill(null, v);
+        if (scooped.length) spill();
         pinching = false;
         armed = true;
       }
@@ -209,26 +191,17 @@ export function createReach(
           world(v, hx, hy, 1.05 + 0.7 * pull, to);
           place(cards.lift(grabbed), to, 0.32 + 0.45 * pull);
           let prev: Card | null = cards.lift(grabbed);
-          if (other) world(v, other.palm[0], other.palm[1], 1.05, step);
           strand.forEach((post, k) => {
             const c = cards.lift(post);
             if (!c || !prev) return;
-            if (other) {
-              // a second hand lays the strand out between the two
-              place(c, hit.copy(to).lerp(step, (k + 1) / strand.length), 0.26);
-            } else {
-              // each bead hangs off the one before it, back toward where the first came from
-              dir.set(seats[grabbed * 4], seats[grabbed * 4 + 1], seats[grabbed * 4 + 2]).sub(to).normalize();
-              place(c, hit.copy(prev.at).addScaledVector(dir, 0.19), 0.19 - k * 0.008);
-            }
+            // each bead hangs off the one before it, back toward where the first came from
+            dir.set(seats[grabbed * 4], seats[grabbed * 4 + 1], seats[grabbed * 4 + 2]).sub(to).normalize();
+            place(c, hit.copy(prev.at).addScaledVector(dir, 0.19), 0.19 - k * 0.008);
             prev = c;
           });
         }
       } else if (scooped.length && hand) {
-        const side = hand.palm[0] / camAspect;
-        const now: Verdict | null = side > SIDE ? "yes" : side < -SIDE ? "no" : null;
-        if (now !== zone) { zone = now; cb.onZone(zone); }
-        if (hand.open > LET) spill(zone, v);
+        if (hand.open > LET) spill();
         else {
           world(v, hx, hy, 1.1, to);
           scooped.forEach((post, k) => {
