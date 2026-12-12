@@ -40,6 +40,8 @@ HANDS = """
     const x = (o.x ?? 0) * 1.33, y = o.y ?? 0, size = o.size ?? 0.33;
     const points = new Float32Array(63);
     for (let j = 0; j < 21; j++) points.set([x, y, 0], j * 3);
+    // thumb tip and index tip, for the line between them
+    if (o.line) { points.set([x, y, 0], 12); points.set([x + o.line[0], y + o.line[1], 0], 24); }
     return {
       points, open: o.open ?? 1, pointing: false, palm: [x, y, 0], size, side: o.side ?? 'right',
       pinch: o.pinch ?? 1, fingers: o.fingers ?? [true, true, true, true], normal: o.normal ?? [0, 0, 1],
@@ -161,19 +163,16 @@ with sync_playwright() as p:
         shot("17-left-turns", 1.5)
         page.evaluate("cloudHand({})")
         time.sleep(0.8)
-        # the creature: it comes to an open right hand, and a closing hand holds it and carries it
+        # the creature: the right hand's finger gap shapes it, the left hand's thumb-index line rolls it
         page.keyboard.press("c")
-        page.evaluate("cloudHand({x: 0.4, y: -0.2})")
-        shot("20-creature-comes", 4.0)
-        shot("20-creature-later", 5.0)
+        page.evaluate("cloudHand({x: 0.7, pinch: 1.2})")
+        shot("20-creature-apart", 5.0)
+        page.evaluate("cloudHand({x: 0.7, pinch: 0.15})")
+        shot("21-creature-together", 2.0)
         page.evaluate(
-            "cloudHand({x: 0.4, y: -0.2, open: 0.2, fingers: [false, false, false, false]})"
+            "cloudHand({x: 0.7, pinch: 0.6}, {side: 'left', x: -0.7, pinch: 1.0, line: [0.2, 0.1]})"
         )
-        time.sleep(0.6)
-        page.evaluate(
-            "cloudHand({x: -0.5, y: 0.3, open: 0.2, fingers: [false, false, false, false]})"
-        )
-        shot("21-creature-held", 1.6)
+        shot("22-creature-rolled", 1.5)
         page.evaluate("cloudHand(null)")
         page.keyboard.press("c")
         time.sleep(2.5)

@@ -431,8 +431,8 @@ function CloudPage() {
   const how: Record<Mode, string[]> = {
     gather: into === "creature"
       ? live
-        ? ["The creature comes to your open right hand.", "Close your hand around it to hold it; it goes where your hand goes until you open it.", "Rush at it and it backs away."]
-        : ["The creature wanders on its own; turn on hands and it comes to your right hand.", "Space sends it back to the sphere."]
+        ? ["Right hand: the gap between thumb and index shapes the creature; together it tightens, apart it opens.", "Left hand: the line from thumb to index says which way it rolls; the wider the gap, the faster."]
+        : ["Turn on hands: the right shapes the creature, the left rolls it.", "Space sends it back to the sphere."]
       : live
       ? ["Right hand: close it to gather the word's points into a picture, open it to let go."]
       : ["Space gathers the lit word's points into a picture and lets them go.", "Click a point of the picture for its post."],
@@ -443,7 +443,7 @@ function CloudPage() {
       ? ["Right hand flat: it is a pane of glass through the sphere. Turn it, push it nearer or farther."]
       : ["Move across the sphere: a pane of glass follows the pointer."],
   };
-  const always = live ? "Left hand: close it to take hold of the sphere; move it to turn, bring it nearer to zoom." : "Drag turns the sphere, scroll zooms.";
+  const always = into === "creature" && mode === "gather" ? "" : live ? "Left hand: close it to take hold of the sphere; move it to turn, bring it nearer to zoom." : "Drag turns the sphere, scroll zooms.";
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a0c]" style={{ fontFamily: FACE }}>
@@ -522,7 +522,7 @@ function CloudPage() {
           ) : null}
         </div>
         <div className="flex flex-col gap-0.5 text-[13px] leading-snug text-ink">
-          {[...how[mode], always].map((line) => <div key={line}>{line}</div>)}
+          {[...how[mode], always].filter(Boolean).map((line) => <div key={line}>{line}</div>)}
         </div>
         {trouble ? <div className="text-[12px] italic text-accent">{trouble}</div> : null}
       </div>

@@ -18,6 +18,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Points,
+  Quaternion,
   RawShaderMaterial,
   RepeatWrapping,
   RGBAFormat,
@@ -55,10 +56,10 @@ const FRONT = 1.1; // how far in front of the sphere's middle the mirrored hands
 const GRAB: [number, number] = [0.25, 0.55]; // openness under which the left hand takes hold of the sphere, and over which it lets go
 const GRAB_PX = 600; // pointer travel a hand's move across half the camera's height stands for
 const GRAB_ZOOM = 1100; // wheel travel per doubling of the hand's size, by its natural log
-const SHY = 5; // hand speed toward it, in sphere radii a second, that sends the creature off
-const HELD: [number, number] = [0.45, 0.7]; // openness under which a hand near it holds it, and over which it lets go
-const HOLD_REACH = 0.55; // how near the palm must be to take hold, in sphere radii
-const FLEE_S = 1.4; // seconds it keeps away
+const GAP_SPAN: [number, number] = [0.15, 1.1]; // thumb-to-index gap, over hand size, read as fingers together and fingers apart
+const POWER: [number, number] = [4.5, 10]; // the Mandelbulb's power with the right hand's fingers apart, and together
+const SPIN_MAX = 4; // radians a second the creature rolls at with the left hand's fingers apart
+const IDLE_SPIN = 0.25; // and with no left hand in view
 const GAP = 0.3; // seconds a hand may go unread before what it holds is let go
 const TAKE = 0.15; // a hand takes over the gather once its reading is this near where the gather stands
 const STALE = 0.5; // seconds without a camera frame before the hands are taken as gone
@@ -183,7 +184,7 @@ uniform vec3 uSeen, uMarkSize, uBack, uCardAt, uCardX, uCardY;
 uniform vec2 uGrid;
 uniform float uGather, uSwap, uSpacing, uGrow, uPicked, uPick, uReach, uBow, uCreature, uSize;
 uniform mat3 uTumble;
-uniform vec3 uAt, uLight;
+uniform vec3 uLight;
 uniform sampler2D tField;
 out vec3 vColor;
 out float vRound;
@@ -224,7 +225,7 @@ void main() {
     hide = mix(hide, vec3(1.0, 0.42, 0.45), smoothstep(0.3, 0.7, f.z) * 0.8);
     raw = mix(raw, uTumble * (d * f.x * 0.5) * uSize * 0.8, uCreature);
   }
-  vec3 place = uHold * raw + uAt * uCreature + dir * uBow * 0.5 * sin(3.14159 * sw);
+  vec3 place = uHold * raw + dir * uBow * 0.5 * sin(3.14159 * sw);
   vec3 p = mix(home, place, g) + dir * uBow * sin(3.14159 * g);
   float cell = mix(max(size.x / uGrid.x, size.y / uGrid.y), uSpacing * uGrow * mix(1.0, uSize * 1.25, uCreature), g);
   float loose = sin(3.14159 * g);
@@ -405,7 +406,8 @@ export function mountCloud(
   fieldScene.add(fieldQuad);
   const fieldCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let fieldAt = -1; // when the skin was last drawn
-  const being = { t: 0, turn: 0, fled: 0, size: 1, at: new Vector3(), to: new Vector3(), was: new Vector3(), had: false, held: false, gap: 9, press: 0 };
+  const being = { t: 0, gap: 0.5, spin: 0, axis: new Vector3(0, 1, 0) };
+  const tumbleQ = new Quaternion(), stepQ = new Quaternion();
   const tumbleAxis = new Vector3(), tumble4 = new Matrix4();
   let camAspect = 4 / 3;
 
@@ -436,7 +438,7 @@ export function mountCloud(
       uGrid: { value: [40, 72] },
       uGather: { value: 0 }, uSwap: { value: 0 }, uSpacing: { value: 0.004 }, uGrow: { value: 1 },
       uPicked: { value: -1 }, uPick: { value: 0 }, uReach: { value: WIND_REACH }, uBow: { value: BOW },
-      uCreature: { value: 0 }, uSize: { value: 1 }, uTumble: { value: new Matrix3() }, uAt: { value: new Vector3() },
+      uCreature: { value: 0 }, uSize: { value: 1 }, uTumble: { value: new Matrix3() },
       uLight: { value: new Vector3(0, 1, 0) }, tField: { value: field.texture },
     },
   });
@@ -547,7 +549,6 @@ export function mountCloud(
   };
 
   const mv = new Matrix4();
-  const hit3 = new Vector3();
   const view: View = {
     right, up, backward, eye: camera.position, tan: 1, r: 1, aspect: 1, half: 1,
     card: material.uniforms.uCardAt.value as Vector3, tall: 1,
@@ -629,7 +630,7 @@ export function mountCloud(
     if (hands && now / 1000 - handsAt > STALE) { hands = null; frame = null; }
     const seenHands = hands?.present && now / 1000 - lastHandsAt < GAP ? lastHands : [];
     const left = seenHands.find((hd) => hd.side === "left") ?? null;
-    const closed = !!left && left.open < (grab ? GRAB[1] : GRAB[0]) && !left.fingers.some(Boolean);
+    const closed = !(creature && mode === "gather") && !!left && left.open < (grab ? GRAB[1] : GRAB[0]) && !left.fingers.some(Boolean);
     if (left && closed) {
       const x = left.palm[0] * GRAB_PX, y = -left.palm[1] * GRAB_PX;
       if (!grab) { grab = { size: left.size }; controls.down(x, y); }
@@ -741,58 +742,39 @@ export function mountCloud(
 
     const first = seenHands.find((hd) => hd.side === "right") ?? null;
 
-    // the creature: it wanders and tumbles on its own, comes to the right hand, sits small on an open palm,
-    // and backs off across the room when the hand comes at it fast
+    // the creature stays in the middle. The gap between the right hand's thumb and index shapes it;
+    // the line from the left hand's thumb to its index says which way it rolls, and its length how fast
     const alive = creature && mode === "gather" ? u.uGather.value : 0;
     u.uCreature.value += (alive - u.uCreature.value) * (1 - Math.exp(-dt * 3));
     being.t += dt;
-    being.fled = Math.max(0, being.fled - dt);
-    let size = 1;
-    if (first && mode === "gather") {
-      const at = [0, 0, 0];
-      toWorld(first.palm[0], first.palm[1], 0, at, 0);
-      hit3.set(at[0], at[1], at[2]);
-      const speed = being.had ? hit3.distanceTo(being.was) / Math.max(dt, 1e-3) : 0;
-      being.was.copy(hit3);
-      being.had = true;
-      // a hand closing around it holds it; held, it goes where the hand goes and is not startled
-      const near = hit3.distanceTo(being.at) < HOLD_REACH;
-      if (first.open < HELD[0] && near) being.held = true;
-      else if (first.open > HELD[1]) being.held = false;
-      // only a hand rushing toward it startles it, not one moving away or across
-      const closing = hit3.distanceTo(being.at) < being.gap - speed * dt * 0.5;
-      being.gap = hit3.distanceTo(being.at);
-      if (!being.held && closing && speed > SHY && being.fled <= 0) being.fled = FLEE_S;
-      if (being.fled > 0) being.to.copy(hit3).multiplyScalar(-0.7);
-      else {
-        // in the palm: small while held, a little larger resting on an open hand
-        size = being.held ? 0.34 : 0.5;
-        being.to.copy(hit3).addScaledVector(up, being.held ? 0 : 0.12);
-      }
-    } else {
-      being.had = false;
-      being.held = false;
-      being.to.set(0, 0, 0).addScaledVector(right, Math.sin(being.t * 0.23) * 0.7).addScaledVector(up, Math.sin(being.t * 0.31) * 0.25);
+    const fast = 1 - Math.exp(-dt * 14);
+    if (first) being.gap += (Math.min(1, Math.max(0, (first.pinch - GAP_SPAN[0]) / (GAP_SPAN[1] - GAP_SPAN[0]))) - being.gap) * fast;
+    let roll = IDLE_SPIN, ax = 0, ay = 1;
+    if (left) {
+      const lp = left.points;
+      const dx = lp[24] - lp[12], dy = lp[25] - lp[13];
+      const len = Math.hypot(dx, dy) || 1;
+      // the front of the body moves along the line: it turns about the line's own crossways, in the view
+      ax = -dy / len;
+      ay = dx / len;
+      roll = Math.min(1, Math.max(0, (left.pinch - GAP_SPAN[0]) / (GAP_SPAN[1] - GAP_SPAN[0]))) * SPIN_MAX;
     }
-    being.at.lerp(being.to, 1 - Math.exp(-dt * (being.held ? 22 : being.fled > 0 ? 5 : 4)));
-    being.size += (size - being.size) * (1 - Math.exp(-dt * 3));
-    being.turn += dt * (being.fled > 0 ? 3.2 : 0.55);
-    tumbleAxis.set(Math.sin(being.t * 0.17), 1, Math.cos(being.t * 0.13)).normalize();
-    (u.uTumble.value as Matrix3).setFromMatrix4(tumble4.makeRotationAxis(tumbleAxis, being.turn));
+    being.spin += (roll - being.spin) * fast;
+    being.axis.lerp(tumbleAxis.set(ax, ay, 0), fast).normalize();
+    tumbleQ.premultiply(stepQ.setFromAxisAngle(being.axis, being.spin * dt)).normalize();
+    (u.uTumble.value as Matrix3).setFromMatrix4(tumble4.makeRotationFromQuaternion(tumbleQ));
+    u.uSize.value = 0.62 + 0.2 * being.gap;
     (u.uLight.value as Vector3).set(0, 0, 0).addScaledVector(right, -0.45).addScaledVector(up, 0.75).addScaledVector(backward, 0.5).normalize();
     // the skin is redrawn 30 times a second while the creature is out: the body morphs slowly
     if (u.uCreature.value > 0.01 && being.t - fieldAt > 1 / 30) {
       fieldAt = being.t;
-      // a closing hand presses it into a tighter, spikier body; startled, it bristles
-      being.press += ((first && mode === "gather" ? 1 - first.open : 0) - being.press) * 0.15;
-      fieldMat.uniforms.uPower.value = 6.5 + 1.5 * Math.sin(being.t * 0.11) + 3 * being.press + (being.fled > 0 ? 1.5 : 0);
+      // fingers together press it into a tight, spiky body; apart, it opens into few broad lobes
+      fieldMat.uniforms.uPower.value = POWER[0] + (POWER[1] - POWER[0]) * (1 - being.gap) + 0.4 * Math.sin(being.t * 0.11);
       fieldMat.uniforms.uPhase.value = being.t * 0.35;
       renderer.setRenderTarget(field);
       renderer.render(fieldScene, fieldCam);
       renderer.setRenderTarget(null);
     }
-    u.uSize.value = being.size;
-    (u.uAt.value as Vector3).copy(being.at).addScaledVector(up, Math.sin(being.t * 1.7) * 0.03);
     view.tan = tan; view.r = r; view.aspect = w / h; view.half = half; view.tall = tan * d * 2 * CARD;
     const calm = u.uGather.value < 0.15 && picked < 0 && mode !== "slice";
     const spot = reach.step(
