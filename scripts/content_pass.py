@@ -6,6 +6,12 @@
     uv run python scripts/content_pass.py push  <ssh-host> <ssh-port> [--all | --new]
     uv run python scripts/content_pass.py pull  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py report
+    uv run python scripts/content_pass.py run   <ssh-host> <ssh-port>
+
+`run` takes new TikTok saves all the way to /words: sync favorites, download,
+prepare, push only what has no vectors or views, run both GPU halves on the box,
+pull, check, restart the hub. The box is a pod with public SSH as root (RunPod
+secure cloud; community pods may have none) and about 100 GB of disk.
 
 Items stage under ~/.ytk/content/<key>/ (key = the fetch layer's cache key):
 video.*, read.json mirror, and after pull the GPU outputs. The download is the
@@ -28,6 +34,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, cast
+
+import frame_views  # the sibling script; run as a script, its folder is on the path
 
 from ytk import reads, reels
 from ytk.fetch import cache_key, zen_profile
@@ -559,6 +567,51 @@ def pull(host: str, port: str) -> int:
     return 0
 
 
+# Both halves skip finished posts, so a rerun after a failure redoes only what is missing.
+# The model cache is cleared between them: Qwen3-VL plus DINOv3 (27 GB) overflowed a 70 GB disk.
+GPU_RUN = (
+    "cd /workspace/content && { [ -f env.sh ] || bash content_gpu_setup.sh; } && . ./env.sh"
+    " && python content_gpu.py && rm -rf ~/.cache/huggingface/hub ~/.cache/huggingface/xet"
+    " && cd /workspace/fv && { [ -f env.sh ] || bash frame_views_setup.sh; } && . ./env.sh"
+    " && python frame_views_gpu.py --root /workspace/content"
+)
+
+
+def _usable() -> tuple[int, list[str]]:
+    """Posts /words can read, and prepared posts still missing vectors or a view."""
+    ok, missing = 0, list[str]()
+    for p in CONTENT.glob("*/prepared.json"):
+        d = p.parent
+        if (d / "vectors.npz").exists() and all(
+            (d / "views" / f"{m}.npz").exists() for m in frame_views.MODELS
+        ):
+            ok += 1
+        elif any((d / "frames").glob("f-*.jpg")) or any(d.glob("slide-*.webp")):
+            missing.append(d.name)
+    return ok, missing
+
+
+def run(host: str, port: str) -> int:
+    before, _ = _usable()
+    subprocess.run(["ytk", "tiktok-sync"], check=True)
+    download("tiktok", everything=True)
+    prepare(workers=2)
+    if not _usable()[1]:
+        print(f"nothing new: /words already reads all {before} posts", flush=True)
+        return 0
+    push(host, port, new=True)
+    frame_views.push(host, port, new=True)
+    subprocess.run(["ssh", "-t", *_ssh(host, port)[1:], GPU_RUN], check=True)
+    pull(host, port)
+    frame_views.pull(host, port)
+    after, missing = _usable()
+    print(f"/words can read {after} posts, {after - before} new", flush=True)
+    if missing:
+        print(f"{len(missing)} posts still lack vectors or a view, rerun to retry: {missing[:10]}")
+    subprocess.run(["ytk", "ui", "restart"], check=True)
+    return 1 if missing else 0
+
+
 def _json(path: Path) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(path.read_text())) if path.exists() else {}
 
@@ -606,6 +659,9 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("prepare")
     p.add_argument("--workers", type=int, default=2)
     sub.add_parser("report")
+    p = sub.add_parser("run")
+    p.add_argument("host")
+    p.add_argument("port")
     a = ap.parse_args(argv)
     if a.cmd == "pick":
         return pick(a.tiktok, a.instagram, a.seed, a.extend)
@@ -617,6 +673,8 @@ def main(argv: list[str]) -> int:
         return prepare(a.workers)
     if a.cmd == "pull":
         return pull(a.host, a.port)
+    if a.cmd == "run":
+        return run(a.host, a.port)
     return report()
 
 

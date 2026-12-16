@@ -3,7 +3,9 @@
     uv run python scripts/frame_views.py push <ssh-host> <ssh-port> [--new]
     uv run python scripts/frame_views.py pull <ssh-host> <ssh-port>
 
-On the box: bash frame_views_setup.sh && . env.sh && python frame_views_gpu.py.
+On the box: cd /workspace/fv && bash frame_views_setup.sh && . ./env.sh &&
+python frame_views_gpu.py --root /workspace/content. The scripts get their own
+folder: the setup's venv would otherwise land on the content pass's vLLM venv.
 Vectors land beside each post as ~/.ytk/content/<key>/views/<model>.npz. The Hugging
 Face token goes over ssh into the box's cache, never into the pod's settings.
 """
@@ -16,6 +18,7 @@ from pathlib import Path
 
 CONTENT = Path.home() / ".ytk" / "content"
 REMOTE = "/workspace/content"
+SCRIPTS = "/workspace/fv"
 TOKEN = Path.home() / ".cache" / "huggingface" / "token"
 
 
@@ -29,7 +32,9 @@ MODELS = ("siglip2", "csd", "radio", "dinov3")
 def push(host: str, port: str, new: bool = False) -> None:
     here = Path(__file__).parent
     ssh = " ".join(_ssh(host, port)[:-1])
-    subprocess.run([*_ssh(host, port), f"mkdir -p {REMOTE}/items ~/.cache/huggingface"], check=True)
+    subprocess.run(
+        [*_ssh(host, port), f"mkdir -p {REMOTE}/items {SCRIPTS} ~/.cache/huggingface"], check=True
+    )
     with TOKEN.open("rb") as f:
         subprocess.run([*_ssh(host, port), "cat > ~/.cache/huggingface/token"], stdin=f, check=True)
     src = [f"{CONTENT}/"]
@@ -60,7 +65,7 @@ def push(host: str, port: str, new: bool = False) -> None:
             str(here / "frame_views_gpu.py"),
             str(here / "frame_views_setup.sh"),
         ]
-        + [f"root@{host}:{REMOTE}/"],
+        + [f"root@{host}:{SCRIPTS}/"],
         check=True,
     )
     print(f"pushed to {host}:{REMOTE}", flush=True)
