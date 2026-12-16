@@ -3,7 +3,7 @@
     uv run python scripts/content_pass.py pick [--tiktok 25] [--instagram 25] [--seed 0] [--extend]
     uv run python scripts/content_pass.py download [--source tiktok|instagram] [--all] [--retry]
     uv run python scripts/content_pass.py prepare [--workers 2]
-    uv run python scripts/content_pass.py push  <ssh-host> <ssh-port> [--all]
+    uv run python scripts/content_pass.py push  <ssh-host> <ssh-port> [--all | --new]
     uv run python scripts/content_pass.py pull  <ssh-host> <ssh-port>
     uv run python scripts/content_pass.py report
 
@@ -492,19 +492,29 @@ def _ssh(host: str, port: str) -> list[str]:
     return ["ssh", "-p", port, "-o", "StrictHostKeyChecking=accept-new", f"root@{host}"]
 
 
-def push(host: str, port: str, everything: bool = False) -> int:
+def push(host: str, port: str, everything: bool = False, new: bool = False) -> int:
     here = Path(__file__).parent
     ssh = " ".join(_ssh(host, port)[:-1])
     subprocess.run([*_ssh(host, port), f"mkdir -p {REMOTE}/items"], check=True)
-    if everything:
+    if everything or new:
+        # A fresh box would redo every post and pull back new, different vectors for all of them.
+        keys = [
+            p.parent.name
+            for p in CONTENT.glob("*/prepared.json")
+            if not (new and (p.parent / "vectors.npz").exists())
+        ]
         # Prepared inputs only: frames, speech audio and the read; videos stay on the drive.
+        src = [f"{CONTENT}/"] if everything else [str(CONTENT / k) for k in keys]
+        if not src:
+            print("no posts without vectors", flush=True)
+            return 0
         subprocess.run(
             ["rsync", "-a", "-m", "--exclude=._*", "--include=*/", "--include=frames/***"]
             + ["--include=audio16k.ogg", "--include=read.json", "--include=prepared.json"]
-            + ["--exclude=*", "-e", ssh, f"{CONTENT}/", f"root@{host}:{REMOTE}/items/"],
+            + ["--exclude=*", "-e", ssh, *src, f"root@{host}:{REMOTE}/items/"],
             check=True,
         )
-        n = sum(1 for _ in CONTENT.glob("*/prepared.json"))
+        n = len(keys)
     else:
         keys = [i["key"] for i in _manifest() if any((CONTENT / i["key"]).glob("video.*"))]
         srcs = [str(CONTENT / k) for k in keys]
@@ -592,6 +602,7 @@ def main(argv: list[str]) -> int:
         p.add_argument("port")
         if name == "push":
             p.add_argument("--all", action="store_true", dest="everything")
+            p.add_argument("--new", action="store_true", help="only posts without vectors yet")
     p = sub.add_parser("prepare")
     p.add_argument("--workers", type=int, default=2)
     sub.add_parser("report")
@@ -601,7 +612,7 @@ def main(argv: list[str]) -> int:
     if a.cmd == "download":
         return download(a.source, a.everything, a.retry)
     if a.cmd == "push":
-        return push(a.host, a.port, a.everything)
+        return push(a.host, a.port, a.everything, a.new)
     if a.cmd == "prepare":
         return prepare(a.workers)
     if a.cmd == "pull":
