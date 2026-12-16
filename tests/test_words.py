@@ -1,6 +1,7 @@
 """Taught words: labels per word, the learner, the honest score, and the readback."""
 
 import json
+import os
 import random
 
 import numpy as np
@@ -312,3 +313,20 @@ def test_creators_come_from_the_download_and_the_hand_written_list(root):
     # two handles listed by hand under one person count as one creator
     (root / "creators.yaml").write_text("Ana B: [ana, bo]\n")
     assert set(w.creators(root).values()) == {"Ana B"}
+
+
+def test_a_post_pulled_after_the_cache_joins_it_on_the_next_load(root, monkeypatch):
+    post = root / key(N)
+    (post / "views").mkdir(parents=True)
+    for f, k in w.SPACES.items():
+        np.savez(post / "views" / f"{f}.npz", **{k: np.ones((2, DIMS[f]), np.float32)})
+    np.savez(post / "vectors.npz", content=np.ones(12, np.float32))
+    old = (root / "words_views.npz").stat().st_mtime - 60
+    os.utime(root / "words_views.npz", (old, old))
+    w.reset()
+    assert key(N) in w.views(root, wait=True).keys
+    # a cache newer than every post is read, not rebuilt
+    calls = []
+    monkeypatch.setattr(w, "build_views", lambda r: calls.append(r))
+    w.reset()
+    assert key(N) in w.views(root, wait=True).keys and calls == []

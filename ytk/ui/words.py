@@ -408,20 +408,36 @@ def _load(root: Path) -> Views | None:
     )
 
 
+def _stale(root: Path) -> bool:
+    """True when a post's vectors or views arrived after the cache was written."""
+    f = root / "words_views.npz"
+    if not f.exists():
+        return True
+    built = f.stat().st_mtime
+    for d in root.glob("*/views"):
+        v = d.parent / "vectors.npz"
+        if d.stat().st_mtime > built or (v.exists() and v.stat().st_mtime > built):
+            return True
+    return False
+
+
 def views(root: Path = CONTENT, wait: bool = False) -> Views | None:
-    """The cached vectors; the first call builds them in the background unless `wait`."""
+    """The cached vectors, rebuilt in the background when posts arrived since (unless `wait`).
+
+    A stale cache keeps serving until its rebuild lands.
+    """
     global _views, _building
     with _lock:
-        if _views is not None:
-            return _views
-        _views = _load(root)
         if _views is not None or _building:
             return _views
+        _views = _load(root)
         _building = True
 
     def build() -> None:
         global _views, _building
         try:
+            if not _stale(root):
+                return
             v = build_views(root)
             with _lock:
                 _views = v
@@ -432,7 +448,7 @@ def views(root: Path = CONTENT, wait: bool = False) -> Views | None:
         build()
         return _views
     threading.Thread(target=build, daemon=True).start()
-    return None
+    return _views
 
 
 def reset() -> None:
