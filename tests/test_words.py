@@ -61,10 +61,26 @@ def test_words_are_created_listed_and_saved_apart(root):
         "seen": [key(2)],
         "no": [],
         "seed": [],
+        "rev": 1,
     }
     assert [x["slug"] for x in w.list_words(root)] == ["cozy-rooms"]
     with pytest.raises(KeyError):
         w.load_word("../etc", root)
+
+
+def test_a_tab_reading_an_older_revision_cannot_undo_a_newer_save(root):
+    w.create_word("lift", root)
+    one = w.save_word("lift", [key(i) for i in range(10)], [], root, rev=0)
+    assert one["rev"] == 1
+    # A second tab still holds revision 0 and fewer labels: refused, and told what is saved.
+    with pytest.raises(w.Stale) as got:
+        w.save_word("lift", [key(1)], [], root, rev=0)
+    assert got.value.current["yes"] == one["yes"] and got.value.current["rev"] == 1
+    assert w.load_word("lift", root)["yes"] == one["yes"]
+    # Ordering the stack by search keeps the revision a tab is holding.
+    query = np.asarray(np.load(root / key(7) / "vectors.npz")["content"], np.float64)
+    w.seed_by_search("lift", list(query), {}, root)
+    assert w.save_word("lift", one["yes"] + [key(20)], [], root, rev=1)["rev"] == 2
 
 
 def test_old_artsy_labels_move_into_a_word(tmp_path):

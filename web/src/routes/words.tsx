@@ -41,7 +41,7 @@ export const Route = createFileRoute("/words")({
 const PAGE = 14;
 const WAIT = "~"; // a flagged post's slot, waiting for the next pick
 
-type Snapshot = { labels: Labels; page: string[] };
+type Snapshot = { labels: Labels; page: string[]; rev: number };
 
 function WordsPage() {
   const { w } = Route.useSearch();
@@ -80,9 +80,9 @@ function WordsPage() {
           </h1>
           <p className="mt-2 max-w-3xl text-base leading-7 text-ink2 normal-case!">
             Teach a word by showing it. Click posts the word fits and they leave the stack; press
-            Space to move on. What you skip counts as a light “probably not”, so going fast is
-            safe: skipped posts the model is sure about come back in the readback. After three
-            yes it starts learning what you mean and picks part of each page.
+            Space to move on. What you skip counts as a light “probably not”, so going fast is safe:
+            skipped posts the model is sure about come back in the readback. After three yes it
+            starts learning what you mean and picks part of each page.
           </p>
         </div>
         <nav aria-label="Words" className="flex flex-wrap items-center gap-1.5">
@@ -118,9 +118,16 @@ function WordsPage() {
           </form>
         </nav>
         {current && themes.data ? (
-          <WordStack key={current.slug} slug={current.slug} name={current.name} posts={themes.data.posts} />
+          <WordStack
+            key={current.slug}
+            slug={current.slug}
+            name={current.name}
+            posts={themes.data.posts}
+          />
         ) : (
-          <p className="text-mute">{list.isLoading ? "Loading words…" : "Teach your first word."}</p>
+          <p className="text-mute">
+            {list.isLoading ? "Loading words…" : "Teach your first word."}
+          </p>
         )}
       </div>
     </div>
@@ -163,9 +170,18 @@ function WordStack({
         const now = current.current;
         if (!now) return;
         const shown = now.page.filter((k) => !k.startsWith(WAIT));
-        const r = await wordStep(slug, now.labels, shown, n);
+        const r = await wordStep(slug, now.labels, now.rev, shown, n);
         const after = current.current ?? now;
-        commit({ ...after, page: fill(r.picks, after) });
+        if (r.stale) {
+          // Another tab saved this word since: take its labels rather than undo them.
+          const { rev, ...labels } = r.stale;
+          setHistory([]);
+          commit({ labels, page: [], rev });
+          setNotice("changed in another tab; picked up its labels");
+          ask(PAGE, (picks) => picks);
+          return;
+        }
+        commit({ ...after, page: fill(r.picks, after), rev: r.rev });
         setStats(r.stats);
         setNotice("saved");
         void qc.invalidateQueries({ queryKey: ["words"] });
@@ -179,6 +195,7 @@ function WordStack({
     commit({
       labels: { yes: word.data.yes, seen: word.data.seen, no: word.data.no ?? [] },
       page: [],
+      rev: word.data.rev,
     });
     ask(PAGE, (picks) => picks);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the labels arrive
@@ -201,7 +218,11 @@ function WordStack({
     const now = current.current;
     if (!now) return;
     remember();
-    commit({ labels: flag(now.labels, key), page: now.page.map((k) => (k === key ? WAIT + key : k)) });
+    commit({
+      ...now,
+      labels: flag(now.labels, key),
+      page: now.page.map((k) => (k === key ? WAIT + key : k)),
+    });
     ask(1, (picks, after) => refill(after.page, WAIT + key, picks[0]));
   };
   const onTurn = () => {
@@ -209,7 +230,7 @@ function WordStack({
     if (!now) return;
     remember();
     const shown = now.page.filter((k) => !k.startsWith(WAIT));
-    commit({ labels: turn(now.labels, shown), page: [] });
+    commit({ ...now, labels: turn(now.labels, shown), page: [] });
     ask(PAGE, (picks) => picks);
   };
   // A verdict given from the readback: saved at once, no new page asked for.
@@ -218,6 +239,7 @@ function WordStack({
     if (!now) return;
     remember();
     commit({
+      ...now,
       labels: judge(now.labels, key, yes),
       page: now.page.filter((k) => k !== key),
     });
@@ -228,14 +250,15 @@ function WordStack({
     const now = current.current;
     if (!now) return;
     remember();
-    commit({ labels: unjudge(now.labels, key), page: now.page });
+    commit({ ...now, labels: unjudge(now.labels, key) });
     ask(0, (_, after) => after.page);
   };
   const undo = () => {
     const prev = history.at(-1);
     if (!prev) return;
     setHistory((h) => h.slice(0, -1));
-    commit(prev);
+    // The labels go back; the revision stays the latest saved one.
+    commit({ ...prev, rev: current.current?.rev ?? prev.rev });
     // The snapshot may hold a page that was still loading: fill what it lacks.
     const missing = PAGE - prev.page.filter((k) => !k.startsWith(WAIT)).length;
     ask(missing, (picks, after) => topUp(after.page, picks, PAGE, WAIT));
@@ -426,8 +449,8 @@ function LooksPanel({
       </nav>
       <p className="m-0 text-sm text-ink2">
         Click a post in the top group that does not have this look: it stays “{name}” and only
-        leaves the look. Click a skipped post that is “{name}” with this look after all. Click
-        again to undo. Hover a post to play it.{notice ? ` ${notice}` : ""}
+        leaves the look. Click a skipped post that is “{name}” with this look after all. Click again
+        to undo. Hover a post to play it.{notice ? ` ${notice}` : ""}
       </p>
       <LookRow
         title={`“${name}” with this look (${look.fits.length - gone.size})`}
@@ -524,11 +547,15 @@ function LookNote({ slug, look, question }: { slug: string; look: Look; question
       .then(() => {
         setSaved("saved");
         // Patch the note in place: refetching would reorder the rows under the pointer.
-        qc.setQueryData<Looks>(["word-looks", slug], (d) =>
-          d && {
-            ...d,
-            looks: d.looks.map((l) => (l.name === look.name ? { ...l, note: { agree: a, note: n } } : l)),
-          },
+        qc.setQueryData<Looks>(
+          ["word-looks", slug],
+          (d) =>
+            d && {
+              ...d,
+              looks: d.looks.map((l) =>
+                l.name === look.name ? { ...l, note: { agree: a, note: n } } : l,
+              ),
+            },
         );
       })
       .catch((e: unknown) => setSaved(`not saved: ${String(e)}`));
@@ -662,7 +689,11 @@ function ReadbackPanel({
   if (!data) return <p className="text-mute">Reading “{name}” back…</p>;
   if (data.loading) return <p className="text-mute">The vectors are still loading.</p>;
   if (!data.ready)
-    return <p className="text-mute">The readback needs {data.need} more “{name}” posts.</p>;
+    return (
+      <p className="text-mute">
+        The readback needs {data.need} more “{name}” posts.
+      </p>
+    );
 
   const h = "m-0 font-serif text-lg! font-normal text-ink! normal-case!";
   const judged = new Set([...labels.yes, ...labels.seen, ...labels.no]);
@@ -697,8 +728,8 @@ function ReadbackPanel({
           <h2 className={h}>What it thinks is “{name}”</h2>
           <p className="m-0 text-sm text-ink2">
             About {data.likely} of the {data.unjudged} posts you have not judged lean “{name}”.
-            These are the ones it is surest of, surest first. Click one that fits; the × is a
-            firm no, which teaches it the most.
+            These are the ones it is surest of, surest first. Click one that fits; the × is a firm
+            no, which teaches it the most.
           </p>
           <Verdicts items={gallery} name={name} onJudge={onJudge} />
           <div className="flex items-center gap-2">
@@ -716,8 +747,8 @@ function ReadbackPanel({
         <div className="flex flex-col gap-2">
           <h2 className={h}>Skipped, but it is sure</h2>
           <p className="m-0 text-sm text-ink2">
-            You moved past these and the model still thinks they are “{name}”. Click to rescue
-            one; the × makes the no firm.
+            You moved past these and the model still thinks they are “{name}”. Click to rescue one;
+            the × makes the no firm.
           </p>
           <Verdicts items={rescue} name={name} onJudge={onJudge} />
         </div>
@@ -731,13 +762,16 @@ function ReadbackPanel({
           {data.spaces.map((s) => (
             <div key={s.name} className="flex items-center gap-2 text-sm">
               <span className="w-72 text-ink2">{s.name}</span>
-              <span className="h-2 rounded-full bg-live" style={{ width: `${Math.max(0, s.skill - 0.5) * 400}px` }} />
+              <span
+                className="h-2 rounded-full bg-live"
+                style={{ width: `${Math.max(0, s.skill - 0.5) * 400}px` }}
+              />
               <span className="text-mute">{pct(s.skill)}</span>
             </div>
           ))}
           <p className="m-0 text-xs text-mute">
-            How well each space alone tells your “{name}” posts from passed ones, on posts held
-            out of training (chance 50%).
+            How well each space alone tells your “{name}” posts from passed ones, on posts held out
+            of training (chance 50%).
           </p>
         </div>
       ) : null}
@@ -771,8 +805,8 @@ function ReadbackPanel({
           ) : null}
           {data.null ? (
             <p className="m-0 text-xs text-mute">
-              Each phrase is scored against the post's fit to every phrase; shuffled labels
-              reach {pct(data.null)} on their best one.
+              Each phrase is scored against the post's fit to every phrase; shuffled labels reach{" "}
+              {pct(data.null)} on their best one.
             </p>
           ) : null}
         </div>

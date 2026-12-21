@@ -162,7 +162,13 @@ def _dir(root: Path) -> Path:
 
 
 def _write(
-    f: Path, name: str, yes: list[Any], seen: list[Any], no: list[Any], seed: Sequence[Any] = ()
+    f: Path,
+    name: str,
+    yes: list[Any],
+    seen: list[Any],
+    no: list[Any],
+    seed: Sequence[Any] = (),
+    rev: int = 0,
 ) -> None:
     """One verdict per post: a yes outranks a firm no, which outranks a skip."""
     key = re.compile(r"^[0-9a-f]{12}$")
@@ -176,7 +182,7 @@ def _write(
     n = clean(no, set(y))
     s = clean(seen, set(y) | set(n))
     tmp = f.with_suffix(".yaml.tmp")
-    d: dict[str, Any] = {"version": 1, "name": name, "yes": y, "seen": s, "no": n}
+    d: dict[str, Any] = {"version": 1, "name": name, "rev": rev, "yes": y, "seen": s, "no": n}
     if seed:
         d["seed"] = clean(list(seed), set())
     tmp.write_text(yaml.dump(d, Dumper=_Dumper, sort_keys=False))
@@ -239,27 +245,44 @@ def load_word(s: str, root: Path = CONTENT) -> dict[str, Any]:
         "seen": [str(k) for k in cast(list[Any], d.get("seen") or [])],
         "no": [str(k) for k in cast(list[Any], d.get("no") or [])],
         "seed": [str(k) for k in cast(list[Any], d.get("seed") or [])],
+        "rev": int(d.get("rev") or 0),
     }
 
 
+class Stale(Exception):
+    """The labels were read before another save: writing them would undo that save."""
+
+    def __init__(self, current: dict[str, Any]) -> None:
+        super().__init__("this word was saved from somewhere else since")
+        self.current = current
+
+
+_saving = threading.Lock()
+
+
 def save_word(
-    s: str, yes: Any, seen: Any, root: Path = CONTENT, no: Any = None
-) -> dict[str, list[str]]:
+    s: str, yes: Any, seen: Any, root: Path = CONTENT, no: Any = None, rev: int | None = None
+) -> dict[str, Any]:
+    """Replace a word's labels; with `rev`, only if no other save landed since that revision."""
     if not isinstance(yes, list) or not isinstance(seen, list):
         raise ValueError("yes and seen must be lists")
-    w = load_word(s, root)
-    # A page loaded before firm noes existed does not send them: keep the stored ones.
-    firm = cast(list[Any], no) if isinstance(no, list) else w["no"]
-    _write(
-        _dir(root) / f"{s}.yaml",
-        w["name"],
-        cast(list[Any], yes),
-        cast(list[Any], seen),
-        firm,
-        w["seed"],
-    )
-    d = load_word(s, root)
-    return {"yes": d["yes"], "seen": d["seen"], "no": d["no"]}
+    with _saving:
+        w = load_word(s, root)
+        if rev is not None and rev != w["rev"]:
+            raise Stale({k: w[k] for k in ("yes", "seen", "no", "rev")})
+        # A page loaded before firm noes existed does not send them: keep the stored ones.
+        firm = cast(list[Any], no) if isinstance(no, list) else w["no"]
+        _write(
+            _dir(root) / f"{s}.yaml",
+            w["name"],
+            cast(list[Any], yes),
+            cast(list[Any], seen),
+            firm,
+            w["seed"],
+            w["rev"] + 1,
+        )
+        d = load_word(s, root)
+    return {"yes": d["yes"], "seen": d["seen"], "no": d["no"], "rev": d["rev"]}
 
 
 _creators: dict[str, dict[str, str]] = {}
@@ -905,7 +928,11 @@ def seed_by_search(
     named = [k for k in order if name in labels.get(k, "").lower()]
     first = set(named)
     order = [*named, *(k for k in order if k not in first)]
-    _write(_dir(root) / f"{s}.yaml", w["name"], w["yes"], w["seen"], w["no"], order)
+    with _saving:
+        # Re-read: a page may have saved labels while the search ran. A seed is not a label
+        # change, so the revision stays.
+        w = load_word(s, root)
+        _write(_dir(root) / f"{s}.yaml", w["name"], w["yes"], w["seen"], w["no"], order, w["rev"])
     return order
 
 

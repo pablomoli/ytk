@@ -4,7 +4,7 @@ import { apiGet, apiSend } from "./client";
 export type WordSummary = { slug: string; name: string; yes: number; seen: number };
 /** yes: fits the word. seen: skipped with the page, a light no. no: said outright. */
 export type Labels = { yes: string[]; seen: string[]; no: string[] };
-export type WordLabels = Labels & { name: string };
+export type WordLabels = Labels & { name: string; rev: number };
 
 export type WordStats = {
   yes: number;
@@ -12,14 +12,24 @@ export type WordStats = {
   no: number;
   warmup: number;
   loading: boolean;
-  fit: { round: number; yes: number; seen: number; no?: number; seconds: number; at: string } | null;
+  fit: {
+    round: number;
+    yes: number;
+    seen: number;
+    no?: number;
+    seconds: number;
+    at: string;
+  } | null;
   tested: number;
   tested_yes: number;
   score: number | null;
   spaces: { name: string; score: number }[];
 };
 
-export type WordStep = { picks: string[]; stats: WordStats };
+/** A save made from an older revision is refused; `stale` carries what is saved instead. */
+export type WordStep =
+  | { picks: string[]; stats: WordStats; rev: number; stale?: undefined }
+  | { stale: Labels & { rev: number } };
 
 export type Readback = {
   ready: boolean;
@@ -56,10 +66,11 @@ export function useWord(slug: string) {
   });
 }
 
-export const createWord = (name: string) => apiSend<{ slug: string }>("/api/words", "POST", { name });
+export const createWord = (name: string) =>
+  apiSend<{ slug: string }>("/api/words", "POST", { name });
 
-export const wordStep = (slug: string, labels: Labels, exclude: string[], n: number) =>
-  apiSend<WordStep>(`/api/words/${slug}/step`, "POST", { ...labels, exclude, n });
+export const wordStep = (slug: string, labels: Labels, rev: number, exclude: string[], n: number) =>
+  apiSend<WordStep>(`/api/words/${slug}/step`, "POST", { ...labels, rev, exclude, n });
 
 export const readback = (slug: string, top: number) =>
   apiGet<Readback>(`/api/words/${slug}/readback?top=${top}`);

@@ -789,9 +789,11 @@ def words_get(slug: str):
     from ytk.ui import words
 
     try:
-        return words.load_word(slug)
+        w = words.load_word(slug)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    # The seed holds every post key; the page never reads it.
+    return {k: v for k, v in w.items() if k != "seed"}
 
 
 @app.post("/api/words/{slug}/step")
@@ -802,10 +804,20 @@ async def words_step(slug: str, request: Request):
     from ytk.ui import themes, words
 
     body = await request.json()
+    rev = body.get("rev")
+    if not isinstance(rev, int):
+        # Every save names the revision it was read at, so an older tab cannot undo a newer one.
+        raise HTTPException(
+            status_code=422, detail="reload the page: this one predates saving safely"
+        )
     try:
-        labels = words.save_word(slug, body.get("yes"), body.get("seen"), no=body.get("no"))
+        labels = words.save_word(
+            slug, body.get("yes"), body.get("seen"), no=body.get("no"), rev=rev
+        )
         n = max(0, min(int(body.get("n") or 0), 30))
         exclude = [str(k) for k in body.get("exclude") or []]
+    except words.Stale as stale:
+        return {"stale": stale.current}
     except KeyError:
         raise HTTPException(status_code=404, detail=f"no word {slug!r}")
     except (ValueError, TypeError) as exc:
@@ -824,7 +836,8 @@ async def words_step(slug: str, request: Request):
             captions = {k: str(p.get("label") or "") for k, p in posts.items()}
             seed = words.seed_by_search(slug, store._embed_query(w["name"]), captions)
         picks = words.step(slug, order, yes, seen, exclude, n, no=no, seed=seed)
-        return {"picks": picks, "stats": words.stats(slug, yes, seen, no=no)}
+        stats = words.stats(slug, yes, seen, no=no)
+        return {"picks": picks, "stats": stats, "rev": labels["rev"]}
 
     return await run_in_threadpool(run)
 
