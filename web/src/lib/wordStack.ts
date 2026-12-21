@@ -1,4 +1,4 @@
-import type { Labels, WordStats } from "../api/words";
+import type { Labels, WordStats, WordSummary } from "../api/words";
 
 /** Say yes to one post; its slot waits for the next pick. */
 export function flag(labels: Labels, key: string): Labels {
@@ -60,4 +60,15 @@ export function fitLine(s: WordStats, word: string): string {
   const f = s.fit;
   const firm = f.no ? `, ${f.no} no` : "";
   return `retrain ${f.round}: learned from ${f.yes} ${word}${firm} and ${f.seen} skipped in ${f.seconds} s`;
+}
+
+/** Words in runs of one field, in the order the server sends them (already grouped). */
+export function byField(words: WordSummary[]): { field: string; words: WordSummary[] }[] {
+  const out: { field: string; words: WordSummary[] }[] = [];
+  for (const w of words) {
+    const last = out.at(-1);
+    if (last?.field === w.field) last.words.push(w);
+    else out.push({ field: w.field, words: [w] });
+  }
+  return out;
 }

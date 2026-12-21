@@ -190,8 +190,25 @@ def _write(
     _scores.pop(str(f), None)
 
 
+OTHER = "Other"  # the field a word sits in until it is filed
+
+
+def fields(root: Path = CONTENT) -> dict[str, str]:
+    """slug -> field, in the order _fields.yaml lists them (hand-edited: field: [slugs])."""
+    # The leading underscore keeps the file out of the words: no slug starts with one.
+    f = _dir(root) / "_fields.yaml"
+    if not f.exists():
+        return {}
+    listed = cast(dict[str, Any], yaml.load(f.read_text(), Loader=_Loader) or {})
+    return {
+        str(s): str(name) for name, slugs in listed.items() for s in cast(list[Any], slugs or [])
+    }
+
+
 def list_words(root: Path = CONTENT) -> list[dict[str, Any]]:
+    """Every word with its field, grouped in the order the fields file gives, Other last."""
     out: list[dict[str, Any]] = []
+    filed = fields(root)
     for f in sorted(_dir(root).glob("*.yaml")):
         # The content drive is not Mac-formatted: Finder leaves ._<name> metadata files there.
         if f.name.startswith("."):
@@ -201,8 +218,17 @@ def list_words(root: Path = CONTENT) -> list[dict[str, Any]]:
         except KeyError:
             continue
         out.append(
-            {"slug": f.stem, "name": w["name"], "yes": len(w["yes"]), "seen": len(w["seen"])}
+            {
+                "slug": f.stem,
+                "name": w["name"],
+                "yes": len(w["yes"]),
+                "seen": len(w["seen"]),
+                "field": filed.get(f.stem, OTHER),
+            }
         )
+    rank = {name: i for i, name in enumerate(dict.fromkeys(filed.values()))}
+    at = {s: i for i, s in enumerate(filed)}
+    out.sort(key=lambda x: (rank.get(x["field"], len(rank)), at.get(x["slug"], len(at))))
     return out
 
 

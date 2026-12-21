@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet, apiSend } from "./client";
 
-export type WordSummary = { slug: string; name: string; yes: number; seen: number };
+/** field: the group the page shows a word under, from words/_fields.yaml; "Other" if unfiled. */
+export type WordSummary = { slug: string; name: string; yes: number; seen: number; field: string };
 /** yes: fits the word. seen: skipped with the page, a light no. no: said outright. */
 export type Labels = { yes: string[]; seen: string[]; no: string[] };
 export type WordLabels = Labels & { name: string; rev: number };

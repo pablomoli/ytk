@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { WordStats } from "../api/words";
-import { fitLine, flag, judge, unjudge, refill, statsLine, topUp, turn } from "./wordStack";
+import {
+  byField,
+  fitLine,
+  flag,
+  judge,
+  unjudge,
+  refill,
+  statsLine,
+  topUp,
+  turn,
+} from "./wordStack";
 
 const empty = { yes: [], seen: [], no: [] };
 const stats = (over: Partial<WordStats>): WordStats => ({
@@ -42,11 +52,17 @@ describe("word stack", () => {
   });
 
   it("a verdict can be taken back to a skip", () => {
-    expect(unjudge({ yes: ["a"], seen: ["b"], no: [] }, "a")).toEqual({ yes: [], seen: ["b", "a"], no: [] });
+    expect(unjudge({ yes: ["a"], seen: ["b"], no: [] }, "a")).toEqual({
+      yes: [],
+      seen: ["b", "a"],
+      no: [],
+    });
   });
 
   it("says where learning stands, in the word's own name", () => {
-    expect(statsLine(stats({ warmup: 12 }), "cozy")).toBe("learning starts after 12 more cozy posts");
+    expect(statsLine(stats({ warmup: 12 }), "cozy")).toBe(
+      "learning starts after 12 more cozy posts",
+    );
     expect(statsLine(stats({ tested: 7 }), "cozy")).toContain("7 so far");
     expect(
       statsLine(
@@ -63,5 +79,17 @@ describe("word stack", () => {
     expect(
       fitLine(stats({ fit: { round: 12, yes: 34, seen: 210, seconds: 0.15, at: "" } }), "artsy"),
     ).toBe("retrain 12: learned from 34 artsy and 210 skipped in 0.15 s");
+  });
+});
+
+describe("byField", () => {
+  it("keeps each field's words together, in the order sent", () => {
+    const w = (slug: string, field: string) => ({ slug, name: slug, yes: 0, seen: 0, field });
+    const got = byField([w("a", "Body"), w("b", "Body"), w("c", "Maps"), w("d", "Other")]);
+    expect(got.map((g) => [g.field, g.words.map((x) => x.slug)])).toEqual([
+      ["Body", ["a", "b"]],
+      ["Maps", ["c"]],
+      ["Other", ["d"]],
+    ]);
   });
 });

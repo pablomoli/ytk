@@ -68,6 +68,14 @@ def test_words_are_created_listed_and_saved_apart(root):
         w.load_word("../etc", root)
 
 
+def test_words_come_grouped_by_the_hand_written_fields(root):
+    for name in ("cozy", "neon", "lift", "zebra"):
+        w.create_word(name, root)
+    (root / "words" / "_fields.yaml").write_text("Body: [lift]\nLooks: [neon, cozy]\n")
+    got = [(x["slug"], x["field"]) for x in w.list_words(root)]
+    assert got == [("lift", "Body"), ("neon", "Looks"), ("cozy", "Looks"), ("zebra", w.OTHER)]
+
+
 def test_a_tab_reading_an_older_revision_cannot_undo_a_newer_save(root):
     w.create_word("lift", root)
     one = w.save_word("lift", [key(i) for i in range(10)], [], root, rev=0)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, SpeakerHighIcon, XIcon } from "@phosphor-icons/react";
@@ -20,6 +20,7 @@ import { HubControls } from "../components/HubControls";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/ui/icon-button";
 import {
+  byField,
   fitLine,
   flag,
   judge,
@@ -85,18 +86,31 @@ function WordsPage() {
             starts learning what you mean and picks part of each page.
           </p>
         </div>
-        <nav aria-label="Words" className="flex flex-wrap items-center gap-1.5">
-          {words.map((x) => (
-            <button
-              key={x.slug}
-              type="button"
-              onClick={() => void navigate({ search: { w: x.slug } })}
-              aria-pressed={x.slug === slug}
-              className={`cursor-pointer rounded-md border px-2 py-1 text-sm ${x.slug === slug ? "border-live bg-bg2 text-ink" : "border-line bg-transparent text-ink2"}`}
-            >
-              {x.name} <span className="text-xs text-mute">{x.yes}</span>
-            </button>
+        <nav
+          aria-label="Words"
+          className="grid grid-cols-[12rem_1fr] items-baseline gap-x-4 gap-y-2"
+        >
+          {byField(words).map((g) => (
+            <Fragment key={g.field}>
+              <h2 className="m-0 bg-transparent! font-serif text-sm! font-normal text-mute! normal-case!">
+                {g.field}
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {g.words.map((x) => (
+                  <button
+                    key={x.slug}
+                    type="button"
+                    onClick={() => void navigate({ search: { w: x.slug } })}
+                    aria-pressed={x.slug === slug}
+                    className={`cursor-pointer rounded-md border px-2 py-1 text-sm ${x.slug === slug ? "border-live bg-bg2 text-ink" : "border-line bg-transparent text-ink2"}`}
+                  >
+                    {x.name} <span className="text-xs text-mute">{x.yes}</span>
+                  </button>
+                ))}
+              </div>
+            </Fragment>
           ))}
+          <span aria-hidden="true" />
           <form
             className="flex gap-1"
             onSubmit={(e) => {
@@ -126,7 +140,11 @@ function WordsPage() {
           />
         ) : (
           <p className="text-mute">
-            {list.isLoading ? "Loading words…" : "Teach your first word."}
+            {list.isLoading
+              ? "Loading words…"
+              : current
+                ? "Loading posts…"
+                : "Teach your first word."}
           </p>
         )}
       </div>
