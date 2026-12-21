@@ -179,7 +179,7 @@ def _write(
     d: dict[str, Any] = {"version": 1, "name": name, "yes": y, "seen": s, "no": n}
     if seed:
         d["seed"] = clean(list(seed), set())
-    tmp.write_text(yaml.safe_dump(d, sort_keys=False))
+    tmp.write_text(yaml.dump(d, Dumper=_Dumper, sort_keys=False))
     tmp.replace(f)
     _scores.pop(str(f), None)
 
@@ -211,11 +211,28 @@ def create_word(name: str, root: Path = CONTENT, seed: Sequence[str] = ()) -> st
     return s
 
 
+# The C parser reads a word file ~8x faster; a word's seed holds every post key.
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_Dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+_parsed: dict[str, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+
+
+def _read(f: Path) -> dict[str, Any]:
+    """A word file, parsed once per change: the list is asked for after every click."""
+    st = f.stat()
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    hit = _parsed.get(str(f))
+    if hit is None or hit[0] != stamp:
+        hit = (stamp, cast(dict[str, Any], yaml.load(f.read_text(), Loader=_Loader) or {}))
+        _parsed[str(f)] = hit
+    return hit[1]
+
+
 def load_word(s: str, root: Path = CONTENT) -> dict[str, Any]:
     f = _dir(root) / f"{s}.yaml"
     if not slug(s) == s or not f.exists():
         raise KeyError(s)
-    d = cast(dict[str, Any], yaml.safe_load(f.read_text()) or {})
+    d = _read(f)
     return {
         "name": str(d.get("name") or s),
         "yes": [str(k) for k in cast(list[Any], d.get("yes") or [])],
@@ -459,6 +476,7 @@ def reset() -> None:
         _texts.clear()
         _creators.clear()
         _scores.clear()
+        _parsed.clear()
 
 
 # --- the model --------------------------------------------------------------
