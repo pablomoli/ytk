@@ -722,9 +722,11 @@ def step(
             "seconds": round(time.perf_counter() - t0, 2),
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
-    pool = [*seed, *order] if model is None else order
+    # Only posts the page can draw: a pick it cannot show silently shrinks the page.
+    drawable = set(order)
+    pool = [*(k for k in seed if k in drawable), *order] if model is None else order
     index = v.index() if v is not None else {}
-    cand = [k for k in index if k not in done]
+    cand = [k for k in index if k not in done and k in drawable]
     rows = np.array([index[k] for k in cand], dtype=int)
     names, weights = [k for k, _ in MIX], [w for _, w in MIX]
     picks: list[tuple[str, str]] = []

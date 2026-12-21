@@ -22,6 +22,8 @@ from numpy.typing import NDArray
 from scipy.cluster import hierarchy  # pyright: ignore[reportMissingTypeStubs]
 from scipy.spatial.distance import pdist
 
+from ytk.ui.themes import label, post
+
 CONTENT = Path.home() / ".ytk" / "content"
 WORD = re.compile(r"[a-z][a-z0-9+#.-]{2,}")
 STOP = {
@@ -145,14 +147,6 @@ def load() -> tuple[list[Path], NDArray[np.float64]]:
     return dirs, vecs
 
 
-def label(d: Path) -> str:
-    """How the hub shows a post: its author and the start of its caption."""
-    f = d / "read.json"
-    r = cast(dict[str, Any], json.loads(f.read_text())) if f.exists() else {}
-    cap = " ".join((r.get("caption") or "").split())[:70] or "(no caption)"
-    return f"@{r.get('author') or '?'}: {cap}"
-
-
 def summary(d: Path) -> str:
     f = d / "frames.json"
     s = json.loads(f.read_text()).get("summary", "") if f.exists() else ""
@@ -163,13 +157,6 @@ def words(d: Path) -> Counter[str]:
     t = (d / "content.txt").read_text().lower() if (d / "content.txt").exists() else ""
     t = t.split("\ncaption:")[0]
     return Counter(w for w in set(WORD.findall(t)) if w not in STOP)
-
-
-def _media(d: Path) -> dict[str, Any]:
-    video = next((p.name for p in sorted(d.glob("video.*")) if p.suffix != ".json"), None)
-    slides = len(list(d.glob("slide-*.webp")))
-    frames = len(list((d / "frames").glob("f-*.jpg"))) if (d / "frames").is_dir() else 0
-    return {"video": video, "slides": slides, "frames": frames}
 
 
 def _terms(
@@ -269,15 +256,7 @@ def pieces(target: int, out: Path) -> None:
     shelves.sort(key=lambda s: -s["disputed"])
     posts: dict[str, dict[str, Any]] = {}
     for d in dirs:
-        f = d / "read.json"
-        r = cast(dict[str, Any], json.loads(f.read_text())) if f.exists() else {}
-        url = str(r.get("url") or "")
-        posts[d.name] = {
-            "label": label(d),
-            "source": "instagram" if "instagram.com" in url else "tiktok",
-            "url": url,
-            **_media(d),
-        }
+        posts[d.name] = post(d)
     out.write_text(json.dumps({"target": target, "shelves": shelves, "posts": posts}))
     print(f"{sum(len(s['pieces']) for s in shelves)} pieces over {len(shelves)} shelves -> {out}")
     for sh in shelves:

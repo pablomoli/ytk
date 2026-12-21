@@ -197,6 +197,15 @@ def test_a_seeded_word_serves_its_seed_first_then_forgets_it(root):
     assert not [r for r in rows if r["kind"] == "random" and r["key"] == key(140)]
 
 
+def test_a_post_the_page_cannot_draw_is_never_served(root):
+    order = [key(i) for i in range(1, 160)]  # key(0) has vectors but nothing to draw
+    first = w.step("x", order, [], [], [], 4, root, random.Random(0), seed=[key(0), key(5)])
+    assert key(0) not in first and key(5) in first
+    yes, seen = [key(i) for i in range(1, 31)], [key(i) for i in range(100, 130)]
+    for trial in range(5):
+        assert key(0) not in w.step("x", order, yes, seen, [], 14, root, random.Random(trial))
+
+
 def test_rank_like_puts_the_planted_look_first(root):
     v = w.views(root, wait=True)
     among = [key(i) for i in range(160)]

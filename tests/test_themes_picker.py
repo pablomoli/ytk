@@ -69,6 +69,23 @@ def test_load_joins_pieces_and_buckets(tmp_path):
     assert themes.load(tmp_path)["buckets"][0]["name"] == "a"
 
 
+def test_a_post_pulled_after_the_pieces_can_still_be_drawn(tmp_path):
+    (tmp_path / "pieces.json").write_text(json.dumps({"shelves": [], "posts": {}}))
+    assert themes.load(tmp_path)["posts"] == {}
+    d = _post(tmp_path)
+    (d / "read.json").write_text(json.dumps({"author": "a", "caption": "hi", "url": "u"}))
+    (d / "vectors.npz").write_bytes(b"")
+    got = themes.load(tmp_path)["posts"][KEY]
+    assert got == {
+        "label": "@a: hi",
+        "source": "tiktok",
+        "url": "u",
+        "video": "video.mp4",
+        "slides": 1,
+        "frames": 1,
+    }
+
+
 def test_load_without_pieces_says_how_to_make_them(tmp_path):
     with pytest.raises(FileNotFoundError, match="--pieces"):
         themes.load(tmp_path)

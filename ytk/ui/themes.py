@@ -18,13 +18,51 @@ _KEY = re.compile(r"^[0-9a-f]{12}$")
 _FILE = re.compile(r"^(video\.(mp4|webm|mov|mkv)|slide-\d{1,3}\.webp|f-\d{1,2}\.jpg)$")
 
 
+def label(d: Path) -> str:
+    """How the hub shows a post: its author and the start of its caption."""
+    f = d / "read.json"
+    r = cast(dict[str, Any], json.loads(f.read_text())) if f.exists() else {}
+    cap = " ".join((r.get("caption") or "").split())[:70] or "(no caption)"
+    return f"@{r.get('author') or '?'}: {cap}"
+
+
+def post(d: Path) -> dict[str, Any]:
+    """What a page needs to draw one post."""
+    f = d / "read.json"
+    r = cast(dict[str, Any], json.loads(f.read_text())) if f.exists() else {}
+    url = str(r.get("url") or "")
+    video = next((p.name for p in sorted(d.glob("video.*")) if p.suffix != ".json"), None)
+    frames = len(list((d / "frames").glob("f-*.jpg"))) if (d / "frames").is_dir() else 0
+    return {
+        "label": label(d),
+        "source": "instagram" if "instagram.com" in url else "tiktok",
+        "url": url,
+        "video": video,
+        "slides": len(list(d.glob("slide-*.webp"))),
+        "frames": frames,
+    }
+
+
+# pieces.json is cut by hand, rarely; posts pulled since then are added from their folders.
+_cache: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+
+
 def load(root: Path = CONTENT) -> dict[str, Any]:
     pieces = root / "pieces.json"
     if not pieces.exists():
         raise FileNotFoundError("run: uv run python scripts/content_themes.py --pieces 25")
-    data: dict[str, Any] = json.loads(pieces.read_text())
-    data["buckets"] = load_buckets(root)
-    return data
+    # A new post folder changes the content folder's mtime.
+    stamp = (pieces.stat().st_mtime_ns, root.stat().st_mtime_ns)
+    hit = _cache.get(str(root))
+    if hit is None or hit[0] != stamp:
+        data: dict[str, Any] = json.loads(pieces.read_text())
+        posts = cast(dict[str, Any], data["posts"])
+        for v in root.glob("*/vectors.npz"):
+            if v.parent.name not in posts and _KEY.match(v.parent.name):
+                posts[v.parent.name] = post(v.parent)
+        hit = (stamp, data)
+        _cache[str(root)] = hit
+    return {**hit[1], "buckets": load_buckets(root)}
 
 
 def load_buckets(root: Path = CONTENT) -> list[dict[str, Any]]:
