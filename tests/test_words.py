@@ -204,10 +204,12 @@ def test_rank_like_puts_the_planted_look_first(root):
     assert sum(int(k, 16) < PLANTED for k in top) >= 27
 
 
-def test_readback_says_what_the_model_still_needs(root):
+def test_a_readable_word_already_has_a_model_to_rank_with(root):
+    # Reading back needs MIN_READ a side, more than the WARMUP the model starts from.
+    assert w.MIN_READ >= w.WARMUP
     yes = [key(i) for i in range(30)]
     r = w.readback("cozy", yes, [key(i) for i in range(100, 108)], {}, root)
-    assert (r["more_yes"], r["more_not"], r["next"]) == (0, w.WARMUP - 8, [])
+    assert (r["more_yes"], r["more_not"]) == (0, 0) and r["next"]
 
 
 def test_looks_pair_posts_that_fit_with_skips_of_the_same_look_and_keep_notes(root):

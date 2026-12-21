@@ -81,8 +81,8 @@ function WordsPage() {
           <p className="mt-2 max-w-3xl text-base leading-7 text-ink2 normal-case!">
             Teach a word by showing it. Click posts the word fits and they leave the stack; press
             Space to move on. What you skip counts as a light “probably not”, so going fast is
-            safe: skipped posts the model is sure about come back in the readback. After 30 it
-            learns what you mean and picks part of each page.
+            safe: skipped posts the model is sure about come back in the readback. After three
+            yes it starts learning what you mean and picks part of each page.
           </p>
         </div>
         <nav aria-label="Words" className="flex flex-wrap items-center gap-1.5">

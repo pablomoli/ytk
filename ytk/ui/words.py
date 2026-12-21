@@ -55,7 +55,7 @@ TRAITS = {
     "motion": "more change between frames",
 }
 DIMS = 128
-WARMUP = 10  # yes (and seen) posts before the model picks anything
+WARMUP = 3  # yes (and seen) posts before the model picks; scripts/words_warmup.py: lift 2.1 at 3
 # An answer also counts, faintly, for the posts two or more models place among its NEAR nearest.
 # scripts/words_spread.py: +0.030 AUC at 5 answers a side, +0.015 at 10, nothing from 20 up.
 SPREAD = 0.3  # of the answer's own weight, at four models agreeing
@@ -517,7 +517,12 @@ def fit(v: Views, yes: list[str], seen: list[str], no: Sequence[str] = ()) -> Fi
         folds = cast(
             Floats,
             cross_val_score(
-                m, x[rows], y, cv=5, scoring="roc_auc", params={"sample_weight": weight}
+                m,
+                x[rows],
+                y,
+                cv=min(5, len(pos), len(neg)),
+                scoring="roc_auc",
+                params={"sample_weight": weight},
             ),
         )
         skill[f] = float(np.mean(folds))
