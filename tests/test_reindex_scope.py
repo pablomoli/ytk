@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ytk.vault import ReindexReport, scan_exclusion
+from ytk.vault import ReindexReport, is_legacy, scan_exclusion
 
 
 @pytest.mark.parametrize(
@@ -121,3 +121,16 @@ def test_one_unreadable_note_is_skipped_and_named(tmp_path, monkeypatch) -> None
     assert indexed == ["a.md", "c.md"]
     assert report.unreadable == ["second-brain/notes/b.md"]
     assert "second-brain/notes/b.md" in report.summary()
+
+
+def test_spring_imports_are_indexed_but_flagged_legacy() -> None:
+    old = Path("inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2322.md")
+    assert scan_exclusion(old) is None
+    assert is_legacy(old)
+    assert is_legacy(Path("inbox/memories/recovered-2026-04/2026-04-18-some-blurb.md"))
+
+
+def test_handwritten_and_current_notes_stay_searchable() -> None:
+    kept = "2026-04-17-epicmap-nas-file-storage-architecture-synology-na.md"
+    assert not is_legacy(Path("inbox/memories/recovered-2026-04") / kept)
+    assert not is_legacy(Path("inbox/memories/2026-12-16-current-note.md"))

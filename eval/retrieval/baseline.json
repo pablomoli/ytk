@@ -1,21 +1,21 @@
 {
   "epoch": "v2",
-  "authored": "2026-07-26",
+  "authored": "2026-12-27",
   "frozen_corpus": "Scoring is restricted to the document ids listed in eval/retrieval/frozen_corpus.json, captured when this baseline was stamped (#111). Documents ingested since then are retrieved but not scored, so ordinary corpus growth cannot move hit@k and a red gate means a real regression. Re-stamp both together \u2014 deliberately, never to launder a regression \u2014 with: ytk eval --update-baseline",
   "top_k": 10,
-  "n_queries": 156,
+  "n_queries": 85,
   "tolerance": 0.02,
   "overall": {
-    "hit@1": 0.7115384615384616,
-    "hit@5": 0.9038461538461539,
-    "hit@10": 0.9423076923076923
+    "hit@1": 0.8235294117647058,
+    "hit@5": 0.9411764705882353,
+    "hit@10": 0.9529411764705882
   },
   "per_bucket": {
     "memories": {
-      "hit@1": 0.6329113924050633,
-      "hit@5": 0.8734177215189873,
-      "hit@10": 0.9367088607594937,
-      "n": 79
+      "hit@1": 1.0,
+      "hit@5": 1.0,
+      "hit@10": 1.0,
+      "n": 8
     },
     "segments": {
       "hit@1": 0.75,
@@ -24,22 +24,22 @@
       "n": 44
     },
     "videos": {
-      "hit@1": 0.8484848484848485,
+      "hit@1": 0.8787878787878788,
       "hit@5": 0.9393939393939394,
       "hit@10": 0.9393939393939394,
       "n": 33
     }
   },
   "provenance": {
-    "query_file_sha256": "c7e86500c568513bcd8240bd5e37da86bd37711ac9d6794c9e07458e9ad6b558",
-    "query_count": 156,
-    "corpus_fingerprint": "3dc1a76f04ffea120d372c16aa91643a5f2fccee31a6db942bbefa896b02e7c9",
+    "query_file_sha256": "6fb228258a176341abe7067653b5c8d79ce4091c2737b9101cd94e6e8c945424",
+    "query_count": 85,
+    "corpus_fingerprint": "3dce69aa44357b3e36b255c01014c5924088f12f583c52a2dfa7fd650e2aaf0e",
     "frozen_corpus_sha256": "9966cfed0b9aabd00ae5eb5d96d1d2c201cbfbc2ced0212d468a6abad7f23ec2",
     "frozen_corpus_size": 11005,
     "collection_counts": {
-      "videos": 226,
-      "memories": 4544,
-      "segments": 6271
+      "videos": 458,
+      "memories": 5389,
+      "segments": 15175
     },
     "collection_epoch": "v2",
     "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
@@ -47,16 +47,84 @@
     "query_instruction": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
     "max_seq_length": 3072,
     "top_k": 10,
-    "producing_git_commit": "b3fe944ccfb800ae1b16141d04148a0ba10b09a9"
+    "producing_git_commit": "e03f7b68098a654349fc139a4567f36ba6856b76"
   },
   "graded": {
-    "ndcg@10": 0.6604250948907762,
-    "n_queries": 156,
-    "label_coverage": 0.8506410256410256,
+    "ndcg@10": 0.6299357103013684,
+    "n_queries": 85,
+    "label_coverage": 0.6957575757575758,
     "unjudged_pairs": [
       {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-03_epicmap-fieldwork-backfill-2026-07-03-pablo-dec_2d550d"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-epicmap_questions"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-05_epicmap-the-status-picker-dropdown-modal-status_2bd196"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-04_epicmap-retired-the-fieldwork-model-entirely-202_e893d0"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-03_epicmap-dashboard-staleness-checklist-gate-audit_56c3ea"
+      },
+      {
         "query_id": "mem::inbox/memories/2026-07-04-epicmap-retired-the-fieldwork-model-entirely-202-e893d0.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-the-epicmap-project-is-a-job-management-dashboard"
+        "doc_id": "vid::g8N_5WZzUfg"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-07-04-epicmap-retired-the-fieldwork-model-entirely-202-e893d0.md",
+        "doc_id": "mem::memory_2026-07-19_epicmap-parcel-audit-follow-through-2026-07-19-ev_f5f72b"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-07-04-epicmap-retired-the-fieldwork-model-entirely-202-e893d0.md",
+        "doc_id": "mem::memory_2026-07-25_backlog-consolidation-pass-2026-07-25-ytk-took_1ccf9c"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
+        "doc_id": "mem::memory_2026-07-26_ytk-session-043-contained-the-chroma-incident-by-s_a69e1e"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
+        "doc_id": "mem::memory_2026-07-18_epicmap-supabase-egress-incident-2026-07-18-fre_eb1eca"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::note_second-brain_projects_ytk_session-hub-grid-stability-brief"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::memory_2026-07-25_read-only-ytk-backlog-ui-triage-on-2026-07-25-conc_822ac8"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::memo_2026-07-05-1045-yeah-much-faster-now-the-notification-s-f4f9ca"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::memory_2026-07-25_ytk-hub-masonry-instability-diagnosed-2026-07-25_b0f19a"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::note_sources_journal_apr-20-2026-17866123292"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "vid::yNyR_A73eTI"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::note_second-brain_projects_ytk_uiux-polish-sprint"
       },
       {
         "query_id": "mem::inbox/memories/2026-07-06-ytk-512-token-cliff-fix-shipped-2026-07-06-commi-aacf9c.md",
@@ -71,16 +139,28 @@
         "doc_id": "vid::6vThlsJ_ASE"
       },
       {
+        "query_id": "mem::inbox/memories/2026-07-16-planning-burst-2026-07-16-reframed-ytk-as-one-bi-9d9bb3.md",
+        "doc_id": "mem::note_sources_tiktok_thisguyvibecodes-2026-04-13-7628384442117049613-how-i-vibe-coded-a-warm-hand-drawn-design-superear-pt-2-bu"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-07-16-planning-burst-2026-07-16-reframed-ytk-as-one-bi-9d9bb3.md",
+        "doc_id": "mem::note_projects_ytk_session-032-brief"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-07-16-planning-burst-2026-07-16-reframed-ytk-as-one-bi-9d9bb3.md",
+        "doc_id": "mem::memory_2026-07-20_built-a-full-ytk-architecture-reference-chart-tra_3b9f24"
+      },
+      {
+        "query_id": "vid::auEozC5eUDw",
+        "doc_id": "mem::note_sources_tiktok_thisguyvibecodes-2026-04-13-7628384442117049613-how-i-vibe-coded-a-warm-hand-drawn-design-superear-pt-2-bu"
+      },
+      {
         "query_id": "vid::auEozC5eUDw",
         "doc_id": "vid::5dEp1ZpYDUg"
       },
       {
         "query_id": "vid::auEozC5eUDw",
         "doc_id": "vid::K-TgApoH24U"
-      },
-      {
-        "query_id": "vid::auEozC5eUDw",
-        "doc_id": "mem::note_sources_instagram_stephen_blum_code-2026-07-11-DaqZhEKjQp3"
       },
       {
         "query_id": "vid::OU0v_G3-4Hw",
@@ -101,6 +181,10 @@
       {
         "query_id": "vid::OU0v_G3-4Hw",
         "doc_id": "vid::zGVyStp27bw"
+      },
+      {
+        "query_id": "vid::OU0v_G3-4Hw",
+        "doc_id": "mem::note_sources_instagram_karenxcheng-2026-07-08-DagC4bnAhtj"
       },
       {
         "query_id": "seg::HZAmbbTcQ3M_26",
@@ -139,10 +223,6 @@
         "doc_id": "seg::7FU98O0JLHs_10"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-02-09-session-236.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-parcel-job-lifecycle"
-      },
-      {
         "query_id": "vid::9O0lQBEPL2U",
         "doc_id": "mem::note_sources_instagram_tiat.place-2026-07-22-DbFZf6bhHsC"
       },
@@ -159,8 +239,44 @@
         "doc_id": "vid::9O0lQBEPL2U"
       },
       {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "vid::UnzD_bwylWs"
+      },
+      {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "vid::iQyg-KypKAA"
+      },
+      {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "vid::k13q6ecZLrw"
+      },
+      {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "mem::memo_2026-07-17-1911-i-want-an-agent-that-parses-out-r-vibeco-65a9e1"
+      },
+      {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "vid::y1QId4-F2I0"
+      },
+      {
+        "query_id": "vid::LSq485DvILM",
+        "doc_id": "vid::IHbsfvbfAto"
+      },
+      {
         "query_id": "vid::yAPKzHrx3eo",
         "doc_id": "vid::5Qu2SkSQeBU"
+      },
+      {
+        "query_id": "vid::yAPKzHrx3eo",
+        "doc_id": "vid::qCpY4K9jtOg"
+      },
+      {
+        "query_id": "vid::yAPKzHrx3eo",
+        "doc_id": "vid::JM1sIVIZYRg"
+      },
+      {
+        "query_id": "vid::yAPKzHrx3eo",
+        "doc_id": "vid::8GRmLR__OGQ"
       },
       {
         "query_id": "seg::RWH4AIVRgvU_0",
@@ -169,10 +285,6 @@
       {
         "query_id": "seg::RWH4AIVRgvU_0",
         "doc_id": "seg::xUnRQ9vLXxo_11"
-      },
-      {
-        "query_id": "seg::qCpY4K9jtOg_28",
-        "doc_id": "seg::2J3uX8iRNng_5"
       },
       {
         "query_id": "seg::xafwfGVBxos_88",
@@ -187,12 +299,12 @@
         "doc_id": "seg::IHbsfvbfAto_3"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-02-19-epicmap-516.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-gis-and-map-layer-system-parcellayer-sing"
+        "query_id": "vid::DNqsMXH6Eog",
+        "doc_id": "vid::RWH4AIVRgvU"
       },
       {
         "query_id": "vid::DNqsMXH6Eog",
-        "doc_id": "vid::RWH4AIVRgvU"
+        "doc_id": "mem::memory_2026-07-25_todo-deferred-by-user-on-2026-07-25-review-the_264134"
       },
       {
         "query_id": "vid::JM1sIVIZYRg",
@@ -201,10 +313,6 @@
       {
         "query_id": "vid::JM1sIVIZYRg",
         "doc_id": "mem::note_sources_instagram_bottomlinebydrishti-2026-07-17-Da5bNe3sQiN"
-      },
-      {
-        "query_id": "vid::JM1sIVIZYRg",
-        "doc_id": "vid::6MBq1paspVU"
       },
       {
         "query_id": "vid::S9EGx6ik-18",
@@ -231,8 +339,12 @@
         "doc_id": "vid::BAVrwcPDa-k"
       },
       {
-        "query_id": "seg::251hsWgoTPM_49",
-        "doc_id": "seg::hZCBtPDe8-g_19"
+        "query_id": "vid::S9EGx6ik-18",
+        "doc_id": "mem::note_second-brain_projects_ytk_session-031-brief"
+      },
+      {
+        "query_id": "vid::S9EGx6ik-18",
+        "doc_id": "vid::qCpY4K9jtOg"
       },
       {
         "query_id": "seg::f4s1h2YETNY_16",
@@ -263,20 +375,20 @@
         "doc_id": "seg::349r0xJFGNw_11"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-02-24-spacecraft-786.md",
-        "doc_id": "mem::memory_2026-07-19_ytk-hub-polish-initiative-scoped-jul-2026-second_e28639"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-02-24-spacecraft-786.md",
-        "doc_id": "vid::vHm6Ua6Vmno"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-02-24-spacecraft-786.md",
-        "doc_id": "vid::V5UllFImvoE"
+        "query_id": "vid::APxt2mKOsss",
+        "doc_id": "mem::note_second-brain_projects_ytk_session-hub-grid-stability-brief"
       },
       {
         "query_id": "vid::APxt2mKOsss",
-        "doc_id": "mem::note_second-brain_projects_ytk_session-hub-grid-stability-brief"
+        "doc_id": "mem::note_sources_instagram_sewbakemake-2026-07-24-DbL8gARpXkR"
+      },
+      {
+        "query_id": "vid::APxt2mKOsss",
+        "doc_id": "mem::memory_2026-07-25_ytk-hub-masonry-instability-diagnosed-2026-07-25_b0f19a"
+      },
+      {
+        "query_id": "vid::APxt2mKOsss",
+        "doc_id": "mem::memory_2026-07-05_epicmap-the-status-picker-dropdown-modal-status_2bd196"
       },
       {
         "query_id": "vid::rAzT5lcezPs",
@@ -359,18 +471,6 @@
         "doc_id": "seg::ODc9oE9ND-0_7"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-07-neat-1188.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-the-ytk-developer-project-is-a-developer-tool-or"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-07-neat-1188.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-developer-is-a-project-that-involves-a-devel"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-07-neat-1188.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-the-ytk-developer-project-is-a-personal-knowledg"
-      },
-      {
         "query_id": "vid::l6DKRf-fAAM",
         "doc_id": "mem::note_sources_instagram_prof.ikka-2026-04-23-DXdWfrkMidT"
       },
@@ -388,7 +488,7 @@
       },
       {
         "query_id": "vid::l6DKRf-fAAM",
-        "doc_id": "mem::note_second-brain_projects_youtube-channel_index"
+        "doc_id": "mem::note_sources_journal_jul-23-2026-17866123292"
       },
       {
         "query_id": "vid::uCsf49OwvmU",
@@ -405,6 +505,10 @@
       {
         "query_id": "vid::ffuxDr_QCAI",
         "doc_id": "vid::5N-okeDdIuI"
+      },
+      {
+        "query_id": "vid::ffuxDr_QCAI",
+        "doc_id": "vid::5Qu2SkSQeBU"
       },
       {
         "query_id": "seg::QNW2IAj9IIE_17",
@@ -443,36 +547,20 @@
         "doc_id": "seg::wjZofJX0v4M_9"
       },
       {
-        "query_id": "seg::YmLp8qe87A0_25",
-        "doc_id": "seg::PplmzlgE0kg_57"
-      },
-      {
-        "query_id": "seg::YmLp8qe87A0_25",
-        "doc_id": "seg::nZrZOI0oRuw_5"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-14-epicmap-1407.md",
-        "doc_id": "mem::memory_2026-07-19_epicmap-parcel-audit-follow-through-2026-07-19-ev_f5f72b"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-15-epicmap-1521.md",
-        "doc_id": "vid::Bbt8cEyzsTk"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-15-epicmap-1521.md",
-        "doc_id": "vid::2J3uX8iRNng"
-      },
-      {
         "query_id": "vid::S5Tv_22ojbw",
         "doc_id": "vid::UZthGjcuTDs"
       },
       {
         "query_id": "vid::S5Tv_22ojbw",
-        "doc_id": "mem::memory_2026-07-26_ytk-recommendation-backfill-completed-after-laptop_d969c2"
+        "doc_id": "mem::note_sources_instagram_trainwithshay-2026-01-31-DUMYZK2kh5N"
       },
       {
         "query_id": "vid::S5Tv_22ojbw",
         "doc_id": "mem::memory_2026-07-19_component-scout-workflow-verdict-jul-2026-swept_9d7636"
+      },
+      {
+        "query_id": "vid::S5Tv_22ojbw",
+        "doc_id": "mem::memory_2026-07-26_ytk-recommendation-backfill-completed-after-laptop_d969c2"
       },
       {
         "query_id": "vid::S5Tv_22ojbw",
@@ -491,8 +579,20 @@
         "doc_id": "vid::9O0lQBEPL2U"
       },
       {
+        "query_id": "vid::UnzD_bwylWs",
+        "doc_id": "mem::memory_2026-07-25_todo-deferred-by-user-on-2026-07-25-review-the_264134"
+      },
+      {
         "query_id": "vid::AF3XJT9YKpM",
         "doc_id": "vid::9qOaII_PzGY"
+      },
+      {
+        "query_id": "vid::AF3XJT9YKpM",
+        "doc_id": "mem::note_sources_instagram_spreadthenerd_-2026-06-19-DZuW-Qdt38u"
+      },
+      {
+        "query_id": "vid::AF3XJT9YKpM",
+        "doc_id": "mem::note_second-brain_projects_ytk_session-043-brief"
       },
       {
         "query_id": "seg::AF3XJT9YKpM_49",
@@ -528,27 +628,11 @@
       },
       {
         "query_id": "seg::AF3XJT9YKpM_57",
-        "doc_id": "seg::8dGXWjpUDZA_16"
-      },
-      {
-        "query_id": "seg::AF3XJT9YKpM_57",
         "doc_id": "seg::8dGXWjpUDZA_1"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-16-epicmap-1780.md",
-        "doc_id": "mem::memory_2026-07-25_built-the-gh-git-global-skill-claude-skills_7a8543"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-19-epicmap-1850.md",
-        "doc_id": "vid::7FU98O0JLHs"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-19-epicmap-1850.md",
-        "doc_id": "mem::note_sources_tiktok_thisguyvibecodes-2026-04-13-7628384442117049613-how-i-vibe-coded-a-warm-hand-drawn-design-superear-pt-2-bu"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-03-19-epicmap-1850.md",
-        "doc_id": "mem::note_sources_instagram_rndyrbrts-2026-05-18-DYeHzvgCURl"
+        "query_id": "seg::AF3XJT9YKpM_57",
+        "doc_id": "seg::8dGXWjpUDZA_16"
       },
       {
         "query_id": "vid::kYhb7w2GNIs",
@@ -659,6 +743,10 @@
         "doc_id": "mem::note_sources_instagram_lara.localhost-2026-07-17-Da5T6MSBBHs"
       },
       {
+        "query_id": "vid::LYDF1s0OUU0",
+        "doc_id": "vid::jdJ5jg0XSmU"
+      },
+      {
         "query_id": "seg::YmLp8qe87A0_42",
         "doc_id": "seg::Q1HOKrNeh2M_65"
       },
@@ -699,48 +787,16 @@
         "doc_id": "seg::ukCxiCR4_Us_3"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-property-mapping-and-mana"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-summary-epicmap-developer-epicmap-is-a-mappi"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-field-mapping-application"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-real-estate-mapping-appli"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-geographic-information-sy"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-property-records-and-plat"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-summary-epicmap-developer-is-a-mapping-applic"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-project-summary-epicmap-developer-i-don-t-ha"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-01-epicmap-2340.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-property-and-plat-managem"
-      },
-      {
         "query_id": "vid::xafwfGVBxos",
         "doc_id": "mem::note_sources_instagram_stephen_blum_code-2026-07-11-DaqZhEKjQp3"
       },
       {
         "query_id": "vid::xafwfGVBxos",
         "doc_id": "vid::5dEp1ZpYDUg"
+      },
+      {
+        "query_id": "vid::xafwfGVBxos",
+        "doc_id": "mem::memory_2026-07-25_codex-hook-diagnostics-on-2026-07-25-showed-27-con_d2e14c"
       },
       {
         "query_id": "vid::0iEfNt5vYWQ",
@@ -795,6 +851,66 @@
         "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri"
       },
       {
+        "query_id": "vid::BAVrwcPDa-k",
+        "doc_id": "vid::6W5_HoOKMPg"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::memory_2026-07-25_for-the-pending-claude-mem-email-registration-or-w_4f7448"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::note_sources_instagram_anubisdarkwatch-2026-06-26-DaCfTlIjo5F"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-epicmap-claude-worktrees-silly-shaw-fb5548_tech"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-nas-file-storage-architecture-synology-na"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::memory_2026-07-11_epicmap-pr-421-metadata-banner-street-view-s_5c58be"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::vLWSIGxpfYA"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::xafwfGVBxos"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::xUnRQ9vLXxo"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-usf_tech"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::eCx3SSCcISo"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "mem::note_second-brain_wiki_index"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::rAzT5lcezPs"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "mem::memory_2026-05-15_epicmap-351-sse-relay-deployed-and-live-on-the-o_5e25b5"
+      },
+      {
         "query_id": "seg::qCpY4K9jtOg_17",
         "doc_id": "seg::OZ3ZNhrPbF4_2"
       },
@@ -839,20 +955,12 @@
         "doc_id": "seg::W9PZ0vPibWk_50"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-13-ytk-3006.md",
-        "doc_id": "mem::memory_2026-07-20_built-a-full-ytk-architecture-reference-chart-tra_3b9f24"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-13-ytk-3006.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-ytk-is-a-youtube-knowledge-management-tool-that-en"
+        "query_id": "seg::gUK1imWyec0_12",
+        "doc_id": "seg::cPu3SecmgUU_8"
       },
       {
         "query_id": "vid::R1GZYfINs-k",
         "doc_id": "mem::memory_2026-07-26_opened-ytk-issue-139-to-make-recs-a-live-all-sou_2c802a"
-      },
-      {
-        "query_id": "vid::R1GZYfINs-k",
-        "doc_id": "mem::memory_2026-07-26_ytk-recommendation-backfill-completed-after-laptop_d969c2"
       },
       {
         "query_id": "vid::8GRmLR__OGQ",
@@ -875,68 +983,20 @@
         "doc_id": "seg::YERjv5J9dng_16"
       },
       {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-epicmap-3194.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-summary-epicmap-developer-epicmap-is-a-mappi"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-epicmap-3194.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-16-epic-map-developer-is-a-geospatial-mapping-appli"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-epicmap-3194.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-developer-is-a-surveying-and-geospatial"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-epicmap-3194.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-epicmap-is-a-developer-tool-for-mapping-and-survey"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-epicmap-3278.md",
-        "doc_id": "mem::memory_2026-07-25_built-the-gh-git-global-skill-claude-skills_7a8543"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-developer-is-a-note-ingestion-and-knowle"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-developer-is-a-knowledge-ingestion-system-th"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-is-a-developer-knowledge-management-system-tha"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-is-a-personal-knowledge-ingestion-system-that"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-project-summary-ytk-developer-ytk-is-a-conte"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-session-2026-04-19-implemented-phase-5i-instagr"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-18-ytk-3274.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-ytk-is-a-note-taking-system-that-ingests-content-f"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-24-epicmap-epicmap-feature-analytics-tab-3321.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-epicmap-is-a-multi-tenant-software-deployment-proj"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-24-epicmap-epicmap-feature-analytics-tab-3321.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-18-epicmap-developer-is-a-client-project-involving"
-      },
-      {
-        "query_id": "mem::inbox/memories/claude-mem/summaries/summary-2026-04-24-epicmap-epicmap-feature-analytics-tab-3321.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-epicmap-developer-is-a-multi-tenant-discovery-an"
+        "query_id": "mem::inbox/memories/users-melocoton-config/purpose.md",
+        "doc_id": "vid::5N-okeDdIuI"
       },
       {
         "query_id": "mem::inbox/memories/users-melocoton-config/purpose.md",
-        "doc_id": "vid::5N-okeDdIuI"
+        "doc_id": "vid::SVuHW7k-Ht4"
+      },
+      {
+        "query_id": "mem::inbox/memories/users-melocoton-developer-youtube-ai/tech.md",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-task-7-complete-wired-visual-frame-extraction-int"
+      },
+      {
+        "query_id": "mem::inbox/memories/users-melocoton-developer-youtube-ai/tech.md",
+        "doc_id": "mem::memory_2026-07-20_built-a-full-ytk-architecture-reference-chart-tra_3b9f24"
       },
       {
         "query_id": "vid::A8mokin_YOs",
@@ -947,8 +1007,20 @@
         "doc_id": "mem::note_second-brain_projects_ytk_session-042-brief"
       },
       {
+        "query_id": "vid::A8mokin_YOs",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-sprint-retro-apr-10-16-50-commits-major"
+      },
+      {
         "query_id": "vid::9lpbN7FXfy8",
         "doc_id": "mem::note_sources_instagram_buysiders-2026-05-11-DYM3WcIEX93"
+      },
+      {
+        "query_id": "vid::9lpbN7FXfy8",
+        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-calendar-system-and-known-dual-surface-fra"
+      },
+      {
+        "query_id": "vid::9lpbN7FXfy8",
+        "doc_id": "vid::JDG_iWYS6iI"
       },
       {
         "query_id": "vid::vR1hF_N6i_c",
@@ -993,15 +1065,15 @@
     },
     "per_bucket": {
       "memories": {
-        "ndcg@10": 0.6666495908486898,
-        "n": 79
+        "ndcg@10": 0.4316985894337097,
+        "n": 8
       },
       "segments": {
-        "ndcg@10": 0.6027803125477914,
+        "ndcg@10": 0.5980996410954915,
         "n": 44
       },
       "videos": {
-        "ndcg@10": 0.7223837386003565,
+        "ndcg@10": 0.720441286422576,
         "n": 33
       }
     }

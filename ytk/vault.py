@@ -1428,6 +1428,43 @@ def scan_exclusion(rel: Path) -> str | None:
     return None
 
 
+# Bulk imports from spring 2026: stored, mapped and readable, but kept out of
+# search, where they outranked newer notes.
+_LEGACY_TREES = ("inbox/memories/claude-mem", "inbox/memories/recovered-2026-04")
+# Hand-written notes inside those trees; these stay searchable.
+_LEGACY_EXEMPT = frozenset(
+    {
+        "2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri.md",
+        "2026-04-17-epicmap-calendar-system-and-known-dual-surface-fra.md",
+        "2026-04-17-epicmap-county-gis-integration-details-brevard.md",
+        "2026-04-17-epicmap-frontend-architecture-as-of-apr-2026-es.md",
+        "2026-04-17-epicmap-frontend-refactoring-history-phases-1-8.md",
+        "2026-04-17-epicmap-gis-and-map-layer-system-parcellayer-sing.md",
+        "2026-04-17-epicmap-major-features-shipped-jan-apr-2026-from.md",
+        "2026-04-17-epicmap-mcp-server-in-repo-server-at-epicmap-mcp.md",
+        "2026-04-17-epicmap-nas-file-storage-architecture-synology-na.md",
+        "2026-04-17-epicmap-parcel-job-lifecycle.md",
+        "2026-04-17-epicmap-permissions-auth-and-db-driven-config-t.md",
+        "2026-04-17-epicmap-plat-library-system-full-history-starte.md",
+        "2026-04-17-epicmap-plat-system-pipeline-architecture.md",
+        "2026-04-17-epicmap-project-overview-flask-sqlalchemy-pos.md",
+        "2026-04-17-epicmap-request-lifecycle-and-permissions.md",
+        "2026-04-17-epicmap-sprint-retro-apr-10-16-50-commits-major.md",
+        "2026-04-17-epicmap-workflow-feedback-rules-accumulated-acros.md",
+        "2026-04-18-phase-5h-graphify-integration-shipped-2026-04-18.md",
+        "2026-04-19-session-2026-04-19-implemented-phase-5i-instagr.md",
+        "2026-04-19-task-7-complete-wired-visual-frame-extraction-int.md",
+    }
+)
+
+
+def is_legacy(rel: Path) -> bool:
+    """Whether a vault note is stored but left out of search results."""
+    if rel.name in _LEGACY_EXEMPT:
+        return False
+    return any(rel.as_posix().startswith(tree + "/") for tree in _LEGACY_TREES)
+
+
 @dataclass
 class ReindexReport:
     """What a reindex pass actually covered.
@@ -1535,11 +1572,13 @@ def index_vault_note(md_file: Path, brain: Path) -> bool:
         return False
     rel = md_file.relative_to(brain)
     doc_id = vault_note_doc_id(md_file, brain, content)
-    meta = {
+    meta: dict[str, str | bool] = {
         "doc_id": doc_id,
         "tags": ", ".join(str(rel).split("/")[:-1]),
         "source_path": str(md_file),
     }
+    if is_legacy(rel):
+        meta["legacy"] = True
     # Frontmatter identity travels with the vector (#169): consumers like
     # build_map and /api/path otherwise re-derive titles from body text
     # and get embed markup for image-first notes.

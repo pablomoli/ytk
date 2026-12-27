@@ -1337,6 +1337,10 @@ def _memory_decay_params() -> tuple[float, float]:
     return lam, half
 
 
+# Matches notes without the key too; see vault.is_legacy.
+_SEARCHABLE: Where = {"legacy": {"$ne": True}}
+
+
 def apply_memory_decay(
     results: list[UnifiedResult],
     lam: float,
@@ -1382,7 +1386,7 @@ def similar_memories(
     col = _memories_collection()
     if col.count() == 0:
         return []
-    results = col.query(query_texts=[text], n_results=min(n * 3, col.count()))
+    results = col.query(query_texts=[text], n_results=min(n * 3, col.count()), where=_SEARCHABLE)
     out: list[MemoryNeighbor] = []
     seen: set[str] = set()
     for meta, doc, dist in zip(
@@ -1458,7 +1462,11 @@ def search_all(
 
     mcol = _memories_collection()
     if mcol.count() > 0:
-        mr = mcol.query(query_embeddings=[query_emb], n_results=min(fetch * 3, mcol.count()))
+        mr = mcol.query(
+            query_embeddings=[query_emb],
+            n_results=min(fetch * 3, mcol.count()),
+            where=_SEARCHABLE,
+        )
         seen_docs: set[str] = set()
         for meta, doc, dist in zip(
             chroma_field(mr["metadatas"], "metadatas")[0],
@@ -1551,7 +1559,9 @@ def search_vector(vector: list[float], n: int = 5) -> list[UnifiedResult]:
             )
     mcol = _memories_collection()
     if mcol.count() > 0:
-        mr = mcol.query(query_embeddings=[vector], n_results=min(n * 3, mcol.count()))
+        mr = mcol.query(
+            query_embeddings=[vector], n_results=min(n * 3, mcol.count()), where=_SEARCHABLE
+        )
         seen: set[str] = set()
         for meta, doc, dist in zip(
             chroma_field(mr["metadatas"], "metadatas")[0],
