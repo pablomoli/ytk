@@ -306,6 +306,7 @@ else:
             "PATH": f"{tmp_path}:{env['PATH']}",
             "CLAUDE_PROJECT_DIR": str(REPO_ROOT),
             "FAKE_GH_LOG": str(gh_log),
+            "YTK_WORKBOARD_CACHE": str(tmp_path / "workboard-start.json"),
             "FAKE_PROJECT_JSON": str(project_json),
             "FAKE_ISSUES_JSON": str(issues_json),
         }

@@ -106,7 +106,9 @@ def _resolve(table: dict[str, tuple[str, str]], value: str, label: str) -> tuple
     raise WorkboardError(f"Unknown {label} {value!r}. Choose one of: {', '.join(table)}")
 
 
-CACHE_PATH = Path.home() / ".ytk" / "workboard-start.json"
+CACHE_PATH = Path(
+    os.environ.get("YTK_WORKBOARD_CACHE") or Path.home() / ".ytk" / "workboard-start.json"
+)
 # Older than a day, the board is fetched before the session starts.
 CACHE_MAX_AGE = 86_400
 
