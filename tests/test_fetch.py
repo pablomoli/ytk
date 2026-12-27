@@ -140,6 +140,28 @@ def test_yt_dlp_never_writes_progress_or_logs_to_stdout():
     assert ydl.params["format"] == "x"
 
 
+def test_yt_dlp_finds_homebrew_ffmpeg_under_the_hubs_bare_path(monkeypatch, tmp_path):
+    # launchd starts the hub with PATH=/usr/bin:/bin:/usr/sbin:/sbin; clip
+    # downloads failed there with "ffmpeg is not installed".
+    from ytk import vision
+
+    brew = tmp_path / "bin"
+    brew.mkdir()
+    (brew / "ffmpeg").write_text("")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    monkeypatch.setattr(vision, "_TOOL_DIRS", (brew,))
+    import contextvars
+
+    from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+
+    def build():
+        return F._ydl({}), FFmpegPostProcessor._ffmpeg_location.get()
+
+    ydl, seen_by_partial_check = contextvars.copy_context().run(build)
+    assert ydl.params["ffmpeg_location"] == str(brew / "ffmpeg")
+    assert seen_by_partial_check == str(brew / "ffmpeg")
+
+
 # --------------------------------------------------------------- the cache key
 
 
@@ -505,6 +527,137 @@ def test_a_long_video_post_transcribes_in_the_background():
         assert f.bundle.transcript == []
 
 
+# --------------------------------------------- the second pass on the GPU
+
+HEARD_LARGE = TranscriptionResult(
+    segments=[{"start": 0.0, "duration": 2.0, "text": "Polyfork and three.js"}], status="ok"
+)
+
+
+@needs_ffmpeg
+def test_a_short_post_keeps_its_cpu_transcript_and_queues_the_gpu_pass():
+    url = "https://www.tiktok.com/@u/video/123"
+    spawned: list[list[str]] = []
+    with _reel_net(url), patch.object(F, "_spawn", lambda a, log: spawned.append(a) or 1):
+        f = F.fetch(url)
+    assert (f.bundle.transcript_origin, f.bundle.transcript[0]["text"]) == ("whisper", "said")
+    assert spawned == [[spawned[0][0], "-m", "ytk.fetch", "--refine"]]
+    assert (F._queue_dir() / f.dir.name).read_text() == f.meta["refine"]["token"]
+    assert "whisper-large-v3-turbo-mlx pass is queued" in F.render(f)
+
+
+@needs_ffmpeg
+def test_the_gpu_worker_replaces_the_transcript_and_tags_its_origin():
+    url = "https://www.tiktok.com/@u/video/123"
+    with _reel_net(url):
+        f = F.fetch(url)
+    with patch("ytk.transcript.transcribe_mlx", return_value=HEARD_LARGE) as mlx:
+        F.refine_queue()
+    assert mlx.call_args.args[1] == "mlx-community/whisper-large-v3-turbo"
+    f = F.fetch(url)
+    assert f.bundle.transcript_origin == "whisper-large-v3-turbo-mlx"
+    assert f.bundle.transcript[0]["text"] == "Polyfork and three.js"
+    assert f.meta["refine"]["status"] == "ok" and "queued" not in F.render(f)
+    assert not any(F._queue_dir().iterdir())
+
+
+@needs_ffmpeg
+def test_a_failed_gpu_pass_leaves_the_cpu_transcript_standing():
+    url = "https://www.tiktok.com/@u/video/123"
+    with _reel_net(url):
+        F.fetch(url)
+    broke = TranscriptionResult(segments=[], status="failed", error="no metal")
+    with patch("ytk.transcript.transcribe_mlx", return_value=broke):
+        F.refine_queue()
+    f = F.fetch(url)
+    assert (f.bundle.transcript_origin, f.bundle.transcript[0]["text"]) == ("whisper", "said")
+    assert (f.meta["refine"]["status"], f.meta["refine"]["error"]) == ("failed", "no metal")
+
+
+@needs_ffmpeg
+def test_a_refetch_during_the_gpu_pass_drops_the_stale_result():
+    url = "https://www.tiktok.com/@u/video/123"
+    with _reel_net(url):
+        F.fetch(url)
+
+    calls: list[str] = []
+
+    def refetch_meanwhile(media, repo):
+        calls.append(repo)
+        if len(calls) == 1:
+            with _reel_net(url):
+                F.fetch(url, refresh=True)
+            return TranscriptionResult(
+                segments=[{"start": 0.0, "duration": 1.0, "text": "stale"}], status="ok"
+            )
+        return HEARD_LARGE
+
+    with patch("ytk.transcript.transcribe_mlx", side_effect=refetch_meanwhile) as mlx:
+        F.refine_queue()
+    # The refetch queued its own pass, which the same worker then ran.
+    assert mlx.call_count == 2
+    f = F.fetch(url)
+    assert f.bundle.transcript[0]["text"] == "Polyfork and three.js"
+    assert not any(F._queue_dir().iterdir())
+
+
+@needs_ffmpeg
+def test_a_held_worker_lock_turns_a_second_worker_away():
+    import fcntl
+
+    url = "https://www.tiktok.com/@u/video/123"
+    with _reel_net(url):
+        F.fetch(url)
+    with open(F.fetch_dir() / ".refine.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        with patch("ytk.transcript.transcribe_mlx", side_effect=AssertionError("ran twice")):
+            F.refine_queue()
+        fcntl.flock(fh, fcntl.LOCK_UN)
+    assert any(F._queue_dir().iterdir())
+
+
+def test_the_gpu_pass_waits_for_a_running_background_transcript():
+    import os
+
+    with (
+        _youtube_net(_info(), caption=RuntimeError("HTTP Error 429")),
+        patch.object(F, "_spawn", return_value=os.getpid()),
+    ):
+        f = F.fetch(YT)
+    assert f.meta["refine"]["token"]
+    with patch("ytk.transcript.transcribe_mlx", side_effect=AssertionError("too early")):
+        F.refine_queue()
+    heard = TranscriptionResult(
+        segments=[{"start": 0.0, "duration": 1.0, "text": "base"}], status="ok"
+    )
+    with (
+        patch("ytk.transcript._download_audio", return_value=Path("/tmp/a.m4a")),
+        patch("ytk.transcript.transcribe_file", return_value=heard),
+    ):
+        F.transcribe_into(f.dir)
+    with (
+        patch("ytk.transcript._download_audio", return_value=Path("/tmp/a.m4a")),
+        patch("ytk.transcript.transcribe_mlx", return_value=HEARD_LARGE),
+    ):
+        F.refine_queue()
+    with patch.object(F, "_alive", return_value=False):
+        f = F.fetch(YT)
+    assert f.bundle.transcript_origin == "whisper-large-v3-turbo-mlx"
+
+
+@needs_ffmpeg
+def test_an_unset_refine_model_turns_the_second_pass_off(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("whisper_refine_model: null\nwhisper_model: small\n")
+    monkeypatch.setenv("YTK_CONFIG", str(cfg))
+    url = "https://www.tiktok.com/@u/video/123"
+    said = TranscriptionResult(segments=[{"start": 0.0, "duration": 1.0, "text": "s"}], status="ok")
+    with _reel_net(url), patch("ytk.transcript.transcribe_file", return_value=said) as cpu:
+        f = F.fetch(url)
+    assert "refine" not in f.meta
+    assert cpu.call_args.kwargs["whisper_model"] == "small"
+
+
 # ------------------------------------------------------ the curator adopts it
 
 
@@ -611,7 +764,7 @@ def test_mcp_fetch_url_returns_text_and_the_sheet():
 
     with _youtube_net(_info()):
         result = asyncio.run(mcp_server.app.call_tool("fetch_url", {"url": YT}))
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image"]
     assert content[0].text.startswith("# Simulating Galaxies")
 
@@ -626,7 +779,7 @@ def test_mcp_fetch_frames_returns_a_span_sheet():
         result = asyncio.run(
             mcp_server.app.call_tool("fetch_frames", {"url": YT, "start": 0, "end": 20})
         )
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image"]
 
 
@@ -924,5 +1077,5 @@ def test_mcp_fetch_url_shows_slides_at_full_size():
 
     with _carousel_net([_entry(1), _entry(2)]):
         result = asyncio.run(mcp_server.app.call_tool("fetch_url", {"url": POST}))
-    content = result[0] if isinstance(result, tuple) else result
+    content = result.content
     assert [c.type for c in content] == ["text", "image", "image"]

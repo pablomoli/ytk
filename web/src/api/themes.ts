@@ -1,0 +1,52 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiGet, apiSend } from "./client";
+
+export type ThemeLean = { shelf: string; posts: number };
+
+export type ThemePiece = {
+  id: string;
+  name: string;
+  terms: string[];
+  size: number;
+  disputed: number;
+  leans: ThemeLean[];
+  keys: string[];
+};
+
+export type ThemeShelf = { name: string; size: number; disputed: number; pieces: ThemePiece[] };
+
+export type ThemePost = {
+  label: string;
+  source: "instagram" | "tiktok";
+  url: string;
+  video: string | null;
+  slides: number;
+  frames: number;
+};
+
+export type ThemeBucket = { name: string; pieces: string[]; keys: string[] };
+
+export type ThemesData = {
+  target: number;
+  shelves: ThemeShelf[];
+  posts: Record<string, ThemePost>;
+  buckets: ThemeBucket[];
+};
+
+export const mediaUrl = (key: string, name: string) =>
+  `/api/themes/media/${key}/${encodeURIComponent(name)}`;
+
+export function useThemes() {
+  return useQuery({
+    queryKey: ["themes"],
+    queryFn: () => apiGet<ThemesData>("/api/themes"),
+    staleTime: Infinity,
+  });
+}
+
+export function useSaveBuckets() {
+  return useMutation({
+    mutationFn: (buckets: ThemeBucket[]) =>
+      apiSend<{ buckets: number }>("/api/themes/buckets", "PUT", { buckets }),
+  });
+}

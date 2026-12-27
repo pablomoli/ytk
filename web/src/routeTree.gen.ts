@@ -9,11 +9,14 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WordsRouteImport } from './routes/words'
 import { Route as TransitRouteImport } from './routes/transit'
+import { Route as ThemesRouteImport } from './routes/themes'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as RecsRouteImport } from './routes/recs'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as PairsRouteImport } from './routes/pairs'
 import { Route as PacketRouteImport } from './routes/packet'
 import { Route as OrbRouteImport } from './routes/orb'
 import { Route as MapRouteImport } from './routes/map'
@@ -22,17 +25,29 @@ import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as GrowthRouteImport } from './routes/growth'
 import { Route as GardenRouteImport } from './routes/garden'
 import { Route as GalaxyRouteImport } from './routes/galaxy'
+import { Route as FieldRouteImport } from './routes/field'
 import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as AtlasRouteImport } from './routes/atlas'
+import { Route as ArtsyRouteImport } from './routes/artsy'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PacketIndexRouteImport } from './routes/packet.index'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as PacketIdRouteImport } from './routes/packet.$id'
 import { Route as DocsSectionRouteImport } from './routes/docs.$section'
 
+const WordsRoute = WordsRouteImport.update({
+  id: '/words',
+  path: '/words',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TransitRoute = TransitRouteImport.update({
   id: '/transit',
   path: '/transit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ThemesRoute = ThemesRouteImport.update({
+  id: '/themes',
+  path: '/themes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TagsRoute = TagsRouteImport.update({
@@ -53,6 +68,11 @@ const RecsRoute = RecsRouteImport.update({
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PairsRoute = PairsRouteImport.update({
+  id: '/pairs',
+  path: '/pairs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PacketRoute = PacketRouteImport.update({
@@ -95,6 +115,11 @@ const GalaxyRoute = GalaxyRouteImport.update({
   path: '/galaxy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FieldRoute = FieldRouteImport.update({
+  id: '/field',
+  path: '/field',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChannelsRoute = ChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
@@ -103,6 +128,11 @@ const ChannelsRoute = ChannelsRouteImport.update({
 const AtlasRoute = AtlasRouteImport.update({
   id: '/atlas',
   path: '/atlas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArtsyRoute = ArtsyRouteImport.update({
+  id: '/artsy',
+  path: '/artsy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -133,8 +163,10 @@ const DocsSectionRoute = DocsSectionRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
   '/growth': typeof GrowthRoute
@@ -143,11 +175,14 @@ export interface FileRoutesByFullPath {
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
   '/packet': typeof PacketRouteWithChildren
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs/': typeof DocsIndexRoute
@@ -155,8 +190,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
   '/growth': typeof GrowthRoute
@@ -164,11 +201,14 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryRoute
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs': typeof DocsIndexRoute
@@ -177,8 +217,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/artsy': typeof ArtsyRoute
   '/atlas': typeof AtlasRoute
   '/channels': typeof ChannelsRoute
+  '/field': typeof FieldRoute
   '/galaxy': typeof GalaxyRoute
   '/garden': typeof GardenRoute
   '/growth': typeof GrowthRoute
@@ -187,11 +229,14 @@ export interface FileRoutesById {
   '/map': typeof MapRoute
   '/orb': typeof OrbRoute
   '/packet': typeof PacketRouteWithChildren
+  '/pairs': typeof PairsRoute
   '/profile': typeof ProfileRoute
   '/recs': typeof RecsRoute
   '/settings': typeof SettingsRoute
   '/tags': typeof TagsRoute
+  '/themes': typeof ThemesRoute
   '/transit': typeof TransitRoute
+  '/words': typeof WordsRoute
   '/docs/$section': typeof DocsSectionRoute
   '/packet/$id': typeof PacketIdRoute
   '/docs/': typeof DocsIndexRoute
@@ -201,8 +246,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/field'
     | '/galaxy'
     | '/garden'
     | '/growth'
@@ -211,11 +258,14 @@ export interface FileRouteTypes {
     | '/map'
     | '/orb'
     | '/packet'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs/'
@@ -223,8 +273,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/field'
     | '/galaxy'
     | '/garden'
     | '/growth'
@@ -232,11 +284,14 @@ export interface FileRouteTypes {
     | '/library'
     | '/map'
     | '/orb'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs'
@@ -244,8 +299,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/artsy'
     | '/atlas'
     | '/channels'
+    | '/field'
     | '/galaxy'
     | '/garden'
     | '/growth'
@@ -254,11 +311,14 @@ export interface FileRouteTypes {
     | '/map'
     | '/orb'
     | '/packet'
+    | '/pairs'
     | '/profile'
     | '/recs'
     | '/settings'
     | '/tags'
+    | '/themes'
     | '/transit'
+    | '/words'
     | '/docs/$section'
     | '/packet/$id'
     | '/docs/'
@@ -267,8 +327,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ArtsyRoute: typeof ArtsyRoute
   AtlasRoute: typeof AtlasRoute
   ChannelsRoute: typeof ChannelsRoute
+  FieldRoute: typeof FieldRoute
   GalaxyRoute: typeof GalaxyRoute
   GardenRoute: typeof GardenRoute
   GrowthRoute: typeof GrowthRoute
@@ -277,22 +339,39 @@ export interface RootRouteChildren {
   MapRoute: typeof MapRoute
   OrbRoute: typeof OrbRoute
   PacketRoute: typeof PacketRouteWithChildren
+  PairsRoute: typeof PairsRoute
   ProfileRoute: typeof ProfileRoute
   RecsRoute: typeof RecsRoute
   SettingsRoute: typeof SettingsRoute
   TagsRoute: typeof TagsRoute
+  ThemesRoute: typeof ThemesRoute
   TransitRoute: typeof TransitRoute
+  WordsRoute: typeof WordsRoute
   DocsSectionRoute: typeof DocsSectionRoute
   DocsIndexRoute: typeof DocsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/words': {
+      id: '/words'
+      path: '/words'
+      fullPath: '/words'
+      preLoaderRoute: typeof WordsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/transit': {
       id: '/transit'
       path: '/transit'
       fullPath: '/transit'
       preLoaderRoute: typeof TransitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/themes': {
+      id: '/themes'
+      path: '/themes'
+      fullPath: '/themes'
+      preLoaderRoute: typeof ThemesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tags': {
@@ -321,6 +400,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pairs': {
+      id: '/pairs'
+      path: '/pairs'
+      fullPath: '/pairs'
+      preLoaderRoute: typeof PairsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/packet': {
@@ -379,6 +465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GalaxyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/field': {
+      id: '/field'
+      path: '/field'
+      fullPath: '/field'
+      preLoaderRoute: typeof FieldRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/channels': {
       id: '/channels'
       path: '/channels'
@@ -391,6 +484,13 @@ declare module '@tanstack/react-router' {
       path: '/atlas'
       fullPath: '/atlas'
       preLoaderRoute: typeof AtlasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/artsy': {
+      id: '/artsy'
+      path: '/artsy'
+      fullPath: '/artsy'
+      preLoaderRoute: typeof ArtsyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -446,8 +546,10 @@ const PacketRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ArtsyRoute: ArtsyRoute,
   AtlasRoute: AtlasRoute,
   ChannelsRoute: ChannelsRoute,
+  FieldRoute: FieldRoute,
   GalaxyRoute: GalaxyRoute,
   GardenRoute: GardenRoute,
   GrowthRoute: GrowthRoute,
@@ -456,11 +558,14 @@ const rootRouteChildren: RootRouteChildren = {
   MapRoute: MapRoute,
   OrbRoute: OrbRoute,
   PacketRoute: PacketRouteWithChildren,
+  PairsRoute: PairsRoute,
   ProfileRoute: ProfileRoute,
   RecsRoute: RecsRoute,
   SettingsRoute: SettingsRoute,
   TagsRoute: TagsRoute,
+  ThemesRoute: ThemesRoute,
   TransitRoute: TransitRoute,
+  WordsRoute: WordsRoute,
   DocsSectionRoute: DocsSectionRoute,
   DocsIndexRoute: DocsIndexRoute,
 }

@@ -153,6 +153,50 @@ def test_session_context_reports_unavailable_board_without_blocking_startup(monk
     }
 
 
+def test_startup_uses_the_saved_board_until_it_is_a_day_old(monkeypatch):
+    fetches, refreshes = [], []
+    monkeypatch.setattr(workboard, "get_snapshot", lambda: fetches.append(1) or _snapshot())
+    monkeypatch.setattr(workboard, "_refresh_in_background", lambda: refreshes.append(1))
+    live = workboard.format_snapshot(_snapshot())
+
+    assert workboard.startup_text() == live
+    assert (len(fetches), len(refreshes)) == (1, 0)
+
+    assert workboard.startup_text().startswith(f"{live}\nBoard as of 0 min ago")
+    assert (len(fetches), len(refreshes)) == (1, 1)
+
+    saved = json.loads(workboard.CACHE_PATH.read_text())
+    saved["at"] -= workboard.CACHE_MAX_AGE + 1
+    workboard.CACHE_PATH.write_text(json.dumps(saved))
+    assert workboard.startup_text() == live
+    assert (len(fetches), len(refreshes)) == (2, 1)
+
+
+def test_startup_survives_a_damaged_saved_board(monkeypatch):
+    monkeypatch.setattr(workboard, "get_snapshot", _snapshot)
+    workboard.CACHE_PATH.write_text("{")
+    assert workboard.startup_text() == workboard.format_snapshot(_snapshot())
+
+
+def test_changing_the_board_drops_the_saved_copy(monkeypatch):
+    client = type(
+        "Client",
+        (),
+        {
+            "set_stage": lambda self, *a: _snapshot().next_ready,
+            "set_fields": lambda self, *a, **k: _snapshot().next_ready,
+        },
+    )
+    monkeypatch.setattr(workboard, "WorkboardClient", client)
+    for change in (
+        lambda: workboard.set_issue_stage(1, "ready"),
+        lambda: workboard.set_issue_fields(1, stage="ready"),
+    ):
+        workboard.CACHE_PATH.write_text("{}")
+        change()
+        assert not workboard.CACHE_PATH.exists()
+
+
 @pytest.mark.parametrize("command", ["next", "list"])
 def test_read_commands_report_github_failures_cleanly(monkeypatch, command):
     def fail() -> WorkboardSnapshot:
@@ -262,6 +306,7 @@ else:
             "PATH": f"{tmp_path}:{env['PATH']}",
             "CLAUDE_PROJECT_DIR": str(REPO_ROOT),
             "FAKE_GH_LOG": str(gh_log),
+            "YTK_WORKBOARD_CACHE": str(tmp_path / "workboard-start.json"),
             "FAKE_PROJECT_JSON": str(project_json),
             "FAKE_ISSUES_JSON": str(issues_json),
         }

@@ -97,19 +97,19 @@ class TestParkStaleAsks:
         ask_id = asks.raise_intent_ask(conn, item)
         _age_ask(conn, ask_id, 15)
         loop.sweep(conn)
-        assert ledger.item_state(conn, item) == "dropped"
+        assert ledger.item_state(conn, item) == "asking"
 
 
 class TestIntentExpiry:
-    def test_past_window_drops_with_archive_detail(self, conn):
+    def test_past_window_goes_quiet_and_keeps_the_save(self, conn):
         item = _seed(conn, url="https://www.youtube.com/watch?v=expire00000")
         ledger.insert_activity(conn, item, actor="loop", action="read", to_state="read")
         ask_id = asks.raise_intent_ask(conn, item)
         _age_ask(conn, ask_id, 8)
         loop.sweep(conn)
-        assert ledger.item_state(conn, item) == "dropped"
+        assert ledger.item_state(conn, item) == "asking"
         row = conn.execute(
-            "SELECT actor, reason, detail FROM activity WHERE item_id = ? AND to_state = 'dropped'",
+            "SELECT actor, reason, detail FROM activity WHERE item_id = ? AND action = 'expire'",
             (item,),
         ).fetchone()
         assert row["actor"] == "sweep"
@@ -119,6 +119,10 @@ class TestIntentExpiry:
         out = conn.execute("SELECT answered_at FROM outbox WHERE ask_id = ?", (ask_id,)).fetchone()
         assert out["answered_at"] is not None
         assert conn.execute("SELECT count(*) FROM answers").fetchone()[0] == 0
+        assert asks.answer_ask(conn, ask_id, choice="intent", text="late, still counts")
+        loop.sweep(conn)
+        expired = "SELECT count(*) FROM activity WHERE item_id = ? AND action = 'expire'"
+        assert conn.execute(expired, (item,)).fetchone()[0] == 1
 
     def test_inside_window_untouched(self, conn):
         item = _seed(conn)

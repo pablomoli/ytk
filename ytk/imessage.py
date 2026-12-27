@@ -20,6 +20,8 @@ from .enrich import Enrichment, enrich_content
 # Chosen as "$$" because it is one symbol-layer tap away on the iOS keyboard,
 # and (unlike a leading "/") never trips parse_txt's attachment filter.
 MARKER = "$$"
+# Status texts the tools send to the self-chat open with this; the capture skips them.
+BOT_PREFIX = "[ytk] "
 
 
 @dataclass
@@ -143,13 +145,36 @@ def read_recent(
     for date, text, blob in rows:
         body = text if (text and text.strip()) else decode_attributed_body(blob or b"")
         body = (body or "").replace("￼", "").strip()  # drop attachment placeholders
-        if not body:
+        if not body or body.startswith(BOT_PREFIX.strip()):
             continue
         dt = datetime.fromtimestamp(date / 1e9 + _APPLE_EPOCH)
         messages.append(MessageEntry(sender="Me", timestamp=dt.strftime(_EXPORT_TS_FMT), text=body))
 
     date0 = messages[0].timestamp.rsplit(" ", 2)[0] if messages else ""
     return MessageThread(contact=self_id, date=date0, messages=messages)
+
+
+def send_self(text: str, self_id: str | None = None) -> None:
+    """Text the owner's self-chat through Messages; the prefix keeps it out of the capture."""
+    import os
+
+    if self_id is None:
+        from dotenv import load_dotenv
+
+        load_dotenv(Path.home() / ".ytk" / ".env")
+        self_id = os.environ.get("IMESSAGE_SELF", "")
+    if not self_id:
+        raise RuntimeError("IMESSAGE_SELF is not set")
+    script = [
+        "on run argv",
+        'tell application "Messages"',
+        "set svc to 1st account whose service type = iMessage",
+        "send (item 2 of argv) to participant (item 1 of argv) of svc",
+        "end tell",
+        "end run",
+    ]
+    args = [a for line in script for a in ("-e", line)]
+    subprocess.run(["osascript", *args, self_id, BOT_PREFIX + text], check=True, timeout=30)
 
 
 def _parse_ts(timestamp: str) -> datetime | None:

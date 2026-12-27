@@ -243,3 +243,5 @@ are in the ledger), then decide between audit and one round on the number.
 2. Run the quality instrument after about 15 deliberate silent captures.
 3. Step 4 calibration, then the grader decision.
 4. Step 5 as daily use asks for it.
+
+> **Later (2026-12-04):** the next layer is the content record, `content-record.md`: one pass per pending item that the sorter and the curator both read.

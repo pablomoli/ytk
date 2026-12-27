@@ -14,7 +14,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
@@ -43,10 +43,17 @@ async def _lifespan(app: FastAPI):
     hub.probe_capture_health()
     hub.start_imessage_watcher()
     hub.warm_search()
+    # the field's first word and first reading otherwise wait 10 to 25 s after a restart
+    from ytk.ui import words
+
+    words.warm()
     # The curator loop (#197 P5): single writer, hosted here behind the
     # hub singleton lock (#38).
     hub.start_loop()
-    yield
+    # A mounted route never runs its own lifespan; without this every /mcp
+    # request fails with "Task group is not initialized".
+    async with _mcp_sessions.run():
+        yield
     hub.stop_loop()
 
 
@@ -68,6 +75,20 @@ from datetime import UTC, datetime
 from fastapi.staticfiles import StaticFiles
 
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+# The MCP tools, served from this process so every Claude session shares its
+# one embedding model (#224). Registered before the page fallback, which
+# would otherwise swallow /mcp. No idle timeout: a session sits for hours.
+from ytk.mcp_server import app as _mcp
+
+app.router.routes.extend(_mcp.streamable_http_app(session_idle_timeout=None).routes)
+# Each streamable_http_app() call makes a new manager; hold the one these
+# routes use.
+_mcp_sessions = _mcp.session_manager
+
+from ytk.ui.listen_drain import ListenDrain
+
+app.add_middleware(ListenDrain)
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +198,20 @@ async def queue_add_api(req: QueueAddRequest):
 
     added = hub.queue_add(req.urls)
     return {"added": added, "pending": len(hub.queue_items())}
+
+
+class QueueDropRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/queue/drop")
+async def queue_drop_api(req: QueueDropRequest):
+    from ytk.ui import hub
+
+    try:
+        return {"pending": hub.queue_drop(req.url)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/queue/refresh")
@@ -718,6 +753,391 @@ def profile_run_api():
     except SynthesisTooSparse as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"generated_at": snap.generated_at, "themes": len(snap.themes)}
+
+
+@app.get("/api/themes")
+def themes_get():
+    from ytk.ui import themes
+
+    try:
+        return themes.load()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.put("/api/themes/buckets")
+async def themes_buckets_put(request: Request):
+    from ytk.ui import themes
+
+    try:
+        saved = themes.save_buckets((await request.json()).get("buckets"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"buckets": saved}
+
+
+@app.get("/api/words")
+def words_list():
+    from ytk.ui import words
+
+    return {"words": words.list_words()}
+
+
+@app.post("/api/words")
+async def words_create(request: Request):
+    from ytk.ui import words
+
+    try:
+        body = await request.json()
+        seed = [str(k) for k in body.get("seed") or []]
+        return {"slug": words.create_word(str(body.get("name") or ""), seed=seed)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/words/{slug}")
+def words_get(slug: str):
+    from ytk.ui import words
+
+    try:
+        w = words.load_word(slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    # The seed holds every post key; the page never reads it.
+    return {k: v for k, v in w.items() if k != "seed"}
+
+
+@app.post("/api/words/{slug}/step")
+async def words_step(slug: str, request: Request):
+    """Save the labels, then hand back the next posts and how well the word is learned."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import themes, words
+
+    body = await request.json()
+    rev = body.get("rev")
+    if not isinstance(rev, int):
+        # Every save names the revision it was read at, so an older tab cannot undo a newer one.
+        raise HTTPException(
+            status_code=422, detail="reload the page: this one predates saving safely"
+        )
+    try:
+        labels = words.save_word(
+            slug, body.get("yes"), body.get("seen"), no=body.get("no"), rev=rev
+        )
+        n = max(0, min(int(body.get("n") or 0), 30))
+        exclude = [str(k) for k in body.get("exclude") or []]
+    except words.Stale as stale:
+        return {"stale": stale.current}
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    def run() -> dict[str, Any]:
+        order = words.stack_order(list(themes.load()["posts"]))
+        yes, seen, no = labels["yes"], labels["seen"], labels["no"]
+        w = words.load_word(slug)
+        seed = w["seed"]
+        if n and not seed and len(yes) < words.WARMUP:
+            # Nothing taught yet: start from a search for the word instead of random pages.
+            from ytk import store
+
+            posts = themes.load()["posts"]
+            captions = {k: str(p.get("label") or "") for k, p in posts.items()}
+            seed = words.seed_by_search(slug, store._embed_query(w["name"]), captions)
+        picks = words.step(slug, order, yes, seen, exclude, n, no=no, seed=seed)
+        stats = words.stats(slug, yes, seen, no=no)
+        return {"picks": picks, "stats": stats, "rev": labels["rev"]}
+
+    return await run_in_threadpool(run)
+
+
+@app.get("/api/words/{slug}/looks")
+async def words_looks(slug: str):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    try:
+        return await run_in_threadpool(words.looks, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/words/{slug}/looks/member")
+async def words_look_member(slug: str, request: Request):
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.set_look_member(
+            slug, str(body.get("look") or ""), str(body.get("key") or ""), bool(body.get("member"))
+        )
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="no such look or post")
+    return {"ok": True}
+
+
+@app.post("/api/words/{slug}/looks/note")
+async def words_look_note(slug: str, request: Request):
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.save_look_note(slug, str(body.get("look") or ""), body.get("agree"), body.get("note"))
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="no such look")
+    return {"ok": True}
+
+
+@app.get("/api/words/{slug}/scores")
+async def words_scores(slug: str):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    try:
+        return await run_in_threadpool(words.scores, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/words/{slug}/judge")
+async def words_judge(slug: str, request: Request):
+    """One verdict from the field, then the scores as the model now reads them."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        words.judge(slug, str(body.get("key") or ""), str(body.get("verdict") or ""))
+        return await run_in_threadpool(words.scores, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/field")
+def field_data():
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "field.json"
+    if not f.is_file():
+        raise HTTPException(
+            status_code=404, detail="not baked: uv run python scripts/field_bake.py"
+        )
+    return FileResponse(f, media_type="application/json")
+
+
+@app.get("/api/field/kin")
+async def field_kin():
+    """Each post's nearest posts per model, and how far the image models agree about it."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    out = await run_in_threadpool(words.kin)
+    if out is None:
+        raise HTTPException(status_code=503, detail="vectors still loading")
+    return out
+
+
+@app.post("/api/field/shared")
+async def field_shared(request: Request):
+    """What a brushed handful of posts have in common that the rest do not."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import themes, words
+
+    keys = [str(k) for k in (await request.json()).get("keys") or []][:2000]
+
+    def run() -> dict[str, Any]:
+        posts = themes.load()["posts"]
+        return words.shared(keys, {k: str(p.get("label") or "") for k, p in posts.items()})
+
+    return await run_in_threadpool(run)
+
+
+@app.post("/api/field/keep")
+async def field_keep(request: Request):
+    """Keep a brushed handful as a new word: they are its first posts that fit."""
+    from ytk.ui import words
+
+    body = await request.json()
+    try:
+        slug = words.create_word(str(body.get("name") or ""))
+        # a name that is already a word gains the handful; its earlier answers stay
+        w = words.load_word(slug)
+        judged = {*w["yes"], *w["seen"], *w["no"]}
+        fresh = [str(k) for k in body.get("keys") or [] if str(k) not in judged]
+        words.save_word(slug, w["yes"] + fresh, w["seen"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"slug": slug}
+
+
+@app.get("/api/field/creators")
+async def field_creators():
+    """Who made each post, so the page can gather a creator's posts."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import words
+
+    return {"by": await run_in_threadpool(words.creators)}
+
+
+@app.get("/api/field/atlas.jpg")
+def field_atlas():
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "atlas.jpg"
+    if not f.is_file():
+        raise HTTPException(status_code=404, detail="not baked")
+    return FileResponse(f)
+
+
+@app.get("/api/field/tile/{key}.jpg")
+def field_tile(key: str):
+    """One post up close: its cover on the left half, its depth on the right."""
+    import re
+
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "tiles" / f"{key}.jpg"
+    if not re.fullmatch(r"[0-9a-f]{12}", key) or not f.is_file():
+        raise HTTPException(status_code=404, detail="no tile")
+    # a tile only changes with a bake: let the browser keep it for the day
+    return FileResponse(f, headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/field/moving")
+def field_moving():
+    """The posts whose video has depth for every frame (scripts/field_video_depth.py)."""
+    from ytk.ui import words
+
+    d = words.CONTENT / "field" / "video"
+    found = d.glob("[0-9a-f]*.mp4") if d.is_dir() else []
+    return {"keys": sorted(f.stem for f in found if "." not in f.stem)}
+
+
+@app.get("/api/field/video/{key}.mp4")
+def field_video(key: str):
+    """One post's video, twice as wide: the picture on the left, its depth on the right."""
+    import re
+
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import words
+
+    f = words.CONTENT / "field" / "video" / f"{key}.mp4"
+    if not re.fullmatch(r"[0-9a-f]{12}", key) or not f.is_file():
+        raise HTTPException(status_code=404, detail="no video")
+    return FileResponse(f, media_type="video/mp4")
+
+
+@app.get("/api/pairs")
+async def pairs_state():
+    """Where the pairs sitting is, and the next pair to show."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    return await run_in_threadpool(pairs.state)
+
+
+@app.post("/api/pairs/answer")
+async def pairs_answer(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    body = await request.json()
+    try:
+        return await run_in_threadpool(pairs.answer, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/pairs/word/{slug}")
+async def pairs_word(slug: str):
+    """Two posts a word's model cannot place: which is more of the word."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    try:
+        return await run_in_threadpool(pairs.word_pair, slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+
+@app.post("/api/pairs/word/{slug}")
+async def pairs_word_answer(slug: str, request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    body = await request.json()
+    try:
+        return await run_in_threadpool(pairs.word_answer, slug, body)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/api/pairs/readout")
+async def pairs_readout(early: bool = False):
+    """What the answers say; closed while the sitting runs, so it cannot steer the answers."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import pairs
+
+    if not early and not (await run_in_threadpool(pairs.state))["complete"]:
+        raise HTTPException(status_code=409, detail="the sitting is not finished")
+    return await run_in_threadpool(pairs.readout)
+
+
+@app.get("/api/words/{slug}/readback")
+async def words_readback(slug: str, top: int = 48):
+    from starlette.concurrency import run_in_threadpool
+
+    from ytk.ui import themes, words
+
+    try:
+        w = words.load_word(slug)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no word {slug!r}")
+
+    def run() -> dict[str, Any]:
+        posts = themes.load()["posts"]
+        labels = {k: str(p.get("label") or "") for k, p in posts.items()}
+        return words.readback(
+            slug, w["yes"], w["seen"], labels, top=max(1, min(top, 600)), no=w["no"]
+        )
+
+    return await run_in_threadpool(run)
+
+
+@app.get("/api/themes/media/{key}/{name}")
+def themes_media(key: str, name: str):
+    from fastapi.responses import FileResponse
+
+    from ytk.ui import themes
+
+    path = themes.media_path(key, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="no such media")
+    return FileResponse(path)
 
 
 _GARDEN_BUCKETS_PATH = user_path("garden_buckets.yaml", "grove_buckets.yaml")
@@ -1325,15 +1745,19 @@ async def garden_e7_response(resp: E7Response):
 
 # module-level so tests monkeypatch the path; /api/map resolves its own copy
 _ORB_MAP = Path.home() / ".ytk" / "map.json"
+_ORB_BAKE = Path.home() / ".ytk" / "orb-spike"
 
 
 @app.get("/api/orb")
 async def orb_api():
     """The /orb sphere gallery: content points + precomputed sphere layouts.
     Thin by design — every coordinate comes from build_map.py --attach-sphere."""
-    if not _ORB_MAP.exists():
+    # the baked copy carries each tile's neighbors and the seats of newer notes
+    baked = _ORB_BAKE / "map.json"
+    source = baked if baked.exists() else _ORB_MAP
+    if not source.exists():
         raise HTTPException(status_code=404, detail="No map built yet")
-    data = json.loads(_ORB_MAP.read_text())
+    data = json.loads(source.read_text())
     sphere = (data.get("content") or {}).get("sphere")
     if not sphere:
         raise HTTPException(
@@ -1349,12 +1773,63 @@ async def orb_api():
             "d": p.get("d") or None,
             "th": p.get("th", -1),
             "thumb": p.get("thumb") or None,
+            "ar": p.get("ar"),  # spike: thumbnail width/height when known
+            "a": p.get("a") or None,  # spike: day the note was added, the order tiles arrive in
         }
         for p in data["points"]
         if "c3" in p
     ]
     themes = [g.get("label", "") for g in data["content"].get("groups", [])]
     return {"points": points, "themes": themes, "sphere": sphere}
+
+
+def _orb_baked(name: str) -> Path:
+    f = _ORB_BAKE / name
+    if not f.is_file():
+        raise HTTPException(
+            status_code=404, detail="orb extras not baked: scripts/orb_spike/bake.sh"
+        )
+    return f
+
+
+@app.get("/api/orb-ring")
+def orb_ring():
+    """The pending ring around the orb: one seat per queued item."""
+    from fastapi.responses import FileResponse
+
+    return FileResponse(_orb_baked("ring.json"), media_type="application/json")
+
+
+@app.get("/api/orb-ring.jpg")
+def orb_ring_atlas():
+    from fastapi.responses import FileResponse
+
+    return FileResponse(_orb_baked("ring.jpg"), media_type="image/jpeg")
+
+
+@app.get("/api/orb-search")
+def orb_search(q: str = "", n: int = 12):
+    """A query scored against the orb's own tile vectors; writes no search log."""
+    from ytk.ui import orb
+
+    _orb_baked("orb_vecs.npy")
+    return orb.search(q, max(1, min(n, 50)))
+
+
+@app.get("/api/orb-pending")
+def orb_pending(u: str, n: int = 6):
+    from ytk.ui import orb
+
+    _orb_baked("queue.json")
+    return orb.pending(u, max(1, min(n, 20)))
+
+
+@app.get("/api/orb-queue")
+def orb_queue():
+    from ytk.ui import orb
+
+    _orb_baked("ring.json")
+    return orb.queue()
 
 
 @app.get("/api/galaxy")
@@ -1587,6 +2062,11 @@ _SPA_ROUTES = {
     "docs",
     "transit",
     "packet",
+    "themes",
+    "artsy",
+    "words",
+    "pairs",
+    "field",
 }
 
 # /docs/<NN-slug> section pages; /docs/settings never reaches the catch-all

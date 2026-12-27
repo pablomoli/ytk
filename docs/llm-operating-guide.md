@@ -8,12 +8,18 @@ disagree, the guide wins.
 ## 1. The vault structure contract
 
 Vault root: `$OBSIDIAN_VAULT_PATH` (iCloud Obsidian vault). All ytk content
-lives under `second-brain/`. Every `vault_write`/`vault_read` path is
-**relative to the vault root and must start with `second-brain/`**.
+lives under `second-brain/`. **Every vault tool takes and prints one path
+form: relative to the vault root, starting with `second-brain/`.** That
+covers `vault_read`, `vault_write`, `vault_remember`'s `update_path`, and the
+paths the tools print back (`source:` lines in search results, "Memory
+stored", the similar-memories list), so a printed path can be passed to any
+tool unchanged. A path without the prefix is not guessed at: the vault root
+has its own `me/` and `projects/`, so `vault_read` fails and names the
+`second-brain/` path it found instead. `vault_write` refuses any path outside
+`second-brain/`: the rest of the vault is hand-written notes.
 
 | Path | What goes there | What NEVER goes there |
 |---|---|---|
-| `second-brain/wiki/hot.md` | Latest project state + commands. Overwrite, keep short. | History, briefs, anything you'd want to keep |
 | `second-brain/wiki/index.md` | One-line pointers to vault content. Update when you add files. | Content itself |
 | `second-brain/projects/<slug>/` | Session briefs, specs, decision docs | Ingested media, memories |
 | `second-brain/me/profile.md` | Generated interest profile (`ytk profile` owns it) | Hand-written notes — regeneration overwrites |
@@ -26,9 +32,22 @@ asking for one.
 
 ## 2. Which MCP tool for which job
 
+The tools are served by the hub (`http://127.0.0.1:6969/mcp`), one process
+for every session. Three consequences:
+
+- **Tools missing from a session means the hub is down.** `ytk ui status`,
+  then `launchctl kickstart -k gui/501/com.ytk.hub`, then `/mcp` to
+  reconnect. A hub restart drops the tools for a few seconds; the session
+  reconnects on its next call.
+- **A tool change is not live until the hub runs it.** Editing
+  `ytk/mcp_server.py` needs `./scripts/post-merge-reinstall.sh` (reinstall
+  plus hub restart).
+- **A failed tool returns its reason** (`FileNotFoundError: Note not found:
+  ...`); the traceback is in `~/.ytk/logs/hub.log`.
+
 | Job | Tool | Not |
 |---|---|---|
-| Load context at session start | `vault_read` on hot.md, index.md, memory MOC | Globbing the vault filesystem |
+| Load context at session start | The brief the SessionStart hook prints, then `vault_read` on the note it names | Reading `wiki/index.md` whole, globbing the vault filesystem |
 | Find a past decision / note / video | `vault_search` (semantic, all collections) | Grepping the vault |
 | Capture a decision, learning, or fact | `vault_remember` (writes the atom AND indexes it) | `vault_write` into inbox/memories by hand |
 | Write/overwrite a specific note (brief, spec, wiki) | `vault_write` (also indexes) | Writing files directly with Write/Bash — that skips the index |
@@ -71,11 +90,9 @@ near-duplicate — search first (`vault_search`), then write.
 ## 5. Session rituals
 
 Start (in order):
-1. `vault_read("second-brain/wiki/hot.md")`
-2. `vault_read("second-brain/wiki/index.md")`
-3. `vault_read("second-brain/inbox/memories/index.md")`, drill into the
-   relevant project atoms
-4. `vault_search` for anything the task mentions that you don't recognize
+1. Read the brief the SessionStart hook prints (git state, last session's next steps)
+2. `vault_read` the session note it names if the task continues that work
+3. `vault_search` for anything the task mentions that you don't recognize
 
 End (non-negotiable):
 1. Write the session brief in the vault only, or a planning brief for planning
@@ -84,8 +101,7 @@ End (non-negotiable):
    citation rung of #96's evidence ladder — before it existed, 56 briefs
    held one source reference, and reuse was only visible through claude-mem
    exhaust. Omit the section only if no notes were read.
-2. Update `wiki/index.md` if you added vault files; refresh `wiki/hot.md` if
-   project state changed.
+2. Update `wiki/index.md` if you added vault files.
 3. `vault_remember` a 2–5 sentence summary of decisions/learnings, tagged
    with the project slug.
 4. Clean git tree: commit in coherent logical commits, push. Nothing

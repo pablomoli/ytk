@@ -50,7 +50,7 @@ flowchart TD
   A[ytk] --> B[CLI]
   A --> C[Local hub]
   A --> D[Obsidian vault]
-  A --> E[MCP server]
+  C --> E[MCP tools at /mcp]
   B --> F[Capture commands]
   B --> G[Search commands]
   C --> H[Inbox]
@@ -152,17 +152,20 @@ package reinstalls because it keys on the app's launcher stub.
 
 ## Claude Code integration
 
-`ytk` ships an MCP server through the `ytk-mcp` entry point. It exposes tools
-for vault reads, writes, semantic search, remembering facts, reindexing, and
-visual similarity.
+The hub serves ytk's MCP tools at `/mcp`: vault reads, writes, semantic
+search, remembering facts, reindexing, fetching a URL's content, and the
+curator and work-board verbs. Every Claude session connects to that one
+process, so the embedding model is loaded once however many sessions are open.
 
 ```bash
-# with the CLI installed globally
-claude mcp add --scope user ytk -- ytk-mcp
-
-# or from a checkout
-claude mcp add --scope user ytk -- uv run --directory /path/to/ytk ytk-mcp
+claude mcp add --transport http --scope user ytk http://127.0.0.1:6969/mcp
 ```
+
+The tools exist only while the hub runs. If they are missing from a session,
+check `ytk ui status`, restart the hub with
+`launchctl kickstart -k gui/501/com.ytk.hub`, and reconnect with `/mcp`. There
+is no per-session server to fall back to: one started per session loaded its
+own copy of the embedding model, about 2 GB each.
 
 This lets a Claude Code session search everything you have saved and write
 decisions or memories back into the vault.

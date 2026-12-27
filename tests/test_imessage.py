@@ -228,3 +228,20 @@ def test_as_thread_carries_session_date_and_text():
     sub = session.as_thread()
     assert sub.date == "Apr 19, 2026"
     assert [m.text for m in sub.messages] == ["one", "two"]
+
+
+def test_read_recent_skips_the_tools_own_status_texts(tmp_path):
+    from ytk.imessage import _APPLE_EPOCH, BOT_PREFIX
+
+    now = datetime(2026, 4, 19, 20, 0, 0)
+    apple = int((now - timedelta(minutes=5)).timestamp() - _APPLE_EPOCH) * 1_000_000_000
+    db = tmp_path / "chat.db"
+    _make_chatdb(
+        db,
+        [
+            ("+1555", apple, BOT_PREFIX + "GPU run done", None, 1),
+            ("+1555", apple + 1, "a real note", None, 1),
+        ],
+    )
+    thread = read_recent(days=3, now=now, self_id="+1555", db_path=db)
+    assert [m.text for m in thread.messages] == ["a real note"]

@@ -566,6 +566,8 @@ def sweep(conn: sqlite3.Connection) -> SweepStats:
         if evidence.retry_parked(conn, item_id, actor="sweep"):
             stats.recovered += 1
 
+    # An unanswered save leaves the digest but stays asking: silence is not a
+    # drop, and the ask can still be answered by id.
     for ask in _open_asks(conn, ("intent missing",)):
         proposal = cast("dict[str, Any]", json.loads(ask["proposal"]))
         window = int(proposal.get("window_days", 7))
@@ -586,8 +588,6 @@ def sweep(conn: sqlite3.Connection) -> SweepStats:
             item_id,
             actor="sweep",
             action="expire",
-            from_state=ledger.item_state(conn, item_id),
-            to_state="dropped",
             reason="intent window expired",
             detail=json.dumps(
                 {

@@ -2,12 +2,13 @@
 
 ## Session start (do this first)
 
-The ytk MCP server is registered globally. At the start of every session:
-
-1. Call `vault_read("second-brain/wiki/hot.md")` — latest project state and commands
-2. Call `vault_read("second-brain/wiki/index.md")` — full vault index
-3. Drill into `second-brain/projects/ytk/` as needed via `vault_read`
-4. Call `vault_read("second-brain/inbox/memories/index.md")` — project memory MOC. Drill into `second-brain/inbox/memories/{project}/` atoms as needed.
+The ytk MCP tools are registered globally and served by the hub at
+`http://127.0.0.1:6969/mcp`. If they are missing, the hub is down: `ytk ui status`,
+then `launchctl kickstart -k gui/501/com.ytk.hub`, then `/mcp` to reconnect.
+The SessionStart hook prints a brief computed from git and the newest session
+brief (`scripts/session_start_brief.py`). For more, read the note it names, or
+`vault_search` for the topic. Do not read `wiki/index.md` whole: it lists every
+note in the vault.
 
 Use `vault_search("query")` to retrieve any past decision, session brief, or memory.
 
@@ -56,6 +57,7 @@ Never leave anything uncommitted in this repo. Before ending a session, the work
 | 12 | done | Brain map — `scripts/build_map.py` (UMAP of all text embeddings, fitted params, theme-painted) + hub `/map` canvas page |
 | 13 | done | Packet page (#213) — `/packet` track (rose, field, waves) + `/packet/<id>` page; `station_at` reconstruction in `ytk/headless.py`; answering through the outbox path |
 | 14 | done | Fetch layer — `fetch_url` / `fetch_frames` MCP tools + `ytk add` show a URL's transcript, caption and contact sheet in seconds, no model calls; the curator adopts the cache. Plan for layer two: `docs/design/ingestion/README.md` |
+| 15 | done | MCP from the hub (#224) — the tools are served at `:6969/mcp` over streamable HTTP, one embedding model for every session; a tool change needs reinstall + hub restart; there is no per-session server |
 
 ## Project Structure
 
@@ -90,6 +92,8 @@ ytk/
     view.py            — the evidence packet (#212): one view per bundle, hashed, both readers get the same bytes
     attempt.py         — one round's record: findings in, draft out, verdict out
     writer_rules.py    — house rules in the writer's instructions + the lint the curator runs before the grade
+    mcp_server.py      — the MCP tools; the hub mounts them at /mcp (ui/server.py), no entry point of its own.
+                         Runs under launchd's bare PATH: resolve homebrew binaries, never call them by bare name
     headless.py        — `ytk item / ask / view / grade` and the MCP wrappers, no logic in the wrappers
                          also `station_at`, `track`, `packet`: where a packet is at any instant, served at /api/packet (#213)
     books_match.py     — stdlib epub fuzzy text-position matcher (audiobook tracker)
@@ -131,7 +135,7 @@ uv run ytk add <url>
 # Bypass all filters
 uv run ytk add <url> --force
 
-# Or after `uv tool install --reinstall .`  (use --reinstall, not --force, to pick up code changes)
+# Or after `just install-tool`  (rebuilds ytk only, pinned to uv.lock)
 ytk add https://www.youtube.com/watch?v=...
 ytk add <url> --force
 ```
@@ -159,11 +163,32 @@ does not load this project's test binary correctly.
 
 `web/dist` is gitignored (#108): the wheel builds its own bundle via
 `hatch_build.py` (`vp build` at build time, loud failure if the bundle is
-missing or trivial), so `uv tool install --reinstall .` needs no prior manual
+missing or trivial), so `just install-tool` needs no prior manual
 build or dist commit. `just build-web` only refreshes the local bundle that
 `ytk ui` serves in dev. `just eval` uses the live Chroma
 store and frozen retrieval corpus; never update its baseline merely to clear a
-failure. Installed CLI changes require `uv tool install --reinstall .`.
+failure. Installed CLI changes require `just install-tool`
+(`--reinstall` re-copies all 158 dependencies, 2.4 GB, for nothing).
+
+A merge redeploys in two steps (`scripts/post-merge-reinstall.sh`). The install
+takes about 0.5 s: `hatch_build.py` reuses `web/dist` when the fingerprint of
+`web/` matches `web/dist/.source-hash`, and rebuilds (about 1 s more) when any
+file there changed. The restart is `ytk ui restart`: it sends the hub SIGHUP,
+and the hub stops, then re-runs its own command on the same listening socket
+(`serve_hub` in `ytk/cli.py`; the pid is in `~/.ytk/hub.lock`). Requests queue
+for about a second instead of being refused, and the pid never changes, so
+ytk.app stays the Full Disk Access holder. launchd socket activation was ruled
+out: a spawned child cannot claim the socket, and rebuilding the launcher resets
+the grant. A hub without a recorded pid falls back to `launchctl kickstart -k`.
+The stop used to wait 3 s on every Claude session's `subscriptions/listen`
+stream; `ytk/ui/listen_drain.py` ends those on the stop signal. Measure with
+`scripts/hub_shutdown_bench.py` (stop) and `scripts/hub_startup_bench.py`
+(startup steps; `handoff` for a restart under steady requests).
+`scripts/install-tool.sh` (both `just install-tool` and the merge hook) pins the
+tool to `uv.lock`: `uv tool install` alone resolves fresh, and the hub once ran
+uvicorn 0.56 against 0.44 under test. The lock covers only Mac arm64 and Linux
+(`[tool.uv] environments`); refresh it with `uv lock --upgrade` and run the
+suite, rather than letting an install pick new versions.
 
 Chroma is a separately managed local server. Run `just chroma-status` before
 debugging storage behavior. Start foreground servers and other long-running
@@ -340,7 +365,7 @@ scripts/git-hooks`) runs it automatically when `ytk/store.py`,
 Path: `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/Vault`
 Configured in `.env` as `OBSIDIAN_VAULT_PATH`.
 
-**At session start:** read `second-brain/wiki/hot.md` first, then `second-brain/wiki/index.md`, then drill into `second-brain/projects/ytk/` as needed. Also read `second-brain/inbox/memories/index.md` and drill into the relevant project atoms.
+**At session start:** the hook prints the brief; drill into `second-brain/projects/ytk/` as needed.
 
 **At session end (non-negotiable):** write a session brief to `second-brain/projects/ytk/session-NNN-brief.md`. Include what was built, decisions and rationale, what's next, exact commands to run the project, and a **Sources consulted** section listing every vault note read during the session as `[[wikilinks]]` (omit the section only if none were read). This is the citation rung of #96's evidence ladder — 56 briefs contained one source reference because nothing asked. The vault copy is the only copy: `.gitignore` excludes `docs/session-*-brief.md`, because a brief is vault-derived content and this repo is public. Do not write briefs to `docs/`; the four tracked briefs there (042-045) predate this rule and remain only as historical records.
 
@@ -350,7 +375,6 @@ Configured in `.env` as `OBSIDIAN_VAULT_PATH`.
 
 ### Vault layout (claude-obsidian layer)
 ```
-second-brain/wiki/hot.md              — hot cache, read first each session
 second-brain/wiki/index.md            — lightweight index of all vault content
 second-brain/projects/ytk/            — session briefs, specs, decisions
 second-brain/inbox/ideas.md           — loose ideas and backlog items
@@ -372,11 +396,3 @@ second-brain/decisions/               — architectural decision records
 second-brain/debugging/               — bug patterns and resolutions
 second-brain/tools/                   — notes on libraries and tools
 ```
-
-<claude-mem-context>
-# Recent Activity
-
-<!-- This section is auto-generated by claude-mem. Edit content outside the tags. -->
-
-*No recent activity*
-</claude-mem-context>

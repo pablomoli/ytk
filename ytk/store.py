@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import warnings
 from collections import Counter
 from collections.abc import Iterable
@@ -102,6 +103,8 @@ _COLLECTION_MEMORIES = "ytk_memories"
 
 _client: ClientAPI | None = None
 _efs: dict[str, embedding_functions.EmbeddingFunction] = {}
+# Guards building an embedding function and loading its model.
+_model_lock = threading.RLock()
 
 
 def _get_client() -> ClientAPI:
@@ -193,18 +196,22 @@ class InstructionAwareEF(embedding_functions.EmbeddingFunction):
 
     def _load(self):
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
+            # Two first callers must not each load the model: it is about 2 GB.
+            with _model_lock:
+                if self._model is None:
+                    from sentence_transformers import SentenceTransformer
 
-            kwargs = {}
-            if self._fp16:
-                import torch
+                    kwargs = {}
+                    if self._fp16:
+                        import torch
 
-                kwargs["model_kwargs"] = {"torch_dtype": torch.float16}
-            if self._device:
-                kwargs["device"] = self._device
-            self._model = SentenceTransformer(self._model_name, revision=self._revision, **kwargs)
-            if self._max_seq:
-                self._model.max_seq_length = self._max_seq
+                        kwargs["model_kwargs"] = {"torch_dtype": torch.float16}
+                    if self._device:
+                        kwargs["device"] = self._device
+                    model = SentenceTransformer(self._model_name, revision=self._revision, **kwargs)
+                    if self._max_seq:
+                        model.max_seq_length = self._max_seq
+                    self._model = model
         return self._model
 
     def __call__(self, input) -> list[list[float]]:
@@ -251,22 +258,25 @@ def _get_ef(epoch: str | None = None):
     full re-embed — see experiments/migrate_embedder.py.
     """
     epoch = epoch or EMBEDDING_EPOCH
-    if epoch not in _efs:
-        cfg = _EPOCHS[epoch]
-        if cfg["query_prefix"]:
-            _efs[epoch] = InstructionAwareEF(
-                model_name=cfg["model"],
-                query_prefix=cfg["query_prefix"],
-                fp16=cfg["fp16"],
-                max_seq=cfg["max_seq"],
-                device=cfg.get("device"),
-                encode_batch=cfg.get("encode_batch", 32),
-                revision=cfg.get("revision"),
-            )
-        else:
-            _efs[epoch] = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name=cfg["model"]
-            )
+    if epoch in _efs:
+        return _efs[epoch]
+    with _model_lock:
+        if epoch not in _efs:
+            cfg = _EPOCHS[epoch]
+            if cfg["query_prefix"]:
+                _efs[epoch] = InstructionAwareEF(
+                    model_name=cfg["model"],
+                    query_prefix=cfg["query_prefix"],
+                    fp16=cfg["fp16"],
+                    max_seq=cfg["max_seq"],
+                    device=cfg.get("device"),
+                    encode_batch=cfg.get("encode_batch", 32),
+                    revision=cfg.get("revision"),
+                )
+            else:
+                _efs[epoch] = embedding_functions.SentenceTransformerEmbeddingFunction(
+                    model_name=cfg["model"]
+                )
     return _efs[epoch]
 
 
@@ -1327,6 +1337,10 @@ def _memory_decay_params() -> tuple[float, float]:
     return lam, half
 
 
+# Matches notes without the key too; see vault.is_legacy.
+_SEARCHABLE: Where = {"legacy": {"$ne": True}}
+
+
 def apply_memory_decay(
     results: list[UnifiedResult],
     lam: float,
@@ -1372,7 +1386,7 @@ def similar_memories(
     col = _memories_collection()
     if col.count() == 0:
         return []
-    results = col.query(query_texts=[text], n_results=min(n * 3, col.count()))
+    results = col.query(query_texts=[text], n_results=min(n * 3, col.count()), where=_SEARCHABLE)
     out: list[MemoryNeighbor] = []
     seen: set[str] = set()
     for meta, doc, dist in zip(
@@ -1448,7 +1462,11 @@ def search_all(
 
     mcol = _memories_collection()
     if mcol.count() > 0:
-        mr = mcol.query(query_embeddings=[query_emb], n_results=min(fetch * 3, mcol.count()))
+        mr = mcol.query(
+            query_embeddings=[query_emb],
+            n_results=min(fetch * 3, mcol.count()),
+            where=_SEARCHABLE,
+        )
         seen_docs: set[str] = set()
         for meta, doc, dist in zip(
             chroma_field(mr["metadatas"], "metadatas")[0],
@@ -1541,7 +1559,9 @@ def search_vector(vector: list[float], n: int = 5) -> list[UnifiedResult]:
             )
     mcol = _memories_collection()
     if mcol.count() > 0:
-        mr = mcol.query(query_embeddings=[vector], n_results=min(n * 3, mcol.count()))
+        mr = mcol.query(
+            query_embeddings=[vector], n_results=min(n * 3, mcol.count()), where=_SEARCHABLE
+        )
         seen: set[str] = set()
         for meta, doc, dist in zip(
             chroma_field(mr["metadatas"], "metadatas")[0],

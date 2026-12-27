@@ -106,7 +106,7 @@ def work_set_fields(
 def work_context(platform: str):
     """Emit the platform-specific SessionStart response."""
     try:
-        context = workboard_service.format_snapshot(workboard_service.get_snapshot())
+        context = workboard_service.startup_text()
     except workboard_service.WorkboardError as exc:
         context = f"ytk workboard unavailable: {exc}"
     if platform == "codex":

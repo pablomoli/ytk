@@ -74,8 +74,8 @@ def _only_item(conn) -> int:
     return conn.execute("SELECT id FROM items").fetchone()["id"]
 
 
-def _read_and_drop(conn, item_id):
-    """The path every one of the 25 drops took: read, ask, window expired."""
+def _read_and_expire(conn, item_id):
+    """Read, asked why, and the window passed without an answer."""
     ledger.insert_activity(conn, item_id, actor="loop", action="read", to_state="read")
     ask_id = asks.raise_intent_ask(conn, item_id)
     assert ask_id is not None
@@ -83,7 +83,15 @@ def _read_and_drop(conn, item_id):
     conn.execute("UPDATE outbox SET presented_at = ? WHERE ask_id = ?", (old, ask_id))
     conn.commit()
     loop.sweep(conn)
-    assert ledger.item_state(conn, item_id) == "dropped"
+    assert ledger.item_state(conn, item_id) == "asking"
+
+
+def _read_and_drop(conn, item_id):
+    _read_and_expire(conn, item_id)
+    ledger.insert_activity(
+        conn, item_id, actor="owner", action="drop", from_state="asking", to_state="dropped"
+    )
+    conn.commit()
 
 
 class TestDeliberateSurfaces:
@@ -194,6 +202,18 @@ class TestDeliberateRecapture:
         assert [t["kind"] for t in _takes(conn, res.item_id)] == ["reflex"]
         pick = loop.next_advanceable(conn)
         assert pick is not None and pick.action == "answer"
+        loop.apply_answer(conn, pick.item_id, pick.answer_id)
+        assert ledger.item_state(conn, res.item_id) == "answered"
+
+    def test_answers_an_ask_that_went_quiet(self, conn, gather):
+        res = capture.capture(conn, source="youtube", url=WATCH, surface="sync", log=False)
+        _read_and_expire(conn, res.item_id)
+        again = capture.capture(
+            conn, source="youtube", url=WATCH, surface="cli", log=False, deliberate=True
+        )
+        assert again.reclaimed == "answered"
+        pick = loop.next_advanceable(conn)
+        assert pick is not None and (pick.item_id, pick.action) == (res.item_id, "answer")
         loop.apply_answer(conn, pick.item_id, pick.answer_id)
         assert ledger.item_state(conn, res.item_id) == "answered"
 
@@ -337,7 +357,7 @@ class TestExpiryRunsFromPresentation:
     def test_presented_past_the_window_expires(self, conn):
         item = self._asking(conn, created_days=60, presented_days=8)
         loop.sweep(conn)
-        assert ledger.item_state(conn, item) == "dropped"
+        assert ledger.item_state(conn, item) == "asking"
         detail = conn.execute(
             "SELECT detail FROM activity WHERE item_id = ? AND action = 'expire'", (item,)
         ).fetchone()

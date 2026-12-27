@@ -84,6 +84,10 @@ def load_tiktok_cookies(db: Path) -> list[SetCookieParam]:
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "cookies.sqlite"
         shutil.copy2(db, copy)
+        # A fresh login sits in the -wal file until the browser checkpoints it.
+        wal = db.with_name(db.name + "-wal")
+        if wal.exists():
+            shutil.copy2(wal, copy.with_name(copy.name + "-wal"))
         con = sqlite3.connect(copy)
         try:
             rows = con.execute(

@@ -139,3 +139,44 @@ def test_video_id_accepts_every_youtube_url_shape():
         "https://www.youtube.com/live/dQw4w9WgXcQ",
     ):
         assert _video_id(url) == "dQw4w9WgXcQ", url
+
+
+def test_gpu_pass_hands_mlx_an_array_and_never_feeds_text_forward(tmp_path):
+    import sys
+    import types
+
+    import numpy as np
+
+    from ytk.transcript import transcribe_mlx
+
+    media = tmp_path / "v.mp4"
+    media.write_bytes(b"x")
+    seen = {}
+
+    def transcribe(audio, **kw):
+        seen["audio"], seen["kw"] = audio, kw
+        return {
+            "segments": [
+                {"start": 1.0, "end": 2.5, "text": " Polyfork "},
+                {"start": 3, "end": 4, "text": " "},
+            ]
+        }
+
+    fake = types.SimpleNamespace(transcribe=transcribe)
+    with (
+        patch.dict(sys.modules, {"mlx_whisper": fake}),
+        patch("faster_whisper.audio.decode_audio", return_value=np.zeros(16000, np.float32)),
+        patch("ytk.transcript._has_audio_stream", return_value=True),
+    ):
+        r = transcribe_mlx(media, "mlx-community/whisper-large-v3-turbo")
+    # A path would make mlx-whisper run ffmpeg by bare name.
+    assert isinstance(seen["audio"], np.ndarray)
+    assert seen["kw"]["condition_on_previous_text"] is False
+    assert (r.status, r.segments) == ("ok", [{"start": 1.0, "duration": 1.5, "text": "Polyfork"}])
+
+
+def test_gpu_pass_reports_a_failure_instead_of_raising(tmp_path):
+    from ytk.transcript import transcribe_mlx
+
+    r = transcribe_mlx(tmp_path / "missing.mp4", "repo")
+    assert r.status == "failed" and "not found" in (r.error or "")

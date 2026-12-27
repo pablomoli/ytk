@@ -54,6 +54,14 @@ def _loop_files_to_tmp(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _workboard_cache_to_tmp(tmp_path_factory, monkeypatch):
+    """Tests change stages and start sessions; the saved board is the real one's."""
+    monkeypatch.setattr(
+        "ytk.workboard.CACHE_PATH", tmp_path_factory.mktemp("board") / "workboard-start.json"
+    )
+
+
+@pytest.fixture(autouse=True)
 def _hub_lock_to_tmp(tmp_path_factory, monkeypatch):
     """The live hub holds ~/.ytk/hub.lock (#38); a test that touches the real
     path contends with production and gets the wrong answer."""
@@ -207,6 +215,28 @@ def _pin_v1_epoch(monkeypatch):
     import ytk.store as store
 
     monkeypatch.setattr(store, "EMBEDDING_EPOCH", "v1")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_server(monkeypatch):
+    """A test that reaches uvicorn's serve() fails at once. One that served for
+    real bound 127.0.0.1:6969 beside the live hub's *:6969 and took every Claude
+    session's MCP traffic for 7 minutes; pytest-timeout never fired under uvloop."""
+    import uvicorn
+
+    async def refuse(self, sockets=None):
+        raise RuntimeError("a test tried to start a real uvicorn server; stub ytk.cli.hub_server")
+
+    monkeypatch.setattr(uvicorn.Server, "serve", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_detached_fetch_workers(monkeypatch):
+    """A fetch under test must never start a real detached Whisper or GPU
+    worker: the GPU pass loads a 2 GB model. Tests that spawn patch it back."""
+    import ytk.fetch as fetch
+
+    monkeypatch.setattr(fetch, "_spawn", lambda args, log_path: -1)
 
 
 @pytest.fixture(autouse=True)

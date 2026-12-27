@@ -16,7 +16,7 @@ dependencies = [
     "google-auth-oauthlib>=1.0",
     "chromadb==1.5.9",
     "sentence-transformers>=3.0",
-    "mcp>=1.0",
+    "mcp>=2,<3",
     "trafilatura>=1.6",
     "faster-whisper>=1.0",
     "av<19",  # faster-whisper 1.2 passes metadata_errors to av.open; PyAV 19 removed it
@@ -25,11 +25,12 @@ dependencies = [
     "instagrapi>=2.1",
     "fastapi>=0.136.0",
     "uvicorn[standard]>=0.44.0",
-    "scikit-learn>=1.8.0",
+    "scikit-learn>=1.10",
     "numpy>=1.26.4",
     "playwright>=1.49",
     "scipy>=1.13",
     "pillow>=10.0",
+    "mlx-whisper>=0.4 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]
@@ -47,7 +48,6 @@ lab = ["marimo>=0.10", "matplotlib>=3.9", "numpy>=1.26", "pillow>=10.0"]
 
 [project.scripts]
 ytk = "ytk.cli:cli"
-ytk-mcp = "ytk.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -157,4 +157,22 @@ venv = ".venv"
 addopts = "-m 'not eval' --timeout=60 --timeout-method=signal"
 markers = [
     "eval: live retrieval regression gate (real store + encoder)",
+]
+# Warnings raised inside libraries the graph tests import, each matched to
+# its package so a warning from ytk's own code still shows. A SyntaxWarning's
+# "module" is the path of the file being compiled.
+filterwarnings = [
+    "ignore:invalid escape sequence:SyntaxWarning:.*site-packages/(graspologic|hyppo)/.*",
+    "ignore:Please import `random` from the `scipy.sparse` namespace:DeprecationWarning:hyppo\\..*",
+    "ignore:Tensorflow not installed:ImportWarning:umap",
+    "ignore:The keyword argument 'nopython=False' was supplied:Warning:numba\\..*",
+]
+
+[tool.uv]
+# The lock resolves only where ytk runs. Unrestricted, instagrapi's Android pin
+# held pydantic at 2.12 for every platform while the installed tool, resolved
+# for the Mac alone, ran 2.14.
+environments = [
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'linux'",
 ]

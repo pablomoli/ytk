@@ -68,11 +68,43 @@ def stale_memories(mem_dir: Path, days: int, now: datetime | None = None) -> lis
     return [p for d, p in sorted(dated) if d < cutoff]
 
 
+BRAIN_DIR = "second-brain"
+
+
+def vault_rel(path: str | Path) -> str:
+    """The one path form the vault tools speak: relative to the vault root,
+    so brain notes start with `second-brain/`. Anything that is not a file
+    inside the vault (a URL, an empty source) comes back unchanged."""
+    text = str(path)
+    if not text.startswith("/"):
+        return text
+    try:
+        return Path(text).resolve().relative_to(_get_vault_path().resolve()).as_posix()
+    except (ValueError, OSError):
+        return text
+
+
+def _vault_file(path: str) -> Path:
+    """A vault-root-relative path, or an absolute one inside the vault (the
+    form older index rows carry), as a checked filesystem path."""
+    vault = _get_vault_path()
+    target = (Path(path) if path.startswith("/") else vault / path).resolve()
+    if not target.is_relative_to(vault.resolve()):
+        raise ValueError(f"Path escapes vault root: {path}")
+    return target
+
+
 def append_to_note(rel_path: str, text: str) -> Path:
     """Append a dated update section to an existing vault note — R1's
-    update-instead-of-duplicate path. Never rewrites existing content."""
+    update-instead-of-duplicate path. Never rewrites existing content.
+
+    Takes the vault-root-relative form (`second-brain/inbox/...`); the bare
+    `inbox/...` form this function used to require still resolves."""
     brain = _get_brain_path()
-    path = (brain / rel_path).resolve()
+    if rel_path.startswith("/"):
+        path = Path(rel_path).resolve()
+    else:
+        path = (brain / rel_path.removeprefix(BRAIN_DIR + "/")).resolve()
     if not path.is_relative_to(brain.resolve()):
         raise ValueError(f"Path escapes brain root: {rel_path}")
     if not path.exists():
@@ -292,12 +324,14 @@ def _update_index(vault_path: Path, video_id: str, title: str, date: str) -> Non
 
 def read_note(rel_path: str) -> str:
     """Read any vault note by relative path from vault root."""
-    vault_path = _get_vault_path()
-    note_path = (vault_path / rel_path).resolve()
-    if not note_path.is_relative_to(vault_path.resolve()):
-        raise ValueError(f"Path escapes vault root: {rel_path}")
+    note_path = _vault_file(rel_path)
     if not note_path.exists():
-        raise FileNotFoundError(f"Note not found: {rel_path}")
+        hint = ""
+        # The vault root has its own me/ and projects/, so a missing prefix is
+        # reported, never guessed.
+        if not rel_path.startswith("/") and (_get_brain_path() / rel_path).exists():
+            hint = f". Paths start at the vault root: did you mean {BRAIN_DIR}/{rel_path}?"
+        raise FileNotFoundError(f"Note not found: {rel_path}{hint}")
     return note_path.read_text(encoding="utf-8")
 
 
@@ -310,11 +344,14 @@ def list_index() -> str:
 
 
 def write_raw(rel_path: str, content: str) -> Path:
-    """Write or overwrite any note at rel_path (relative to vault root)."""
-    vault_path = _get_vault_path()
-    note_path = (vault_path / rel_path).resolve()
-    if not note_path.is_relative_to(vault_path.resolve()):
-        raise ValueError(f"Path escapes vault root: {rel_path}")
+    """Write or overwrite a note at rel_path (relative to vault root). Only
+    second-brain is writable: the rest of the vault is the owner's own notes."""
+    note_path = _vault_file(rel_path)
+    if not note_path.is_relative_to(_get_brain_path().resolve()):
+        raise ValueError(
+            f"Refusing to write outside {BRAIN_DIR}/: {rel_path}. "
+            f"Paths start at the vault root, e.g. {BRAIN_DIR}/projects/..."
+        )
     note_path.parent.mkdir(parents=True, exist_ok=True)
     note_path.write_text(content, encoding="utf-8")
     return note_path
@@ -1391,6 +1428,47 @@ def scan_exclusion(rel: Path) -> str | None:
     return None
 
 
+# Bulk imports from spring 2026: stored, mapped and readable, but kept out of
+# search, where they outranked newer notes.
+_LEGACY_TREES = ("inbox/memories/claude-mem", "inbox/memories/recovered-2026-04")
+# Hand-written notes inside those trees; these stay searchable.
+_LEGACY_EXEMPT = frozenset(
+    {
+        "2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri.md",
+        "2026-04-17-epicmap-calendar-system-and-known-dual-surface-fra.md",
+        "2026-04-17-epicmap-county-gis-integration-details-brevard.md",
+        "2026-04-17-epicmap-frontend-architecture-as-of-apr-2026-es.md",
+        "2026-04-17-epicmap-frontend-refactoring-history-phases-1-8.md",
+        "2026-04-17-epicmap-gis-and-map-layer-system-parcellayer-sing.md",
+        "2026-04-17-epicmap-major-features-shipped-jan-apr-2026-from.md",
+        "2026-04-17-epicmap-mcp-server-in-repo-server-at-epicmap-mcp.md",
+        "2026-04-17-epicmap-nas-file-storage-architecture-synology-na.md",
+        "2026-04-17-epicmap-parcel-job-lifecycle.md",
+        "2026-04-17-epicmap-permissions-auth-and-db-driven-config-t.md",
+        "2026-04-17-epicmap-plat-library-system-full-history-starte.md",
+        "2026-04-17-epicmap-plat-system-pipeline-architecture.md",
+        "2026-04-17-epicmap-project-overview-flask-sqlalchemy-pos.md",
+        "2026-04-17-epicmap-request-lifecycle-and-permissions.md",
+        "2026-04-17-epicmap-sprint-retro-apr-10-16-50-commits-major.md",
+        "2026-04-17-epicmap-workflow-feedback-rules-accumulated-acros.md",
+        "2026-04-18-phase-5h-graphify-integration-shipped-2026-04-18.md",
+        "2026-04-19-session-2026-04-19-implemented-phase-5i-instagr.md",
+        "2026-04-19-task-7-complete-wired-visual-frame-extraction-int.md",
+    }
+)
+
+
+def is_legacy(rel: Path) -> bool:
+    """Whether a vault note is stored but left out of search results."""
+    if rel.name in _LEGACY_EXEMPT:
+        return False
+    posix = rel.as_posix()
+    # Per-folder project blurbs written automatically in April 2026.
+    if posix.startswith("inbox/memories/users-melocoton-"):
+        return True
+    return any(posix.startswith(tree + "/") for tree in _LEGACY_TREES)
+
+
 @dataclass
 class ReindexReport:
     """What a reindex pass actually covered.
@@ -1406,6 +1484,8 @@ class ReindexReport:
     empty: int = 0
     deferred: int = 0
     excluded: dict[str, int] = field(default_factory=dict)
+    # Notes the filesystem would not hand over, as vault paths.
+    unreadable: list[str] = field(default_factory=list)
     total_md: int = 0
 
     @property
@@ -1420,7 +1500,12 @@ class ReindexReport:
             parts.append(f"{self.deferred} changed but deferred (over the limit)")
         for reason, n in sorted(self.excluded.items()):
             parts.append(f"{n} {reason}")
-        return f"{self.total_md} notes under the vault: " + ", ".join(parts)
+        out = f"{self.total_md} notes under the vault: " + ", ".join(parts)
+        if self.unreadable:
+            shown = ", ".join(self.unreadable[:5])
+            more = f" and {len(self.unreadable) - 5} more" if len(self.unreadable) > 5 else ""
+            out += f"\n{len(self.unreadable)} could not be read and were skipped: {shown}{more}"
+        return out
 
 
 def reindex_vault_report(force: bool = False, limit: int | None = None) -> ReindexReport:
@@ -1450,20 +1535,25 @@ def reindex_vault_report(force: bool = False, limit: int | None = None) -> Reind
             continue
 
         str_path = str(md_file)
-        if not force and cache.get(str_path) == file_hash(md_file):
-            report.unchanged += 1
-            continue
+        # iCloud can refuse one file (errno 11 while it syncs); that must not
+        # cost the pass every note sorted after it.
+        try:
+            if not force and cache.get(str_path) == file_hash(md_file):
+                report.unchanged += 1
+                continue
 
-        if limit is not None and report.indexed >= limit:
-            report.deferred += 1
-            continue
+            if limit is not None and report.indexed >= limit:
+                report.deferred += 1
+                continue
 
-        if not index_vault_note(md_file, brain):
+            if not index_vault_note(md_file, brain):
+                update_cache_entry(md_file, cache)
+                report.empty += 1
+                continue
             update_cache_entry(md_file, cache)
-            report.empty += 1
-            continue
-        update_cache_entry(md_file, cache)
-        report.indexed += 1
+            report.indexed += 1
+        except OSError:
+            report.unreadable.append(vault_rel(md_file))
 
     # Remove stale entries for deleted files
     stale = [p for p in list(cache) if not Path(p).exists()]
@@ -1486,11 +1576,13 @@ def index_vault_note(md_file: Path, brain: Path) -> bool:
         return False
     rel = md_file.relative_to(brain)
     doc_id = vault_note_doc_id(md_file, brain, content)
-    meta = {
+    meta: dict[str, str | bool] = {
         "doc_id": doc_id,
         "tags": ", ".join(str(rel).split("/")[:-1]),
         "source_path": str(md_file),
     }
+    if is_legacy(rel):
+        meta["legacy"] = True
     # Frontmatter identity travels with the vector (#169): consumers like
     # build_map and /api/path otherwise re-derive titles from body text
     # and get embed markup for image-first notes.

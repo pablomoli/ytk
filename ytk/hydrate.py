@@ -1,7 +1,7 @@
 """Fill a queue item's missing metadata from its URL.
 
-oEmbed for YouTube, Open Graph tags for the general web. Fetchers are
-injectable so tests never touch the network.
+oEmbed for YouTube, yt-dlp metadata for TikTok, Open Graph tags for the
+general web. Fetchers are injectable so tests never touch the network.
 """
 
 from __future__ import annotations
@@ -37,6 +37,12 @@ def default_fetch_html(url: str) -> str:
     req = urllib.request.Request(url, headers=_UA)
     with urllib.request.urlopen(req, timeout=15) as resp:
         return resp.read(_READ_CAP).decode("utf-8", "replace")
+
+
+def default_fetch_video_meta(url: str) -> dict[str, Any]:
+    from ytk.fetch import video_meta
+
+    return video_meta(url)
 
 
 class _HeadParser(HTMLParser):
@@ -91,18 +97,31 @@ def _youtube_fields(url: str, fetch_json: Callable[[str], dict[str, Any]]) -> di
     }
 
 
+def _tiktok_fields(
+    url: str, fetch_video_meta: Callable[[str], dict[str, Any]]
+) -> dict[str, str | None]:
+    # TikTok's oEmbed stopped returning thumbnail_url; yt-dlp still reads the page without login.
+    data = fetch_video_meta(url)
+    return {
+        "text": data.get("description") or None,
+        "author": data.get("uploader") or None,
+        "preview_url": data.get("thumbnail") or None,
+    }
+
+
 def hydrate_item(
     item: reels.ReelItem,
     *,
     fetch_json: Callable[[str], dict[str, Any]] = default_fetch_json,
     fetch_html: Callable[[str], str] = default_fetch_html,
+    fetch_video_meta: Callable[[str], dict[str, Any]] = default_fetch_video_meta,
 ) -> bool:
     """Mutate item in place; return True when preview_url changed."""
     old_preview = item.preview_url
     kind = reels.classify_url(item.url)
-    # These sources require authenticated fetchers. Leaving hydration state
+    # Instagram requires an authenticated fetcher. Leaving hydration state
     # untouched keeps them eligible when a supported strategy is available.
-    if kind in ("instagram", "tiktok"):
+    if kind == "instagram":
         return False
     item.hydrated_at = date.today().isoformat()
     item.hydrate_error = None
@@ -110,6 +129,8 @@ def hydrate_item(
     try:
         if kind == "youtube":
             fields = _youtube_fields(item.url, fetch_json)
+        elif kind == "tiktok":
+            fields = _tiktok_fields(item.url, fetch_video_meta)
         elif item.url.startswith("http"):
             fields = _web_fields(fetch_html(item.url))
     except Exception as exc:

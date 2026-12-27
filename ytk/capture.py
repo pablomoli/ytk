@@ -133,17 +133,17 @@ def _reclaim(
             reason="deliberate capture",
         )
         return "revived", take_id
+    # The outbox stamp is ignored: an expired ask has one and still takes an answer.
     ask = conn.execute(
         """
         SELECT asks.id FROM asks
         LEFT JOIN answers ON answers.ask_id = asks.id
-        LEFT JOIN outbox ON outbox.ask_id = asks.id
-        WHERE asks.item_id = ? AND asks.kind = 'intent missing'
-          AND answers.id IS NULL AND outbox.answered_at IS NULL
+        WHERE asks.item_id = ? AND asks.kind = 'intent missing' AND answers.id IS NULL
+        ORDER BY asks.id DESC
         """,
         (item_id,),
     ).fetchone()
-    if ask is not None:
+    if ask is not None and state in _PRE_ENRICH:
         # answer_ask writes the take; the loop applies the answer.
         asks.answer_ask(
             conn,
