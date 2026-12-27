@@ -286,3 +286,23 @@ test("undo after a send never brings sent links back", () => {
   assert.deepEqual(second.state.baskets.inbox, []);
   assert.equal(second.notice, "Nothing to undo");
 });
+
+test("startSend holds Instagram links in the basket and sends the rest", () => {
+  const yt = "https://www.youtube.com/watch?v=a";
+  const ig = "https://www.instagram.com/reel/abc";
+  let s = emptyState();
+  for (const url of [yt, ig]) s = apply(s, { type: "add", url, title: url }, 0).state;
+  const started = apply(s, { type: "startSend", basket: "inbox" }, 0);
+  assert.deepEqual(started.state.pendingSend.urls, [yt]);
+  assert.equal(started.notice, "Instagram is paused; 1 link stays here");
+  const done = apply(started.state, { type: "sendDone", basket: "inbox", sentUrls: [yt] }, 1);
+  assert.deepEqual(done.state.baskets.inbox.map((i) => i.url), [ig]);
+});
+
+test("startSend on an Instagram-only basket sends nothing", () => {
+  const url = "https://www.instagram.com/p/abc";
+  const s = apply(emptyState(), { type: "add", url, title: "x" }, 0).state;
+  const r = apply(s, { type: "startSend", basket: "inbox" }, 0);
+  assert.equal(r.state.pendingSend, null);
+  assert.equal(r.notice, "Instagram is paused; 1 link stays here");
+});

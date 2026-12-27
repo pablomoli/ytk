@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ytk capture",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Collect video links into named baskets, then copy them or send them to the ytk hub.",
   "browser_specific_settings": {
     "gecko": {

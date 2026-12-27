@@ -20,11 +20,16 @@
 
 export const HISTORY_DEPTH = 20;
 export const SEND_DELAY_MS = 10_000;
+// The hub fetches a sent link at once, and its own Instagram pause covers only
+// scheduled pulls. Set to false when the pause in ~/.ytk/config.yaml is lifted.
+const INSTAGRAM_PAUSED = true;
 
 /** @returns {State} */
 export function emptyState() {
   return { selected: "inbox", baskets: { inbox: [] }, history: [], pendingSend: null };
 }
+
+const isHeld = (url) => INSTAGRAM_PAUSED && /^https?:\/\/([^/]+\.)?instagram\.com\//i.test(url);
 
 const has = (obj, key) => Object.hasOwn(obj, key);
 
@@ -118,12 +123,14 @@ export function apply(state, action, now) {
       const items = s.baskets[action.basket];
       if (!items || items.length === 0) return unchanged("Nothing to send");
       if (s.pendingSend) return unchanged("Already sending");
-      s.pendingSend = {
-        basket: action.basket,
-        urls: items.map((i) => i.url),
-        sendAt: now + SEND_DELAY_MS,
-      };
-      return out();
+      const urls = items.map((i) => i.url).filter((u) => !isHeld(u));
+      const held = items.length - urls.length;
+      const notice = held
+        ? `Instagram is paused; ${held} ${held === 1 ? "link stays" : "links stay"} here`
+        : null;
+      if (urls.length === 0) return unchanged(notice);
+      s.pendingSend = { basket: action.basket, urls, sendAt: now + SEND_DELAY_MS };
+      return out(notice);
     }
     case "cancelSend": {
       if (!s.pendingSend) return unchanged();
