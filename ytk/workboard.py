@@ -6,8 +6,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 # What json.loads can actually hand back. Spelled out so the gh payloads below
 # are narrowed on the way in rather than trusted: an unexpected shape from the
@@ -101,6 +104,11 @@ def _resolve(table: dict[str, tuple[str, str]], value: str, label: str) -> tuple
         if _slug(name) == key:
             return (name, option)
     raise WorkboardError(f"Unknown {label} {value!r}. Choose one of: {', '.join(table)}")
+
+
+CACHE_PATH = Path.home() / ".ytk" / "workboard-start.json"
+# Older than a day, the board is fetched before the session starts.
+CACHE_MAX_AGE = 86_400
 
 
 class WorkboardError(RuntimeError):
@@ -555,7 +563,9 @@ def get_snapshot() -> WorkboardSnapshot:
 
 
 def set_issue_stage(issue_number: int, stage: str) -> WorkItem:
-    return WorkboardClient().set_stage(issue_number, stage)
+    item = WorkboardClient().set_stage(issue_number, stage)
+    CACHE_PATH.unlink(missing_ok=True)
+    return item
 
 
 def set_issue_fields(
@@ -568,7 +578,7 @@ def set_issue_fields(
     order: float | None = None,
     create: bool = False,
 ) -> WorkItem:
-    return WorkboardClient().set_fields(
+    item = WorkboardClient().set_fields(
         issue_number,
         kind=kind,
         priority=priority,
@@ -577,6 +587,8 @@ def set_issue_fields(
         order=order,
         create=create,
     )
+    CACHE_PATH.unlink(missing_ok=True)
+    return item
 
 
 def audit_board() -> tuple[
@@ -632,6 +644,47 @@ def format_snapshot(snapshot: WorkboardSnapshot) -> str:
         lines.append(f"Next: {_format_item(snapshot.next_ready)}")
     lines.append("Startup is read-only. Change Stage only when work explicitly begins.")
     return "\n".join(lines)
+
+
+def _read_cache() -> tuple[float, str] | None:
+    """Return (age in seconds, startup text) of the saved board, if usable."""
+    try:
+        saved = json.loads(CACHE_PATH.read_text())
+        return max(0.0, time.time() - float(saved["at"])), str(saved["text"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def refresh_cache() -> str:
+    """Fetch the board and save its startup text for the next session."""
+    text = format_snapshot(get_snapshot())
+    CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # Written aside and renamed: two sessions can start together.
+    tmp = CACHE_PATH.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"at": time.time(), "text": text}))
+    tmp.replace(CACHE_PATH)
+    return text
+
+
+def _refresh_in_background() -> None:
+    subprocess.Popen(
+        [sys.executable, "-c", "from ytk.workboard import refresh_cache; refresh_cache()"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def startup_text() -> str:
+    """The saved board at once, refreshed behind it; a live fetch when too old."""
+    cached = _read_cache()
+    if cached is None or cached[0] > CACHE_MAX_AGE:
+        return refresh_cache()
+    _refresh_in_background()
+    minutes = int(cached[0] // 60)
+    age = f"{minutes // 60} h" if minutes >= 60 else f"{minutes} min"
+    return f"{cached[1]}\nBoard as of {age} ago; `ytk work next` reads it live."
 
 
 def format_queue(snapshot: WorkboardSnapshot) -> str:

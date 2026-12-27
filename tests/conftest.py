@@ -54,6 +54,14 @@ def _loop_files_to_tmp(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _workboard_cache_to_tmp(tmp_path_factory, monkeypatch):
+    """Tests change stages and start sessions; the saved board is the real one's."""
+    monkeypatch.setattr(
+        "ytk.workboard.CACHE_PATH", tmp_path_factory.mktemp("board") / "workboard-start.json"
+    )
+
+
+@pytest.fixture(autouse=True)
 def _hub_lock_to_tmp(tmp_path_factory, monkeypatch):
     """The live hub holds ~/.ytk/hub.lock (#38); a test that touches the real
     path contends with production and gets the wrong answer."""
