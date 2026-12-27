@@ -20,7 +20,9 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
 ZEN = "/Applications/Zen.app/Contents/MacOS/zen"
-XPI = Path.home() / ".ytk/extension/ytk-capture-0.1.0.xpi"
+EXTENSION = Path(__file__).resolve().parents[1] / "extension"
+VERSION = json.loads((EXTENSION / "manifest.json").read_text())["version"]
+XPI = Path.home() / f".ytk/extension/ytk-capture-{VERSION}.xpi"
 SHOT = Path.home() / ".ytk/extension/popup-screenshot.png"
 UUID = "5f0d2a51-6a6e-4a37-9d7c-0e1f6c0a7b11"
 POPUP = f"moz-extension://{UUID}/popup/popup.html"
@@ -96,6 +98,14 @@ def wait(fn, timeout=5.0):
     return None
 
 
+def wait_tab(d, part):
+    # A new tab reports about:blank until its navigation commits.
+    query = (
+        "const [t] = await browser.tabs.query({active: true, currentWindow: true}); return t.url;"
+    )
+    return wait(lambda: part in js(d, query), timeout=20)
+
+
 def notice(d):
     return d.find_element(By.ID, "notice").text
 
@@ -156,7 +166,7 @@ def main():
             d.install_addon(str(XPI), temporary=False)
         except Exception as e:
             how = f"permanent refused ({str(e)[:80]}); used temporary dir"
-            d.install_addon(str(Path(__file__).resolve().parents[1] / "extension"), temporary=True)
+            d.install_addon(str(EXTENSION), temporary=True)
         time.sleep(1.5)
 
         # 1
@@ -191,7 +201,7 @@ def main():
         )
         tid = res
         js(d, "await browser.tabs.update(args[0], {active: true}); return 1;", tid)
-        time.sleep(1.0)
+        wait_tab(d, "/video/")
         r1 = send(d, {"kind": "addCurrent"})
         added = urls(d, "options")
         r2 = send(d, {"kind": "addCurrent"})
@@ -200,7 +210,7 @@ def main():
             "const t = await browser.tabs.create({url: args[0], active: true}); return t.id;",
             FORYOU,
         )
-        time.sleep(1.0)
+        wait_tab(d, "/foryou")
         r3 = send(d, {"kind": "addCurrent"})
         after = urls(d, "options")
         check(
