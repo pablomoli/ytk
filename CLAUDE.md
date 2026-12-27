@@ -5,12 +5,10 @@
 The ytk MCP tools are registered globally and served by the hub at
 `http://127.0.0.1:6969/mcp`. If they are missing, the hub is down: `ytk ui status`,
 then `launchctl kickstart -k gui/501/com.ytk.hub`, then `/mcp` to reconnect.
-At the start of every session:
-
-1. Call `vault_read("second-brain/wiki/hot.md")` — latest project state and commands
-2. Call `vault_read("second-brain/wiki/index.md")` — full vault index
-3. Drill into `second-brain/projects/ytk/` as needed via `vault_read`
-4. Call `vault_read("second-brain/inbox/memories/index.md")` — project memory MOC. Drill into `second-brain/inbox/memories/{project}/` atoms as needed.
+The SessionStart hook prints a brief computed from git and the newest session
+brief (`scripts/session_start_brief.py`). For more, read the note it names, or
+`vault_search` for the topic. Do not read `wiki/index.md` whole: it lists every
+note in the vault.
 
 Use `vault_search("query")` to retrieve any past decision, session brief, or memory.
 
@@ -367,7 +365,7 @@ scripts/git-hooks`) runs it automatically when `ytk/store.py`,
 Path: `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/Vault`
 Configured in `.env` as `OBSIDIAN_VAULT_PATH`.
 
-**At session start:** read `second-brain/wiki/hot.md` first, then `second-brain/wiki/index.md`, then drill into `second-brain/projects/ytk/` as needed. Also read `second-brain/inbox/memories/index.md` and drill into the relevant project atoms.
+**At session start:** the hook prints the brief; drill into `second-brain/projects/ytk/` as needed.
 
 **At session end (non-negotiable):** write a session brief to `second-brain/projects/ytk/session-NNN-brief.md`. Include what was built, decisions and rationale, what's next, exact commands to run the project, and a **Sources consulted** section listing every vault note read during the session as `[[wikilinks]]` (omit the section only if none were read). This is the citation rung of #96's evidence ladder — 56 briefs contained one source reference because nothing asked. The vault copy is the only copy: `.gitignore` excludes `docs/session-*-brief.md`, because a brief is vault-derived content and this repo is public. Do not write briefs to `docs/`; the four tracked briefs there (042-045) predate this rule and remain only as historical records.
 
@@ -377,7 +375,6 @@ Configured in `.env` as `OBSIDIAN_VAULT_PATH`.
 
 ### Vault layout (claude-obsidian layer)
 ```
-second-brain/wiki/hot.md              — hot cache, read first each session
 second-brain/wiki/index.md            — lightweight index of all vault content
 second-brain/projects/ytk/            — session briefs, specs, decisions
 second-brain/inbox/ideas.md           — loose ideas and backlog items

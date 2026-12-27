@@ -1,31 +1,94 @@
-"""E6 (#149): distilled session-start brief, injected by the SessionStart hook.
+"""Session-start brief for the ytk repo, printed by the SessionStart hook (E6, #149).
 
-E6 measured 87% of sessions skipping the voluntary vault bootstrap, and that
-wholesale hot.md+atoms injection (2,279 tokens) costs more than the voluntary
-reads it replaces. This emits the supported middle: a fixed-shape skeleton —
-project state (R3's live slice) + hot.md's head — hard-capped at BUDGET chars
-(~400 tokens), deterministic, no LLM. Prints nothing on any failure: a broken
-brief must never block a session start.
+Computed on every start from git and the newest session brief, so nothing has
+to be refreshed. Hard-capped at BUDGET chars, no LLM. Prints nothing on any
+failure: a broken brief must never block a session start.
 """
 
 from __future__ import annotations
 
+import re
+import subprocess
+from pathlib import Path
+
 BUDGET = 1600
+GIT_SHARE = 900
+COMMITS = 5
+BRANCHES = 6
+
+_BRIEF_NAME = re.compile(r"session-(\d+)([a-z]?)-(?:.*-)?brief\.md$")
+_NEXT = re.compile(
+    r"^##\s+(?:what(?:'s| is) next|next|open ends)\b.*$", re.IGNORECASE | re.MULTILINE
+)
 
 
-def distill(state: str, hot: str, budget: int = BUDGET) -> str:
-    """Fixed shape: current project state first, hot-cache head with the rest."""
-    state = state.strip()
-    hot = hot.strip()
+def newest_brief(folder: Path) -> Path | None:
+    """The highest-numbered brief; iCloud rewrites modified times."""
+    found = [(int(m[1]), m[2], p) for p in folder.glob("*.md") if (m := _BRIEF_NAME.match(p.name))]
+    return max(found)[2] if found else None
+
+
+def _field(text: str, name: str) -> str:
+    m = re.search(rf"^{name}:\s*(.+)$", text, re.MULTILINE)
+    return m[1].strip().strip("\"'") if m else ""
+
+
+def brief_slice(text: str) -> str:
+    """Title, date and the what-is-next section of a session brief."""
+    heading = re.search(r"^# (.+)$", text, re.MULTILINE)
+    title = _field(text, "title") or (heading[1] if heading else "untitled")
+    out = f"{title} ({_field(text, 'date') or 'no date'})"
+    if m := _NEXT.search(text):
+        body = re.split(r"^#{1,2}\s", text[m.end() :], maxsplit=1, flags=re.MULTILINE)[0]
+        out += "\n" + body.strip()
+    return out
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=5
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def git_slice(root: Path) -> str:
+    """Recent commits on master, what is unpushed, and unmerged branches."""
+    lines = []
+    log = _git(root, "log", "master", f"-{COMMITS}", "--format=- %cs %s")
+    if log:
+        ahead = _git(root, "rev-list", "--count", "origin/master..master")
+        note = f" ({ahead} commits not pushed)" if ahead not in ("", "0") else ""
+        lines.append(f"Latest on master{note}:\n{log}")
+    unmerged = _git(
+        root,
+        "for-each-ref",
+        "refs/heads",
+        "--no-merged=master",
+        "--sort=-committerdate",
+        "--format=%(refname:short) %(committerdate:short)",
+    ).splitlines()
+    if unmerged:
+        lines.append(
+            f"Unmerged branches ({len(unmerged)}, newest first): " + ", ".join(unmerged[:BRANCHES])
+        )
+    return "\n".join(lines)
+
+
+def _clip(text: str, room: int) -> str:
+    return text if len(text) <= room else text[: room - 4].rstrip() + " ..."
+
+
+def distill(git: str, brief: str, source: str = "", budget: int = BUDGET) -> str:
+    """Git state first, then the last brief with the path of the full note."""
     parts = []
-    if state:
-        parts.append("## ytk state (current slice)\n" + state[: budget * 2 // 3])
-    if hot:
-        used = sum(len(p) for p in parts)
-        room = budget - used
-        if room > 200:
-            parts.append("## hot cache (head)\n" + hot[:room])
-    return "\n\n".join(parts)[:budget]
+    if git.strip():
+        parts.append("## State from git\n" + _clip(git.strip(), GIT_SHARE))
+    if brief.strip():
+        title = "## Last session brief\n"
+        tail = f"\nFull note: vault_read {source}" if source else ""
+        used = sum(len(p) + 2 for p in parts) + len(title) + len(tail)
+        parts.append(title + _clip(brief.strip(), budget - used) + tail)
+    return "\n\n".join(parts)
 
 
 def hub_notice(host: str, port: int, timeout: float = 0.5) -> str:
@@ -54,18 +117,22 @@ def main() -> None:
             print(notice)
     except Exception:
         pass
+    git = brief = source = ""
     try:
-        from ytk.vault import _get_brain_path, read_atom
-
-        state = read_atom("users-melocoton-developer-ytk", "recent") or ""
-        hot_path = _get_brain_path() / "wiki" / "hot.md"
-        hot = hot_path.read_text(encoding="utf-8", errors="replace") if hot_path.exists() else ""
-        brief = distill(state, hot)
-        if brief:
-            print("# Vault brief (auto-injected, E6/#149 — full detail: vault_read wiki/hot.md)")
-            print(brief)
+        git = git_slice(Path(__file__).resolve().parents[1])
     except Exception:
         pass
+    try:
+        from ytk.vault import _get_brain_path
+
+        if note := newest_brief(_get_brain_path() / "projects" / "ytk"):
+            brief = brief_slice(note.read_text(encoding="utf-8", errors="replace"))
+            source = f"second-brain/projects/ytk/{note.name}"
+    except Exception:
+        pass
+    if text := distill(git, brief, source):
+        print("# ytk brief (computed at session start)")
+        print(text)
 
 
 if __name__ == "__main__":
