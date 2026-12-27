@@ -128,6 +128,7 @@ def test_spring_imports_are_indexed_but_flagged_legacy() -> None:
     assert scan_exclusion(old) is None
     assert is_legacy(old)
     assert is_legacy(Path("inbox/memories/recovered-2026-04/2026-04-18-some-blurb.md"))
+    assert is_legacy(Path("inbox/memories/users-melocoton-developer-epicmap/purpose.md"))
 
 
 def test_handwritten_and_current_notes_stay_searchable() -> None:

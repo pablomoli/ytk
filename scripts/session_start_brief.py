@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import re
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
 BUDGET = 1600
 GIT_SHARE = 900
 COMMITS = 5
 BRANCHES = 6
+STALE_DAYS = 14
 
 _BRIEF_NAME = re.compile(r"session-(\d+)([a-z]?)-(?:.*-)?brief\.md$")
 _NEXT = re.compile(
@@ -71,6 +73,13 @@ def git_slice(root: Path) -> str:
         lines.append(
             f"Unmerged branches ({len(unmerged)}, newest first): " + ", ".join(unmerged[:BRANCHES])
         )
+        cutoff = (date.today() - timedelta(days=STALE_DAYS)).isoformat()
+        stale = [b for b in unmerged if b.rsplit(" ", 1)[1] < cutoff]
+        if stale:
+            lines.append(
+                f"{len(stale)} of them untouched for {STALE_DAYS}+ days, oldest {stale[-1]}: "
+                "worth asking whether to finish or drop."
+            )
     return "\n".join(lines)
 
 

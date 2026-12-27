@@ -37,7 +37,7 @@ def test_brief_slice_takes_only_the_next_section():
     assert "old" not in out and "run" not in out
 
 
-def test_git_slice_lists_unmerged_branches(tmp_path):
+def test_git_slice_lists_unmerged_branches(tmp_path, monkeypatch):
     def git(*args):
         subprocess.run(
             ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *args],
@@ -53,3 +53,7 @@ def test_git_slice_lists_unmerged_branches(tmp_path):
     out = git_slice(tmp_path)
     assert "first" in out and "second" not in out
     assert "feat/open" in out and "merged 20" not in out
+    assert "untouched" not in out
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-02T12:00:00")
+    git("commit", "--amend", "--allow-empty", "--no-verify", "-m", "second")
+    assert "1 of them untouched for 14+ days, oldest feat/open 2026-01-02" in git_slice(tmp_path)

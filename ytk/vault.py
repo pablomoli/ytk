@@ -1462,7 +1462,11 @@ def is_legacy(rel: Path) -> bool:
     """Whether a vault note is stored but left out of search results."""
     if rel.name in _LEGACY_EXEMPT:
         return False
-    return any(rel.as_posix().startswith(tree + "/") for tree in _LEGACY_TREES)
+    posix = rel.as_posix()
+    # Per-folder project blurbs written automatically in April 2026.
+    if posix.startswith("inbox/memories/users-melocoton-"):
+        return True
+    return any(posix.startswith(tree + "/") for tree in _LEGACY_TREES)
 
 
 @dataclass

@@ -3,19 +3,19 @@
   "authored": "2026-12-27",
   "frozen_corpus": "Scoring is restricted to the document ids listed in eval/retrieval/frozen_corpus.json, captured when this baseline was stamped (#111). Documents ingested since then are retrieved but not scored, so ordinary corpus growth cannot move hit@k and a red gate means a real regression. Re-stamp both together \u2014 deliberately, never to launder a regression \u2014 with: ytk eval --update-baseline",
   "top_k": 10,
-  "n_queries": 85,
+  "n_queries": 83,
   "tolerance": 0.02,
   "overall": {
-    "hit@1": 0.8235294117647058,
-    "hit@5": 0.9411764705882353,
-    "hit@10": 0.9529411764705882
+    "hit@1": 0.8192771084337349,
+    "hit@5": 0.9397590361445783,
+    "hit@10": 0.9518072289156626
   },
   "per_bucket": {
     "memories": {
       "hit@1": 1.0,
       "hit@5": 1.0,
       "hit@10": 1.0,
-      "n": 8
+      "n": 6
     },
     "segments": {
       "hit@1": 0.75,
@@ -31,9 +31,9 @@
     }
   },
   "provenance": {
-    "query_file_sha256": "6fb228258a176341abe7067653b5c8d79ce4091c2737b9101cd94e6e8c945424",
-    "query_count": 85,
-    "corpus_fingerprint": "3dce69aa44357b3e36b255c01014c5924088f12f583c52a2dfa7fd650e2aaf0e",
+    "query_file_sha256": "cda2ba3e6b3d17686ea058465ba48ced004451da9fd8dd875e7e958960b64396",
+    "query_count": 83,
+    "corpus_fingerprint": "9fcd133aa6de02c061b20e8fe6c662f6bb64796ab75b854f6fa144942fe72641",
     "frozen_corpus_sha256": "9966cfed0b9aabd00ae5eb5d96d1d2c201cbfbc2ced0212d468a6abad7f23ec2",
     "frozen_corpus_size": 11005,
     "collection_counts": {
@@ -47,20 +47,16 @@
     "query_instruction": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
     "max_seq_length": 3072,
     "top_k": 10,
-    "producing_git_commit": "e03f7b68098a654349fc139a4567f36ba6856b76"
+    "producing_git_commit": "b093ad7fd8633e7d59a908a23bfa7d69192e88ce"
   },
   "graded": {
-    "ndcg@10": 0.6299357103013684,
-    "n_queries": 85,
-    "label_coverage": 0.6957575757575758,
+    "ndcg@10": 0.629287177880127,
+    "n_queries": 83,
+    "label_coverage": 0.676214196762142,
     "unjudged_pairs": [
       {
         "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
         "doc_id": "mem::memory_2026-07-03_epicmap-fieldwork-backfill-2026-07-03-pablo-dec_2d550d"
-      },
-      {
-        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
-        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-epicmap_questions"
       },
       {
         "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
@@ -75,6 +71,18 @@
         "doc_id": "mem::memory_2026-07-03_epicmap-dashboard-staleness-checklist-gate-audit_56c3ea"
       },
       {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-03_epicmap-analytics-tab-slowness-fixed-203bdc72_181977"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::note_sources_journal_jul-23-2026-17866123292"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-04-20-epicmap-analytics-tab-design-epiphany-2026-04-20.md",
+        "doc_id": "mem::memory_2026-07-25_ytk-github-project-3-is-now-the-canonical-work-que_507f20"
+      },
+      {
         "query_id": "mem::inbox/memories/2026-07-04-epicmap-retired-the-fieldwork-model-entirely-202-e893d0.md",
         "doc_id": "vid::g8N_5WZzUfg"
       },
@@ -87,6 +95,10 @@
         "doc_id": "mem::memory_2026-07-25_backlog-consolidation-pass-2026-07-25-ytk-took_1ccf9c"
       },
       {
+        "query_id": "mem::inbox/memories/2026-07-04-epicmap-retired-the-fieldwork-model-entirely-202-e893d0.md",
+        "doc_id": "mem::note_decisions_ytk_2026-05-25-use-vault-producers-workflow-layer"
+      },
+      {
         "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
         "doc_id": "mem::memory_2026-07-26_ytk-session-043-contained-the-chroma-incident-by-s_a69e1e"
       },
@@ -97,6 +109,10 @@
       {
         "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
         "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-16-phase-5b-5g-sprint-complete-ytk-now-has-full-wri"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-05-11-epicmap-2026-05-11-prod-cascade-taught-three-durab-86769d.md",
+        "doc_id": "mem::memory_2026-07-03_epicmap-dashboard-staleness-checklist-gate-audit_56c3ea"
       },
       {
         "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
@@ -127,8 +143,16 @@
         "doc_id": "mem::note_second-brain_projects_ytk_uiux-polish-sprint"
       },
       {
+        "query_id": "mem::inbox/memories/2026-06-30-epicmap-hotfix-commit-39d403f6-pushed-to-master-1f5ab8.md",
+        "doc_id": "mem::memory_2026-07-10_ytk-hub-react-migration-phase-2b-completion-202_699863"
+      },
+      {
         "query_id": "mem::inbox/memories/2026-07-06-ytk-512-token-cliff-fix-shipped-2026-07-06-commi-aacf9c.md",
         "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-task-7-complete-wired-visual-frame-extraction-int"
+      },
+      {
+        "query_id": "mem::inbox/memories/2026-07-06-ytk-512-token-cliff-fix-shipped-2026-07-06-commi-aacf9c.md",
+        "doc_id": "mem::note_second-brain_projects_ytk_session-027-brief"
       },
       {
         "query_id": "mem::inbox/memories/2026-07-16-planning-burst-2026-07-16-reframed-ytk-as-one-bi-9d9bb3.md",
@@ -315,6 +339,10 @@
         "doc_id": "mem::note_sources_instagram_bottomlinebydrishti-2026-07-17-Da5bNe3sQiN"
       },
       {
+        "query_id": "vid::JM1sIVIZYRg",
+        "doc_id": "vid::6MBq1paspVU"
+      },
+      {
         "query_id": "vid::S9EGx6ik-18",
         "doc_id": "vid::tSg3FAdWvzI"
       },
@@ -405,6 +433,10 @@
       {
         "query_id": "vid::rAzT5lcezPs",
         "doc_id": "vid::OZ3ZNhrPbF4"
+      },
+      {
+        "query_id": "vid::rAzT5lcezPs",
+        "doc_id": "vid::5N-okeDdIuI"
       },
       {
         "query_id": "vid::kWMGG1zdGkA",
@@ -509,6 +541,10 @@
       {
         "query_id": "vid::ffuxDr_QCAI",
         "doc_id": "vid::5Qu2SkSQeBU"
+      },
+      {
+        "query_id": "vid::ffuxDr_QCAI",
+        "doc_id": "vid::nq_pxUnrIpU"
       },
       {
         "query_id": "seg::QNW2IAj9IIE_17",
@@ -653,6 +689,10 @@
       {
         "query_id": "vid::GFz6KqZurFY",
         "doc_id": "mem::memory_2026-07-21_correction-to-the-2026-07-21-ytk-hubness-investiga_d591aa"
+      },
+      {
+        "query_id": "vid::GFz6KqZurFY",
+        "doc_id": "vid::d-XRj2xItgg"
       },
       {
         "query_id": "seg::A3Ce9ulH4zg_28",
@@ -868,15 +908,19 @@
       },
       {
         "query_id": "vid::Qa-7iWxDz1A",
-        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-epicmap-claude-worktrees-silly-shaw-fb5548_tech"
-      },
-      {
-        "query_id": "vid::Qa-7iWxDz1A",
         "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-17-epicmap-nas-file-storage-architecture-synology-na"
       },
       {
         "query_id": "vid::Qa-7iWxDz1A",
         "doc_id": "mem::memory_2026-07-11_epicmap-pr-421-metadata-banner-street-view-s_5c58be"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::note_inbox_review"
+      },
+      {
+        "query_id": "vid::Qa-7iWxDz1A",
+        "doc_id": "mem::memory_2026-04-20_ytk-now-saves-images-alongside-notes-instagram-i"
       },
       {
         "query_id": "vid::qrr5EnJQWlY",
@@ -889,10 +933,6 @@
       {
         "query_id": "vid::qrr5EnJQWlY",
         "doc_id": "vid::xUnRQ9vLXxo"
-      },
-      {
-        "query_id": "vid::qrr5EnJQWlY",
-        "doc_id": "mem::note_inbox_memories_users-melocoton-developer-usf_tech"
       },
       {
         "query_id": "vid::qrr5EnJQWlY",
@@ -909,6 +949,10 @@
       {
         "query_id": "vid::qrr5EnJQWlY",
         "doc_id": "mem::memory_2026-05-15_epicmap-351-sse-relay-deployed-and-live-on-the-o_5e25b5"
+      },
+      {
+        "query_id": "vid::qrr5EnJQWlY",
+        "doc_id": "vid::BAVrwcPDa-k"
       },
       {
         "query_id": "seg::qCpY4K9jtOg_17",
@@ -983,22 +1027,6 @@
         "doc_id": "seg::YERjv5J9dng_16"
       },
       {
-        "query_id": "mem::inbox/memories/users-melocoton-config/purpose.md",
-        "doc_id": "vid::5N-okeDdIuI"
-      },
-      {
-        "query_id": "mem::inbox/memories/users-melocoton-config/purpose.md",
-        "doc_id": "vid::SVuHW7k-Ht4"
-      },
-      {
-        "query_id": "mem::inbox/memories/users-melocoton-developer-youtube-ai/tech.md",
-        "doc_id": "mem::note_inbox_memories_recovered-2026-04_2026-04-19-task-7-complete-wired-visual-frame-extraction-int"
-      },
-      {
-        "query_id": "mem::inbox/memories/users-melocoton-developer-youtube-ai/tech.md",
-        "doc_id": "mem::memory_2026-07-20_built-a-full-ytk-architecture-reference-chart-tra_3b9f24"
-      },
-      {
         "query_id": "vid::A8mokin_YOs",
         "doc_id": "mem::memory_2026-07-25_todo-deferred-by-user-on-2026-07-25-review-the_264134"
       },
@@ -1021,6 +1049,14 @@
       {
         "query_id": "vid::9lpbN7FXfy8",
         "doc_id": "vid::JDG_iWYS6iI"
+      },
+      {
+        "query_id": "vid::9lpbN7FXfy8",
+        "doc_id": "mem::memory_2026-07-25_ytk-111-the-retrieval-eval-gate-was-permanently_02eaf9"
+      },
+      {
+        "query_id": "vid::9lpbN7FXfy8",
+        "doc_id": "vid::JM1sIVIZYRg"
       },
       {
         "query_id": "vid::vR1hF_N6i_c",
@@ -1065,15 +1101,15 @@
     },
     "per_bucket": {
       "memories": {
-        "ndcg@10": 0.4316985894337097,
-        "n": 8
+        "ndcg@10": 0.42957533101512957,
+        "n": 6
       },
       "segments": {
         "ndcg@10": 0.5980996410954915,
         "n": 44
       },
       "videos": {
-        "ndcg@10": 0.720441286422576,
+        "ndcg@10": 0.707181805144186,
         "n": 33
       }
     }

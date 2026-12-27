@@ -74,8 +74,6 @@
 {"query": "a conversation between two people about entering an unhealthy coding pace and then consciously slowing down after reading about taking time", "gold_id": "seg::qCpY4K9jtOg_42", "bucket": "segments"}
 {"query": "breaking down the physics of Project Hail Mary using time dilation to explain how you can traverse light years within a human lifetime", "gold_id": "seg::8FT-oz9aZU4_0", "bucket": "segments"}
 {"query": "exploring language differences in how people react to the bouba and kiki shapes and why some cultures resist the sound-shape mapping", "gold_id": "seg::GFz6KqZurFY_55", "bucket": "segments"}
-{"query": "dotfiles project with terminal efficiency improvements and keyboard setup", "gold_id": "mem::inbox/memories/users-melocoton-config/purpose.md", "bucket": "memories"}
-{"query": "transcript fetching with fallback strategy between two different apis", "gold_id": "mem::inbox/memories/users-melocoton-developer-youtube-ai/tech.md", "bucket": "memories"}
 {"query": "matt pocock releasing updated skill names and that github-based planning tool", "gold_id": "vid::A8mokin_YOs", "bucket": "videos"}
 {"query": "cpu cache ping pong problem where cores fight over same cache line", "gold_id": "vid::9lpbN7FXfy8", "bucket": "videos"}
 {"query": "3d printing camera mount fixes including filter holder with magnets", "gold_id": "vid::vR1hF_N6i_c", "bucket": "videos"}
