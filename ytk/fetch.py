@@ -388,6 +388,14 @@ def _video_post(
             # Browser cookies, never an instagrapi login: repeated logins are what
             # got the account flagged for automation (2026-08-14).
             opts["cookiesfrombrowser"] = ("firefox", str(profile), None, None)
+    if source == "tiktok":
+        from .tiktok import photo_post
+
+        # yt-dlp cannot read a photo post, so its slides come from the page.
+        with _timed(timings, "page"):
+            photos = photo_post(url)
+        if photos is not None:
+            return _slides(url, d, photos, timings, opts)
     with _timed(timings, "download"), _ydl(opts) as ydl:
         info = cast(dict[str, Any], ydl.extract_info(url, download=False))
         if not _is_slides(info):
@@ -549,16 +557,18 @@ def _slides(
         if data:
             (d / "sheet.jpg").write_bytes(data)
             sheet = str(d / "sheet.jpg")
-    caption = cast(str | None, info.get("description"))
+    text = cast(str | None, info.get("description"))
+    source = classify_url(url)
     bundle = EvidenceBundle(
-        source="instagram",
+        source=source,
         url=url,
         title=info.get("title") or info.get("uploader"),
         transcript=segments,
         transcript_origin="whisper" if segments else "none",
         transcript_language=None,
         transcript_status=status,
-        caption=caption,
+        description=text if source != "instagram" else None,
+        caption=text if source == "instagram" else None,
         frames=[str(p) for p in slides],
         gaps=gaps,
         media_id=info.get("id"),

@@ -18,7 +18,7 @@ from .evidence import GATHERERS, EvidenceBundle, evidence_dir, strip_boilerplate
 from .ingest import fetch_web
 from .instagram import ReelCapture, capture_reel_media, fetch_instagram
 from .metadata import fetch_metadata
-from .tiktok import fetch_tiktok, transcribe_tiktok
+from .tiktok import fetch_tiktok, photo_post, transcribe_tiktok
 from .transcript import fetch_transcript_evidence
 from .vision import hint_detect
 
@@ -200,6 +200,11 @@ def gather_web(url: str, title: str | None) -> EvidenceBundle:
 
 
 def gather_tiktok(url: str, title: str | None) -> EvidenceBundle:
+    if photo_post(url) is not None:
+        # A photo post has no video for yt-dlp to describe: the fetch layer reads its slides.
+        from .fetch import fetch
+
+        return fetch(url).bundle
     post = fetch_tiktok(url)
     segments = transcribe_tiktok(url)
     return EvidenceBundle(
